@@ -40,5 +40,10 @@ jobs:
       # 4. Connect to EKS   #How to make this dynamic????
       - name: Update Kubeconfig
         run: aws eks update-kubeconfig --name eks-dev --region us-west-2
+      
+      - name: Deploy
+        run: |
+          sed -i "s|REPOSITORY_URL:IMAGE_TAG|${{ steps.login-ecr.outputs.registry }}/frontend-app:${{ github.sha }}|g" k8s/deployment.yaml
+          kubectl apply -f k8s/deployment.yaml
 
       
