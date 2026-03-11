@@ -20,8 +20,8 @@ jobs:
         uses: aws-actions/configure-aws-credentials@v4
         with:
           # Use the ARN from your Terraform output/console
-          role-to-assume: arn:aws:iam::YOUR_ACCOUNT_ID:role/github-actions-eks-deployer
-          aws-region: us-east-1
+          role-to-assume: arn:aws:iam::947309778219:role/github-actions-eks-deployer
+          aws-region: us-west-2
 
       # 2. Login to ECR
       - name: Login to Amazon ECR
@@ -34,23 +34,11 @@ jobs:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
-          docker build -t $ECR_REGISTRY/ioss/ioss-frontend:$IMAGE_TAG .
+          docker build -t $ECR_REGISTRY/ioss/ioss-frontend:$IMAGE_TAG ./ioss-frontend
           docker push $ECR_REGISTRY/ioss/ioss-frontend:$IMAGE_TAG
 
-      # 4. Connect to EKS
+      # 4. Connect to EKS   #How to make this dynamic????
       - name: Update Kubeconfig
-        run: aws eks update-kubeconfig --name my-eks-cluster --region us-east-1
+        run: aws eks update-kubeconfig --name my-eks-cluster --region us-west-2
 
-      # 5. Deploy
-      - name: Deploy to EKS
-        env:
-          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          IMAGE_TAG: ${{ github.sha }}
-        run: |
-          # Inject the real image name into the YAML
-          sed -i "s|REPOSITORY_URL:IMAGE_TAG|$ECR_REGISTRY/frontend-app:$IMAGE_TAG|g" k8s/deployment.yml
-          
-          kubectl apply -f k8s/deployment.yml
-          
-          # Verify the rollout
-          kubectl rollout status deployment/frontend-app
+      
