@@ -5,7 +5,7 @@ GitHub Actions is the backbone of modern DevOps within the GitHub ecosystem. Itâ
 
 Before GitHub Actions (and similar CI/CD tools), software development faced several bottlenecks:
 
-* **"It Works on My Machine":** Developers often had different local environments (Node versions, OS, dependencies), leading to bugs that only appeared after merging.
+* **"It Works on My Machine" :** Developers often had different local environments (Node versions, OS, dependencies), leading to bugs that only appeared after merging.
 * **Manual Toil:** Manually running tests, building Docker images, or FTPing files to a server is error-prone and slow.
 * **Lack of Visibility:** It was hard to tell if a specific pull request (PR) broke the build until someone manually checked it.
 * **Security Gaps:** Managing secrets (API keys, SSH keys) across various third-party CI tools was a major security risk.
