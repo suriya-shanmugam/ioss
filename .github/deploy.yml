@@ -23,7 +23,7 @@ jobs:
           role-to-assume: arn:aws:iam::947309778219:role/github-actions-eks-deployer
           aws-region: us-west-2
 
-      # 2. Login to ECR
+      # 2. Login to  ECR
       - name: Login to Amazon ECR
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2

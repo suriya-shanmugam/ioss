@@ -85,7 +85,7 @@ module "production_app" {
 
 ---
 
-## 6. Immutable Infrastructure vs. Configuration Drift
+## 6.  Immutable Infrastructure vs. Configuration Drift
 
 Terraform encourages **Immutability**. Instead of SSHing into a server to update a config (Mutable), you update the Terraform code, which triggers a replacement of the server with a fresh one (Immutable).
 
