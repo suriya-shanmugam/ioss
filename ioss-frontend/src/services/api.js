@@ -1,0 +1,92 @@
+// Runtime config (Docker/K8s) → Build-time env (local dev) → fallback
+const API_BASE_URL = window.APP_CONFIG?.API_BASE_URL || import.meta.env.VITE_API_BASE_URL || '';
+
+class ApiService {
+  /**
+   * Fetch all alerts with optional filters
+   * @param {Object} params - Query parameters
+   * @param {number} params.limit - Number of items to fetch
+   * @param {string} params.status - Filter by status (optional)
+   * @param {string} params.next_token - Pagination token (optional)
+   * @returns {Promise<Object>} Response with items and next_token
+   */
+  async getAlerts(params = {}) {
+    const { limit = 10, status, next_token } = params;
+    
+    const queryParams = new URLSearchParams();
+    queryParams.append('limit', limit);
+    
+    if (status && status !== 'all') {
+      queryParams.append('status', status);
+    }
+    
+    if (next_token) {
+      queryParams.append('next_token', next_token);
+    }
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/alerts/?${queryParams.toString()}`);
+      
+      if (!response.ok) {
+        throw new Error(`API Error: ${response.status} ${response.statusText}`);
+      }
+      
+      const data = await response.json();
+      return data;
+    } catch (error) {
+      console.error('Error fetching alerts:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Fetch a single incident by ID
+   * @param {string} incidentId - The incident ID
+   * @returns {Promise<Object>} Incident details
+   */
+  async getIncidentById(incidentId) {
+    try {
+      const response = await fetch(`${API_BASE_URL}/alerts/${incidentId}`);
+      
+      if (!response.ok) {
+        throw new Error(`API Error: ${response.status} ${response.statusText}`);
+      }
+      
+      const data = await response.json();
+      return data;
+    } catch (error) {
+      console.error('Error fetching incident:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Update incident status
+   * @param {string} incidentId - The incident ID
+   * @param {string} status - New status
+   * @returns {Promise<Object>} Updated incident
+   */
+  async updateIncidentStatus(incidentId, status) {
+    try {
+      const response = await fetch(`${API_BASE_URL}/alerts/${incidentId}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ status }),
+      });
+      
+      if (!response.ok) {
+        throw new Error(`API Error: ${response.status} ${response.statusText}`);
+      }
+      
+      const data = await response.json();
+      return data;
+    } catch (error) {
+      console.error('Error updating incident:', error);
+      throw error;
+    }
+  }
+}
+
+export default new ApiService();
