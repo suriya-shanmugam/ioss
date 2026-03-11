@@ -43,7 +43,7 @@ jobs:
       
       - name: Deploy
         run: |
-          sed -i "s|REPOSITORY_URL:IMAGE_TAG|${{ steps.login-ecr.outputs.registry }}/frontend-app:${{ github.sha }}|g" k8s/deployment.yaml
+          sed -i "s|REPOSITORY_URL:IMAGE_TAG|${{ steps.login-ecr.outputs.registry }}/ioss/ioss-frontend:${{ github.sha }}|g" k8s/deployment.yaml
           kubectl apply -f k8s/deployment.yaml
 
       
