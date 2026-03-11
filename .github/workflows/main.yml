@@ -39,6 +39,6 @@ jobs:
 
       # 4. Connect to EKS   #How to make this dynamic????
       - name: Update Kubeconfig
-        run: aws eks update-kubeconfig --name my-eks-cluster --region us-west-2
+        run: aws eks update-kubeconfig --name eks-dev --region us-west-2
 
       
