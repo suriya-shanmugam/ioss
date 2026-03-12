@@ -1,10 +1,15 @@
 apiVersion: v1
-kind: ServiceAccount
+kind: Service
 metadata:
-  name: backend-service-account
-  annotations:
-    # This matches the IAM Role name created in Terraform
-    eks.amazonaws.com/role-arn: arn:aws:iam::947309778219:role/backend-dynamo-access-role
+  name: backend-service
+spec:
+  selector:
+    app: backend
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 9005 # Your app's internal port
+  type: NodePort # Changed from LoadBalancer
 ---
 apiVersion: apps/v1
 kind: Deployment

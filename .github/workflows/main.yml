@@ -4,7 +4,6 @@ on:
   push:
     branches: [ "main" ]
 
-# Define dynamic variables here so they are easy to update
 env:
   AWS_REGION: us-west-2
   EKS_CLUSTER_NAME: eks-dev
@@ -37,40 +36,44 @@ jobs:
       - name: Build and Push Frontend
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          IMAGE_TAG: ${{ github.sha }}
         run: |
-          docker build -t $ECR_REGISTRY/${{ env.FRONTEND_REPO }}:$IMAGE_TAG ./ioss-frontend
-          docker push $ECR_REGISTRY/${{ env.FRONTEND_REPO }}:$IMAGE_TAG
+          docker build -t $ECR_REGISTRY/${{ env.FRONTEND_REPO }}:${{ github.sha }} ./ioss-frontend
+          docker push $ECR_REGISTRY/${{ env.FRONTEND_REPO }}:${{ github.sha }}
 
       - name: Build and Push Backend
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          IMAGE_TAG: ${{ github.sha }}
         run: |
-          docker build -t $ECR_REGISTRY/${{ env.BACKEND_REPO }}:$IMAGE_TAG ./ioss-backend
-          docker push $ECR_REGISTRY/${{ env.BACKEND_REPO }}:$IMAGE_TAG
+          docker build -t $ECR_REGISTRY/${{ env.BACKEND_REPO }}:${{ github.sha }} ./ioss-backend
+          docker push $ECR_REGISTRY/${{ env.BACKEND_REPO }}:${{ github.sha }}
 
       # --- DEPLOY PHASE ---
 
       - name: Update Kubeconfig
-        # Uses variables defined in the 'env' block above
         run: aws eks update-kubeconfig --name ${{ env.EKS_CLUSTER_NAME }} --region ${{ env.AWS_REGION }}
 
-      - name: Deploy Frontend
+      - name: Prepare Manifests
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
         run: |
+          # Inject images into deployment files
           sed -i "s|REPOSITORY_URL:IMAGE_TAG|$ECR_REGISTRY/${{ env.FRONTEND_REPO }}:${{ github.sha }}|g" k8s/deployment.yaml
-          kubectl apply -f k8s/deployment.yaml
-
-      - name: Deploy Backend
-        env:
-          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-        run: |
           sed -i "s|REPOSITORY_URL:IMAGE_TAG|$ECR_REGISTRY/${{ env.BACKEND_REPO }}:${{ github.sha }}|g" k8s/backend-deployment.yaml
-          kubectl apply -f k8s/backend-deployment.yaml
 
-      - name: Verify Rollouts
+      - name: Deploy to EKS
+        run: |
+          # Apply Services and Deployments
+          kubectl apply -f k8s/deployment.yaml
+          kubectl apply -f k8s/backend-deployment.yaml
+          
+          # Apply the Ingress (The Single Entry Point)
+          kubectl apply -f k8s/ingress.yaml
+
+      - name: Verify Deployment
         run: |
           kubectl rollout status deployment/frontend-app
           kubectl rollout status deployment/backend-app
+          
+          # Fetch the Load Balancer DNS (useful for debugging in Action logs)
+          echo "ALB URL:"
+          kubectl get ingress main-ingress -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'
