@@ -22,7 +22,7 @@ spec:
           env:
             - name: VITE_API_BASE_URL
               # Use internal K8s DNS if backend is in same cluster
-              value: "http://backend-service.default.svc.cluster.local/api"
+              value: "/api"
 ---
 apiVersion: v1
 kind: Service
