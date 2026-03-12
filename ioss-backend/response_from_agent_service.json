@@ -1,0 +1,42 @@
+{
+    "insights": [
+        {
+            "type": "log",
+            "key": "<action title>",
+            "value": "<action_result>",
+            "result" : "<Tool result (Example list of logs response)>",
+            "description": "<agent description>"
+        },
+        {
+            "type": "metric",
+            "key": "<action title>",
+            "value": "<action_result>",
+            "result" : "<Too result (Example list of metric tool response)>",
+            "description": "<agent description>"
+        }
+    ],
+    "resolution_summary": "<short summary of complete incident>",
+    "updated_at": "2025-12-04T22:45:09.573019Z"
+}
+
+
+{
+    "insights": [
+        {
+            "type": "log",
+            "key": "Database Connection Errors Detected",
+            "value": "Found 8 ERROR logs showing repeated DatabaseConnectionError",
+            "result": "<raw Loki tool output>",
+            "description": "Analysis of payment-service logs reveals repeated database connection failures..."
+        },
+        {
+            "type": "metric",
+            "key": "System Resources Normal",
+            "value": "Pod running with healthy resource utilization (CPU: 45%, Memory: 60%)",
+            "result": "<raw Prometheus tool output>",
+            "description": "Metrics analysis for payment-service shows: Pod Status: Running..."
+        }
+    ],
+    "resolution_summary": "The payment-service is experiencing database connection pool exhaustion, causing tuition payment failures...",
+    "updated_at": "2025-12-04T22:45:09Z"
+}

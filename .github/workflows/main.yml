@@ -46,4 +46,18 @@ jobs:
           sed -i "s|REPOSITORY_URL:IMAGE_TAG|${{ steps.login-ecr.outputs.registry }}/ioss/ioss-frontend:${{ github.sha }}|g" k8s/deployment.yaml
           kubectl apply -f k8s/deployment.yaml
 
-      
+      # Build & Push Backend
+      - name: Build and Push Backend
+        run: |
+          docker build -t ${{ steps.login-ecr.outputs.registry }}/ioss/ioss-backend:${{ github.sha }} ./ioss-backend
+          docker push ${{ steps.login-ecr.outputs.registry }}/ioss/ioss-backend:${{ github.sha }}
+
+      # Deploy both
+      - name: Deploy to EKS
+        run: |
+          # Update Frontend Image
+          sed -i "s|REPOSITORY_URL:IMAGE_TAG|${{ steps.login-ecr.outputs.registry }}/frontend-app:${{ github.sha }}|g" k8s/frontend-deployment.yaml
+          # Update Backend Image
+          sed -i "s|REPOSITORY_URL:IMAGE_TAG|${{ steps.login-ecr.outputs.registry }}/backend-app:${{ github.sha }}|g" k8s/backend-deployment.yaml
+          
+          kubectl apply -f k8s/backend-deployment.yaml

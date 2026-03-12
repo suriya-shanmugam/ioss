@@ -1,0 +1,55 @@
+# Virtual environment
+env/
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Git
+.git/
+.gitignore
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Docker
+Dockerfile
+docker-compose*.yml
+.docker/
+
+# Environment files
+.env
+.env.*
+env.example
+
+# Documentation
+*.md
+docs/
+
+# Test files
+tests/
+test/
+*.test.py
+*_test.py
+
+# Temp files
+temp/
+tmp/
+*.tmp
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Other
+*.png
+*.jpg
+*.jpeg
+flow.png
+

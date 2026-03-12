@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: backend-service-account
+  annotations:
+    # This is the "Magic" link to AWS
+    eks.amazonaws.com/role-arn: arn:aws:iam::947309778219:role/backend-dynamo-access-role
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend-app
+spec:
+  template:
+    spec:
+      serviceAccountName: backend-service-account # Use the SA created above
+      containers:
+        - name: backend
+          image: REPOSITORY_URL:IMAGE_TAG
+          env:
+            - name: DYNAMODB_TABLE_NAME
+              value: "Incidents"
+            - name: CORS_ORIGINS
+              # Updated to include the Frontend Service internal DNS
+              value: "http://frontend-service.default.svc.cluster.local"

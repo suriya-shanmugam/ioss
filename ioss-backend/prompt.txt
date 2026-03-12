@@ -1,0 +1,42 @@
+# Application Context
+We are building a backend application.
+The application stores the data in the Dyanamo DB. Our aim is to design a schema for follwing use case
+
+1.Stores incident data from grafana
+
+2.Store key insights and action taken and explanation data received from another application
+
+# Use case 1
+
+This has end point to get incident from grafana 
+- We need to store incidents in DynamoDB
+- Design a schema based on grafana alert and justify the reason. Explain with sample alert mock data
+
+# Use case 2
+
+- key insights are logs , traces , metrics
+- Each key insight has values and description
+
+- Based on key insight action is taken
+- Action has 
+    - command/action -  example `kubectl restart`  
+    - explanation for action 
+    - result
+
+- There can be multiple actions
+
+- Finally Summary and Result - Resolved / Unresolved
+
+---------------------------------------------------
+
+Let's create fastapi for follwing routerpattern 
+
+1. Let's create a end point /alert
+
+with grafana alert we discussed above. make create_incident_from_grafana call.
+
+Then Make a call to service B (Mock data for now) then update the result in dynamodb using update_incident_analysis 
+
+2. Provide create_table.py to create table in dynamodb using boto
+
+3. Give me sample data to test the end point using swagger

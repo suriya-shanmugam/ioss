@@ -1,0 +1,55 @@
+{
+  "receiver": "webhook",
+  "status": "firing",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "HighCpuUsage",
+        "severity": "critical",
+        "pod": "payment-service-7c9bf68d7c-p4k8l",
+        "container": "app",
+        "namespace": "production",
+        "cluster": "prod-us-east-1",
+        "app": "payment-service",
+        "team": "backend",
+        "environment": "prod"
+      },
+      "annotations": {
+        "summary": "High CPU Usage",
+        "description": "Pod payment-service-7c9bf68d7c-p4k8l is using above 90% CPU for 5 minutes",
+        "runbook": "https://internal-docs/runbooks/high-cpu",
+        "dashboard": "https://grafana.internal/d/payment-service-overview"
+      },
+      "startsAt": "2023-11-25T14:30:00Z",
+      "fingerprint": "a1b2c3d4e5f6g7h8"
+    }
+  ],
+  "groupKey": "{}:{alertname=\"HighCpuUsage\"}"
+}
+
+
+{
+  "receiver": "webhook",
+  "status": "firing",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "DownstreamServiceFailure",
+        "severity": "high",
+        "service": "university-portal",
+        "namespace": "default",
+        "app": "university-portal",
+        "team": "frontend",
+        "environment": "demo"
+      },
+      "annotations": {
+        "summary": "University portal experiencing downstream failures",
+        "description": "University portal is unable to process tuition payments due to payment-service failures."
+      },
+       "startsAt": "2023-11-25T14:30:00Z",
+      "fingerprint": ""
+    }
+  ]
+}

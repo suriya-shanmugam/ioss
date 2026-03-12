@@ -1,0 +1,82 @@
+import httpx
+from app.config import settings
+from app.services.incident_service import update_incident_analysis
+from app.models.schemas import GrafanaWebhook
+
+
+async def call_agent_service(incident_id: str, payload: GrafanaWebhook):
+    """
+    Calls the external Agent Service for analysis.
+    Runs as a background task.
+    """
+    print(f"[Agent Service] Analyzing incident {incident_id}...")
+    
+    print(f"[Agent Service] AGENT_SERVICE_URL: {settings.AGENT_SERVICE_URL}")
+    print(f"[Agent Service] AGENT_SERVICE_TIMEOUT: {settings.AGENT_SERVICE_TIMEOUT}")
+    print(f"[Agent Service] payload: {payload}")
+    if not settings.AGENT_SERVICE_URL:
+        print(f"[Agent Service] AGENT_SERVICE_URL not configured, skipping analysis")
+        return
+    
+    try:
+        async with httpx.AsyncClient(timeout=settings.AGENT_SERVICE_TIMEOUT) as client:
+            response = await client.post(
+                f"{settings.AGENT_SERVICE_URL}/webhook/sync",
+                json=payload.model_dump(),
+                headers={"Content-Type": "application/json"}
+            )
+            response.raise_for_status()
+            
+            result = response.json()
+            print(f"[Agent Service] Received response for incident {incident_id}")
+            
+            # Extract data from agent response
+            insights = result.get("insights", [])
+            actions = result.get("actions", [])
+            resolution_summary = result.get("resolution_summary", "")
+            
+            # Determine status based on response
+            # If there are actions or a resolution summary, mark as resolved
+            if actions or resolution_summary:
+                status = "resolved"
+            else:
+                status = "analyzed"
+            
+            # Update incident in database
+            update_incident_analysis(
+                incident_id=incident_id,
+                new_insights=insights,
+                new_actions=actions,
+                summary=resolution_summary,
+                final_status=status
+            )
+            
+            print(f"[Agent Service] Updated incident {incident_id} to status: {status}")
+            
+    except httpx.TimeoutException:
+        print(f"[Agent Service] Timeout calling agent service for incident {incident_id}")
+        update_incident_analysis(
+            incident_id=incident_id,
+            new_insights=[{"type": "error", "key": "Agent Timeout", "value": "Agent service timed out"}],
+            new_actions=[],
+            summary="Agent service timed out. Manual investigation required.",
+            final_status="error"
+        )
+    except httpx.HTTPStatusError as e:
+        print(f"[Agent Service] HTTP error {e.response.status_code} for incident {incident_id}: {e}")
+        update_incident_analysis(
+            incident_id=incident_id,
+            new_insights=[{"type": "error", "key": "Agent Error", "value": f"HTTP {e.response.status_code}"}],
+            new_actions=[],
+            summary=f"Agent service returned error: {e.response.status_code}",
+            final_status="error"
+        )
+    except Exception as e:
+        print(f"[Agent Service] Error calling agent service for incident {incident_id}: {e}")
+        update_incident_analysis(
+            incident_id=incident_id,
+            new_insights=[{"type": "error", "key": "Agent Error", "value": str(e)}],
+            new_actions=[],
+            summary=f"Failed to call agent service: {str(e)}",
+            final_status="error"
+        )
