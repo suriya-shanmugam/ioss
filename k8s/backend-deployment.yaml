@@ -3,7 +3,7 @@ kind: ServiceAccount
 metadata:
   name: backend-service-account
   annotations:
-    # This is the "Magic" link to AWS
+    # This matches the IAM Role name created in Terraform
     eks.amazonaws.com/role-arn: arn:aws:iam::947309778219:role/backend-dynamo-access-role
 ---
 apiVersion: apps/v1
@@ -11,15 +11,29 @@ kind: Deployment
 metadata:
   name: backend-app
 spec:
+  replicas: 1
+  # 1. THE SELECTOR: Tells the Deployment which pods belong to it
+  selector:
+    matchLabels:
+      app: backend
+  # 2. THE TEMPLATE: Defines the Pods themselves
   template:
+    metadata:
+      # These labels MUST match the selector above
+      labels:
+        app: backend
     spec:
-      serviceAccountName: backend-service-account # Use the SA created above
+      serviceAccountName: backend-service-account
       containers:
         - name: backend
+          # REPOSITORY_URL:IMAGE_TAG will be replaced by your GitHub 'sed' command
           image: REPOSITORY_URL:IMAGE_TAG
+          ports:
+            - containerPort: 9005
           env:
             - name: DYNAMODB_TABLE_NAME
               value: "Incidents"
+            - name: AWS_REGION
+              value: "us-east-1"
             - name: CORS_ORIGINS
-              # Updated to include the Frontend Service internal DNS
               value: "http://frontend-service.default.svc.cluster.local"
