@@ -39,6 +39,8 @@ spec:
             - name: DYNAMODB_TABLE_NAME
               value: "Incidents"
             - name: AWS_REGION
-              value: "us-east-1"
-            - name: CORS_ORIGINS
-              value: "http://frontend-service.default.svc.cluster.local"
+              value: "us-west-2"
+            - name: HOST
+              value: "0.0.0.0"
+            - name: PORT
+              value: "9005"
