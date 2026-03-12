@@ -44,3 +44,6 @@ spec:
               value: "0.0.0.0"
             - name: PORT
               value: "9005"
+            - name: ROOT_PATH
+              value: "/api"
+              
