@@ -287,3 +287,27 @@ resource "helm_release" "alb_controller" {
   }
 }
 
+resource "null_resource" "cleanup_alb" {
+  triggers = {
+    cluster_name = module.eks.cluster_name
+    region       = var.region
+  }
+
+  provisioner "local-exec" {
+    when    = destroy
+    command = <<-EOT
+      aws eks update-kubeconfig --region $${self.triggers.region} --name $${self.triggers.cluster_name}
+      kubectl delete ingress --all --all-namespaces --ignore-not-found
+      kubectl delete svc -l type=LoadBalancer --all --all-namespaces --ignore-not-found
+      # Wait for the AWS Load Balancer controller to process the deletions
+      sleep 30
+    EOT
+    on_failure = continue
+  }
+
+  depends_on = [
+    helm_release.alb_controller
+  ]
+}
+
+
