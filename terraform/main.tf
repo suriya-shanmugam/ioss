@@ -111,4 +111,15 @@ module "ioss_backend" {
   ]
 }
 
+# -----------------------------------------------------------------------------
+# CALL ONLINE BOUTIQUE MODULE
+# -----------------------------------------------------------------------------
+module "online_boutique" {
+  source = "./modules/online-boutique"
 
+  chart_path = "$${path.module}/onlineboutique-0.10.3.tgz"
+
+  depends_on = [
+    module.eks,
+  ]
+}
