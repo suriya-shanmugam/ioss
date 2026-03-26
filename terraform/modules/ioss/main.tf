@@ -330,6 +330,7 @@ resource "kubernetes_manifest" "ingress" {
 
   depends_on = [
     kubernetes_manifest.backend,
-    kubernetes_manifest.frontend
+    kubernetes_manifest.frontend,
+    helm_release.alb_controller
   ]
 }
