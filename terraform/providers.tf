@@ -28,3 +28,15 @@ provider "grafana" {
   url  = var.grafana_mcp_url
   auth = var.grafana_mcp_api_key
 }
+
+# Fetch AWS credentials for ECR to configure the Docker provider
+data "aws_caller_identity" "current" {}
+data "aws_ecr_authorization_token" "token" {}
+
+provider "docker" {
+  registry_auth {
+    address  = format("%v.dkr.ecr.%v.amazonaws.com", data.aws_caller_identity.current.account_id, var.region)
+    username = data.aws_ecr_authorization_token.token.user_name
+    password = data.aws_ecr_authorization_token.token.password
+  }
+}
