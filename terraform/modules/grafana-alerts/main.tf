@@ -4,6 +4,10 @@ terraform {
       source  = "hashicorp/helm"
       version = "~> 2.11"
     }
+    grafana = {
+      source  = "grafana/grafana"
+      version = "~> 3.0"
+    }
   }
 }
 
