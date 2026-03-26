@@ -124,11 +124,14 @@ resource "kubernetes_persistent_volume_claim_v1" "frontend_data" {
 # running a targeted kubectl patch is safer for this integration test setup.
 resource "null_resource" "patch_frontend_deployment" {
   triggers = {
-    pvc_id = kubernetes_persistent_volume_claim_v1.frontend_data.id
+    pvc_id       = kubernetes_persistent_volume_claim_v1.frontend_data.id
+    cluster_name = var.cluster_name
+    region       = var.region
   }
 
   provisioner "local-exec" {
     command = <<EOT
+aws eks update-kubeconfig --region ${var.region} --name ${var.cluster_name} || true
 kubectl patch deployment frontend -n online-boutique --type='strategic' -p='{
   "spec": {
     "template": {
@@ -182,7 +185,10 @@ EOT
 
   provisioner "local-exec" {
     when    = destroy
-    command = "kubectl delete deployment frontend -n online-boutique --ignore-not-found || true"
+    command = <<EOT
+aws eks update-kubeconfig --region ${lookup(self.triggers, "region", "us-west-2")} --name ${lookup(self.triggers, "cluster_name", "eks-dev")} || true
+kubectl delete deployment frontend -n online-boutique --ignore-not-found || true
+EOT
   }
 
   depends_on = [

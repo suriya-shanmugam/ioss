@@ -117,7 +117,9 @@ module "ioss_backend" {
 module "online_boutique" {
   source = "./modules/online-boutique"
 
-  chart_path = "$${path.module}/onlineboutique-0.10.3.tgz"
+  chart_path   = "${path.module}/onlineboutique-0.10.3.tgz"
+  cluster_name = module.eks.cluster_name
+  region       = var.region
 
   depends_on = [
     module.eks,

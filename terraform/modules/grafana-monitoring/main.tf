@@ -76,6 +76,13 @@ resource "helm_release" "grafana_k8s_monitoring" {
           }
         }
         kepler = { enabled = false }
+        kubelet = {
+          enabled = true
+          metricsTuning = {
+            useDefaultAllowlist     = true
+            useIntegrationAllowlist = true
+          }
+        }
         "kube-state-metrics" = {
           # Tell KSM to create metrics for these specific labels
           # We use specific labels to keep it cleaner than [*]
