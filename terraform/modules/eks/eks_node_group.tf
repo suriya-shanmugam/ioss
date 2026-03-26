@@ -5,7 +5,7 @@ resource "aws_launch_template" "eks_medium_standard" {
   name_prefix = "${var.cluster_name}-t3medium-"
 
   credit_specification {
-    cpu_credits = "standard"   # avoid extra burst credit charges
+    cpu_credits = "standard" # avoid extra burst credit charges
   }
 
   metadata_options {
@@ -57,7 +57,7 @@ resource "aws_eks_node_group" "spot_medium_x86" {
   cluster_name    = aws_eks_cluster.main.name
   node_group_name = "ng-spot-x86-medium"
   node_role_arn   = aws_iam_role.node_role.arn
-  subnet_ids      = [var.public_subnet_ids[0]]  # single-AZ workers for cost savings
+  subnet_ids      = [var.public_subnet_ids[0]] # single-AZ workers for cost savings
 
   scaling_config {
     desired_size = 1

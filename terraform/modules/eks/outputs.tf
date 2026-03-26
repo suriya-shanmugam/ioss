@@ -5,7 +5,7 @@ output "cluster_name" {
 
 output "cluster_arn" {
   description = "The arn of cluster"
-  value = aws_eks_cluster.main.arn
+  value       = aws_eks_cluster.main.arn
 }
 
 output "cluster_endpoint" {

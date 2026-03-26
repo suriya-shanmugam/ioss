@@ -23,3 +23,8 @@ provider "helm" {
     }
   }
 }
+
+provider "grafana" {
+  url  = var.grafana_mcp_url
+  auth = var.grafana_mcp_api_key
+}

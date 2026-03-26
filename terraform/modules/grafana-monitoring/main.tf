@@ -87,7 +87,7 @@ resource "helm_release" "grafana_k8s_monitoring" {
 
           # Tell Alloy to keep these metrics
           metricsTuning = {
-            includeMetrics = [ "kube_pod_labels", "kube_deployment_labels" ]
+            includeMetrics = ["kube_pod_labels", "kube_deployment_labels"]
           }
         }
       }
@@ -96,7 +96,7 @@ resource "helm_release" "grafana_k8s_monitoring" {
         enabled = true
 
         # Keep the essential labels and the app labels used by the Google app
-        labelsToKeep = ["app","app.kubernetes.io/name","container","instance","job","level","namespace","service.name","service.namespace","deployment.environment","deployment.environment.name","k8s.namespace.name","k8s.deployment.name","k8s.statefulset.name","k8s.daemonset.name","k8s.cronjob.name","k8s.job.name","k8s.node.name"]
+        labelsToKeep = ["app", "app.kubernetes.io/name", "container", "instance", "job", "level", "namespace", "service.name", "service.namespace", "deployment.environment", "deployment.environment.name", "k8s.namespace.name", "k8s.deployment.name", "k8s.statefulset.name", "k8s.daemonset.name", "k8s.cronjob.name", "k8s.job.name", "k8s.node.name"]
 
         # This tells Alloy to put the high-cardinality values into structured metadata
         # instead of indexing them as labels (which saves money/cardinality).
@@ -114,11 +114,11 @@ resource "helm_release" "grafana_k8s_monitoring" {
           zipkin = { enabled = true, port = 9411 }
         }
       }
-      
+
       # --- Alloy Configurations ---
       # The 'auth' blocks below will auto-create the secrets
       # that the 'extraEnv.valueFrom.secretKeyRef' sections are referencing.
-      
+
       alloy-metrics = {
         enabled = true
         alloy = {
@@ -140,7 +140,7 @@ resource "helm_release" "grafana_k8s_monitoring" {
           }
         }
       }
-      
+
       alloy-singleton = {
         enabled = true
         alloy = {

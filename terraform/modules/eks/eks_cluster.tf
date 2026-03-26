@@ -5,7 +5,7 @@ resource "aws_eks_cluster" "main" {
   name     = var.cluster_name
   role_arn = aws_iam_role.eks_cluster_role.arn
   version  = var.kubernetes_version
-  
+
   vpc_config {
     endpoint_private_access = false
     endpoint_public_access  = true
@@ -52,8 +52,8 @@ resource "aws_iam_openid_connect_provider" "oidc_provider" {
 }
 
 resource "aws_eks_addon" "vpc_cni" {
-  cluster_name = aws_eks_cluster.main.name
-  addon_name   = "vpc-cni"
+  cluster_name                = aws_eks_cluster.main.name
+  addon_name                  = "vpc-cni"
   resolve_conflicts_on_create = "OVERWRITE"
 
   # This enables the higher pod limit

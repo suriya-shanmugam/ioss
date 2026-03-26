@@ -38,9 +38,9 @@ resource "grafana_rule_group" "k8s_events" {
     data {
       relative_time_range {
         from = 300
-        to = 0
+        to   = 0
       }
-      ref_id     = "A"
+      ref_id         = "A"
       datasource_uid = "grafanacloud-logs"
       model = jsonencode({
         expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\"} |= \"BackOff\" [1m])"
@@ -49,13 +49,13 @@ resource "grafana_rule_group" "k8s_events" {
     data {
       relative_time_range {
         from = 300
-        to = 0
+        to   = 0
       }
-      ref_id = "C"
+      ref_id         = "C"
       datasource_uid = "-100"
       model = jsonencode({
         conditions = [{ evaluator = { params = [0], type = "gt" }, operator = { type = "and" }, query = { params = ["A"] }, reducer = { params = [], type = "last" } }]
-        type = "classic_conditions"
+        type       = "classic_conditions"
       })
     }
   }
@@ -69,9 +69,9 @@ resource "grafana_rule_group" "k8s_events" {
     data {
       relative_time_range {
         from = 300
-        to = 0
+        to   = 0
       }
-      ref_id     = "A"
+      ref_id         = "A"
       datasource_uid = "grafanacloud-logs"
       model = jsonencode({
         expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\"} |= \"OOMKilling\" [1m])"
@@ -80,13 +80,13 @@ resource "grafana_rule_group" "k8s_events" {
     data {
       relative_time_range {
         from = 300
-        to = 0
+        to   = 0
       }
-      ref_id = "C"
+      ref_id         = "C"
       datasource_uid = "-100"
       model = jsonencode({
         conditions = [{ evaluator = { params = [0], type = "gt" }, operator = { type = "and" }, query = { params = ["A"] }, reducer = { params = [], type = "last" } }]
-        type = "classic_conditions"
+        type       = "classic_conditions"
       })
     }
   }
@@ -100,9 +100,9 @@ resource "grafana_rule_group" "k8s_events" {
     data {
       relative_time_range {
         from = 300
-        to = 0
+        to   = 0
       }
-      ref_id     = "A"
+      ref_id         = "A"
       datasource_uid = "grafanacloud-logs"
       model = jsonencode({
         expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\"} |= \"ErrImagePull\" [1m])"
@@ -111,13 +111,13 @@ resource "grafana_rule_group" "k8s_events" {
     data {
       relative_time_range {
         from = 300
-        to = 0
+        to   = 0
       }
-      ref_id = "C"
+      ref_id         = "C"
       datasource_uid = "-100"
       model = jsonencode({
         conditions = [{ evaluator = { params = [0], type = "gt" }, operator = { type = "and" }, query = { params = ["A"] }, reducer = { params = [], type = "last" } }]
-        type = "classic_conditions"
+        type       = "classic_conditions"
       })
     }
   }
@@ -131,9 +131,9 @@ resource "grafana_rule_group" "k8s_events" {
     data {
       relative_time_range {
         from = 300
-        to = 0
+        to   = 0
       }
-      ref_id     = "A"
+      ref_id         = "A"
       datasource_uid = "grafanacloud-logs"
       model = jsonencode({
         expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\"} |= \"FailedScheduling\" [1m])"
@@ -142,13 +142,13 @@ resource "grafana_rule_group" "k8s_events" {
     data {
       relative_time_range {
         from = 300
-        to = 0
+        to   = 0
       }
-      ref_id = "C"
+      ref_id         = "C"
       datasource_uid = "-100"
       model = jsonencode({
         conditions = [{ evaluator = { params = [0], type = "gt" }, operator = { type = "and" }, query = { params = ["A"] }, reducer = { params = [], type = "last" } }]
-        type = "classic_conditions"
+        type       = "classic_conditions"
       })
     }
   }
@@ -162,9 +162,9 @@ resource "grafana_rule_group" "k8s_events" {
     data {
       relative_time_range {
         from = 300
-        to = 0
+        to   = 0
       }
-      ref_id     = "A"
+      ref_id         = "A"
       datasource_uid = "grafanacloud-logs"
       model = jsonencode({
         expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\"} |= \"Unhealthy\" [1m])"
@@ -173,13 +173,13 @@ resource "grafana_rule_group" "k8s_events" {
     data {
       relative_time_range {
         from = 300
-        to = 0
+        to   = 0
       }
-      ref_id = "C"
+      ref_id         = "C"
       datasource_uid = "-100"
       model = jsonencode({
         conditions = [{ evaluator = { params = [0], type = "gt" }, operator = { type = "and" }, query = { params = ["A"] }, reducer = { params = [], type = "last" } }]
-        type = "classic_conditions"
+        type       = "classic_conditions"
       })
     }
   }
@@ -199,9 +199,9 @@ resource "grafana_rule_group" "k8s_metrics" {
     data {
       relative_time_range {
         from = 300
-        to = 0
+        to   = 0
       }
-      ref_id     = "A"
+      ref_id         = "A"
       datasource_uid = "grafanacloud-prom"
       model = jsonencode({
         expr = "kubelet_volume_stats_available_bytes{namespace=\"online-boutique\", persistentvolumeclaim=\"frontend-data\"}"
@@ -210,13 +210,13 @@ resource "grafana_rule_group" "k8s_metrics" {
     data {
       relative_time_range {
         from = 300
-        to = 0
+        to   = 0
       }
-      ref_id = "C"
+      ref_id         = "C"
       datasource_uid = "-100"
       model = jsonencode({
         conditions = [{ evaluator = { params = [5000000], type = "lt" }, operator = { type = "and" }, query = { params = ["A"] }, reducer = { params = [], type = "last" } }]
-        type = "classic_conditions"
+        type       = "classic_conditions"
       })
     }
   }
@@ -230,9 +230,9 @@ resource "grafana_rule_group" "k8s_metrics" {
     data {
       relative_time_range {
         from = 300
-        to = 0
+        to   = 0
       }
-      ref_id     = "A"
+      ref_id         = "A"
       datasource_uid = "grafanacloud-prom"
       model = jsonencode({
         expr = "kube_horizontalpodautoscaler_status_condition{namespace=\"online-boutique\", horizontalpodautoscaler=\"frontend\", condition=\"ScalingLimited\", status=\"true\"}"
@@ -241,13 +241,13 @@ resource "grafana_rule_group" "k8s_metrics" {
     data {
       relative_time_range {
         from = 300
-        to = 0
+        to   = 0
       }
-      ref_id = "C"
+      ref_id         = "C"
       datasource_uid = "-100"
       model = jsonencode({
         conditions = [{ evaluator = { params = [0], type = "gt" }, operator = { type = "and" }, query = { params = ["A"] }, reducer = { params = [], type = "last" } }]
-        type = "classic_conditions"
+        type       = "classic_conditions"
       })
     }
   }

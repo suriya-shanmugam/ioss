@@ -65,7 +65,7 @@ resource "kubernetes_deployment_v1" "webhook" {
         container {
           name  = "receiver"
           image = "python:3.11-slim"
-          
+
           command = ["/bin/sh", "-c"]
           args = [
             "pip install fastapi uvicorn && uvicorn webhook:app --host 0.0.0.0 --port 8080"

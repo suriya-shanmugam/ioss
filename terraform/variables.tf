@@ -20,8 +20,8 @@ variable "my_allowed_ip" {
 
 variable "grafana_cloud_token" {
   description = "Grafana token for connecting alloy collects to Grafana Cloud"
-  type = string
-  sensitive = true
+  type        = string
+  sensitive   = true
   default     = "" # Set in terraform.tfvars
 }
 
