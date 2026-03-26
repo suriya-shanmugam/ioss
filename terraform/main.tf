@@ -19,6 +19,10 @@ terraform {
       source  = "grafana/grafana"
       version = "~> 3.0"
     }
+    docker = {
+      source  = "kreuzwerker/docker"
+      version = "~> 3.0"
+    }
   }
 }
 
@@ -108,16 +112,19 @@ module "webhook_receiver" {
 }
 
 # -----------------------------------------------------------------------------
-# CALL IOSS BACKEND MODULE
+# CALL IOSS MODULE
 # -----------------------------------------------------------------------------
-module "ioss_backend" {
-  source = "./modules/ioss-backend"
+module "ioss" {
+  source = "./modules/ioss"
 
-  cluster_name      = module.eks.cluster_name
-  oidc_provider_arn = module.eks.oidc_provider_arn
-  oidc_provider_url = module.eks.oidc_provider_url
-  vpc_id            = module.networking.vpc_id
-  region            = var.region
+  cluster_name         = module.eks.cluster_name
+  oidc_provider_arn    = module.eks.oidc_provider_arn
+  oidc_provider_url    = module.eks.oidc_provider_url
+  vpc_id               = module.networking.vpc_id
+  region               = var.region
+  backend_source_path  = "../ioss-backend"
+  k8s_manifests_path   = "../k8s"
+  frontend_source_path = "../ioss-frontend"
 
   depends_on = [
     module.eks,
@@ -137,7 +144,7 @@ module "online_boutique" {
 
   depends_on = [
     module.eks,
-    module.ioss_backend
+    module.ioss
   ]
 }
 

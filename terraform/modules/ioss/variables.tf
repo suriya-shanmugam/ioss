@@ -1,0 +1,57 @@
+variable "cluster_name" {
+  description = "The name of the EKS cluster"
+  type        = string
+}
+
+variable "oidc_provider_arn" {
+  description = "The ARN of the OIDC Provider for EKS"
+  type        = string
+}
+
+variable "oidc_provider_url" {
+  description = "The URL of the OIDC Provider for EKS"
+  type        = string
+}
+
+variable "vpc_id" {
+  description = "The ID of the VPC"
+  type        = string
+}
+
+variable "region" {
+  description = "The AWS region"
+  type        = string
+}
+
+variable "backend_source_path" {
+  description = "Path to the backend source code for Docker build"
+  type        = string
+}
+
+variable "backend_replicas" {
+  description = "Number of replicas for the backend deployment"
+  type        = number
+  default     = 1
+}
+
+variable "namespace" {
+  description = "Kubernetes namespace for the backend deployment"
+  type        = string
+  default     = "default"
+}
+
+variable "k8s_manifests_path" {
+  description = "Path to the Kubernetes YAML manifests"
+  type        = string
+}
+
+variable "frontend_source_path" {
+  description = "Path to the frontend source code for Docker build"
+  type        = string
+}
+
+variable "frontend_replicas" {
+  description = "Number of replicas for the frontend deployment"
+  type        = number
+  default     = 2
+}
