@@ -123,5 +123,6 @@ module "online_boutique" {
 
   depends_on = [
     module.eks,
+    module.ioss_backend
   ]
 }

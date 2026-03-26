@@ -151,7 +151,7 @@ resource "null_resource" "cleanup_alb" {
     command    = <<-EOT
       aws eks update-kubeconfig --region ${lookup(self.triggers, "region", "us-west-2")} --name ${lookup(self.triggers, "cluster_name", "eks-dev")}
       kubectl delete ingress --all --all-namespaces --ignore-not-found
-      kubectl delete svc -l type=LoadBalancer --all --all-namespaces --ignore-not-found
+      kubectl delete svc -l type=LoadBalancer --all-namespaces --ignore-not-found
       # Wait for the AWS Load Balancer controller to process the deletions
       sleep 30
     EOT
