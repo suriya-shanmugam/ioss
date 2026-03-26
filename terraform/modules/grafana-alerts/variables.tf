@@ -14,3 +14,8 @@ variable "namespace" {
   type        = string
   default     = "default"
 }
+
+variable "webhook_url" {
+  description = "The public URL for the webhook receiver"
+  type        = string
+}

@@ -102,7 +102,8 @@ module "webhook_receiver" {
   namespace = "default"
 
   depends_on = [
-    module.eks
+    module.eks,
+    module.grafana_mcp
   ]
 }
 
@@ -120,7 +121,7 @@ module "ioss_backend" {
 
   depends_on = [
     module.eks,
-    module.networking
+    module.webhook_receiver
   ]
 }
 
@@ -138,4 +139,30 @@ module "online_boutique" {
     module.eks,
     module.ioss_backend
   ]
+}
+
+# -----------------------------------------------------------------------------
+# CALL GRAFANA ALERTS MODULE
+# -----------------------------------------------------------------------------
+module "grafana_alerts" {
+  source = "./modules/grafana-alerts"
+
+  # Pass inputs from root variables and EKS outputs
+  cluster_name = module.eks.cluster_name
+  namespace    = "default"
+
+  grafana_cloud_token = var.grafana_cloud_token
+  webhook_url         = module.webhook_receiver.webhook_url
+
+  # This module MUST depend on the EKS cluster being ready
+  depends_on = [
+    module.eks,
+    module.online_boutique
+  ]
+
+  # Pass the helm and grafana provider configuration into the module
+  providers = {
+    helm    = helm
+    grafana = grafana
+  }
 }
