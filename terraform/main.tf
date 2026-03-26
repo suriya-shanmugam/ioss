@@ -94,6 +94,19 @@ module "github_actions" {
 }
 
 # -----------------------------------------------------------------------------
+# CALL WEBHOOK RECEIVER MODULE
+# -----------------------------------------------------------------------------
+module "webhook_receiver" {
+  source = "./modules/webhook-receiver"
+
+  namespace = "default"
+
+  depends_on = [
+    module.eks
+  ]
+}
+
+# -----------------------------------------------------------------------------
 # CALL IOSS BACKEND MODULE
 # -----------------------------------------------------------------------------
 module "ioss_backend" {
