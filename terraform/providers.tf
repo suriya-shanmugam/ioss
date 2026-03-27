@@ -49,5 +49,5 @@ provider "kubectl" {
     command     = "aws"
     args        = ["eks", "get-token", "--cluster-name", module.eks.cluster_name]
   }
-  load_config_file       = false
+  load_config_file = false
 }

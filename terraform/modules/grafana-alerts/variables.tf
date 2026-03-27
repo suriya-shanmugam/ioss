@@ -19,3 +19,11 @@ variable "webhook_url" {
   description = "The public URL for the webhook receiver"
   type        = string
 }
+variable "grafana_prometheus_username" { type = string }
+variable "grafana_prometheus_url" { type = string }
+variable "grafana_loki_username" { type = string }
+variable "grafana_loki_url" { type = string }
+variable "grafana_tempo_username" { type = string }
+variable "grafana_otlp_url" { type = string }
+variable "grafana_fleet_management_username" { type = string }
+variable "grafana_fleet_management_url" { type = string }

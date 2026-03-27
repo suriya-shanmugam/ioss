@@ -37,3 +37,51 @@ variable "grafana_mcp_url" {
   type        = string
   default     = "" # Set in terraform.tfvars
 }
+
+variable "grafana_prometheus_username" {
+  description = "Grafana Cloud Prometheus Username"
+  type        = string
+  default     = ""
+}
+
+variable "grafana_prometheus_url" {
+  description = "Grafana Cloud Prometheus URL (e.g., https://prometheus-prod-36...grafana.net/api/prom)"
+  type        = string
+  default     = ""
+}
+
+variable "grafana_loki_username" {
+  description = "Grafana Cloud Loki Username"
+  type        = string
+  default     = ""
+}
+
+variable "grafana_loki_url" {
+  description = "Grafana Cloud Loki Push URL (e.g., https://logs-prod-021...grafana.net/loki/api/v1/push)"
+  type        = string
+  default     = ""
+}
+
+variable "grafana_tempo_username" {
+  description = "Grafana Cloud Tempo/OTLP Username"
+  type        = string
+  default     = ""
+}
+
+variable "grafana_otlp_url" {
+  description = "Grafana Cloud OTLP Push URL"
+  type        = string
+  default     = ""
+}
+
+variable "grafana_fleet_management_username" {
+  description = "Grafana Cloud Fleet Management Username"
+  type        = string
+  default     = ""
+}
+
+variable "grafana_fleet_management_url" {
+  description = "Grafana Cloud Fleet Management URL"
+  type        = string
+  default     = ""
+}
