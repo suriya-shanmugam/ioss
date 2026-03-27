@@ -31,31 +31,31 @@ resource "helm_release" "grafana_k8s_monitoring" {
         {
           name = "grafana-cloud-metrics"
           type = "prometheus"
-          url  = "https://prometheus-prod-36-prod-us-west-0.grafana.net/api/prom/push"
+          url  = "${var.grafana_prometheus_url}/push"
           auth = {
             type     = "basic"
-            username = "2778881"
+            username = var.grafana_prometheus_username
             password = var.grafana_cloud_token # Add secret
           }
         },
         {
           name = "grafana-cloud-logs"
           type = "loki"
-          url  = "https://logs-prod-021.grafana.net/loki/api/v1/push"
+          url  = var.grafana_loki_url
           auth = {
             type     = "basic"
-            username = "1385117"
+            username = var.grafana_loki_username
             password = var.grafana_cloud_token # Add secret
           }
         },
         {
           name     = "gc-otlp-endpoint"
           type     = "otlp"
-          url      = "https://otlp-gateway-prod-us-west-0.grafana.net/otlp"
+          url      = var.grafana_otlp_url
           protocol = "http"
           auth = {
             type     = "basic"
-            username = "1427323"
+            username = var.grafana_tempo_username
             password = var.grafana_cloud_token # Add secret
           }
           metrics = { enabled = true }
@@ -75,7 +75,7 @@ resource "helm_release" "grafana_k8s_monitoring" {
             prometheus = {
               existingSecretName = "grafana-cloud-metrics-grafana-k8s-monitoring"
               external = {
-                url = "https://prometheus-prod-36-prod-us-west-0.grafana.net/api/prom"
+                url = var.grafana_prometheus_url
               }
             }
           }
@@ -144,10 +144,10 @@ resource "helm_release" "grafana_k8s_monitoring" {
         }
         remoteConfig = {
           enabled = true
-          url     = "https://fleet-management-prod-014.grafana.net"
+          url     = var.grafana_fleet_management_url
           auth = {
             type     = "basic"
-            username = "1427323"
+            username = var.grafana_fleet_management_username
             password = var.grafana_cloud_token # Add secret
           }
         }
@@ -166,10 +166,10 @@ resource "helm_release" "grafana_k8s_monitoring" {
         }
         remoteConfig = {
           enabled = true
-          url     = "https://fleet-management-prod-014.grafana.net"
+          url     = var.grafana_fleet_management_url
           auth = {
             type     = "basic"
-            username = "1427323"
+            username = var.grafana_fleet_management_username
             password = var.grafana_cloud_token # Add secret
           }
         }
@@ -189,10 +189,10 @@ resource "helm_release" "grafana_k8s_monitoring" {
         }
         remoteConfig = {
           enabled = true
-          url     = "https://fleet-management-prod-014.grafana.net"
+          url     = var.grafana_fleet_management_url
           auth = {
             type     = "basic"
-            username = "1427323"
+            username = var.grafana_fleet_management_username
             password = var.grafana_cloud_token # Add secret
           }
         }
@@ -217,10 +217,10 @@ resource "helm_release" "grafana_k8s_monitoring" {
         }
         remoteConfig = {
           enabled = true
-          url     = "https://fleet-management-prod-014.grafana.net"
+          url     = var.grafana_fleet_management_url
           auth = {
             type     = "basic"
-            username = "1427323"
+            username = var.grafana_fleet_management_username
             password = var.grafana_cloud_token # Add secret
           }
         }

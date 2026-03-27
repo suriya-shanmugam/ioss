@@ -113,6 +113,16 @@ module "grafana_alerts" {
   grafana_cloud_token = var.grafana_cloud_token
   webhook_url         = module.ioss.webhook_url
 
+  # Get these values from your grafana instance's cloud stack details page
+  grafana_prometheus_username       = var.grafana_prometheus_username
+  grafana_prometheus_url            = var.grafana_prometheus_url
+  grafana_loki_username             = var.grafana_loki_username
+  grafana_loki_url                  = var.grafana_loki_url
+  grafana_tempo_username            = var.grafana_tempo_username
+  grafana_otlp_url                  = var.grafana_otlp_url
+  grafana_fleet_management_username = var.grafana_fleet_management_username
+  grafana_fleet_management_url      = var.grafana_fleet_management_url
+
   # This module MUST depend on the EKS cluster being ready
   depends_on = [
     module.ioss
