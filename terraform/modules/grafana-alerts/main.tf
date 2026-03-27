@@ -15,6 +15,7 @@ resource "helm_release" "grafana_k8s_monitoring" {
   name             = "grafana-k8s-monitoring"
   repository       = "https://grafana.github.io/helm-charts"
   chart            = "k8s-monitoring"
+  version          = "3.8.5"
   namespace        = var.namespace
   create_namespace = true # Match --create-namespace
 
