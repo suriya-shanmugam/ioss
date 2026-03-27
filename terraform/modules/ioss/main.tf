@@ -138,28 +138,9 @@ resource "helm_release" "alb_controller" {
     name  = "region"
     value = var.region
   }
-}
-
-resource "null_resource" "cleanup_alb" {
-  triggers = {
-    cluster_name = var.cluster_name
-    region       = var.region
-  }
-
-  provisioner "local-exec" {
-    when       = destroy
-    command    = <<-EOT
-      aws eks update-kubeconfig --region ${lookup(self.triggers, "region", "us-west-2")} --name ${lookup(self.triggers, "cluster_name", "eks-dev")}
-      kubectl delete ingress --all --all-namespaces --ignore-not-found
-      kubectl delete svc -l type=LoadBalancer --all-namespaces --ignore-not-found
-      # Wait for the AWS Load Balancer controller to process the deletions
-      sleep 30
-    EOT
-    on_failure = continue
-  }
 
   depends_on = [
-    helm_release.alb_controller
+    module.lb_role
   ]
 }
 
@@ -169,6 +150,7 @@ resource "null_resource" "cleanup_alb" {
 resource "aws_ecr_repository" "backend" {
   name                 = "ioss-backend"
   image_tag_mutability = "MUTABLE"
+  force_delete         = true
 
   image_scanning_configuration {
     scan_on_push = true
@@ -261,13 +243,6 @@ locals {
     })
   ]
 
-  # Ingress also needs to be explicitly seeded with the namespace
-  ingress_docs_original = [for doc in split("---", file("${var.k8s_manifests_path}/ingress.yaml")) : yamldecode(doc) if trimspace(doc) != ""]
-  ingress_docs = [
-    for doc in local.ingress_docs_original : merge(doc, {
-      metadata = merge(try(doc.metadata, {}), { namespace = var.namespace })
-    })
-  ]
 }
 
 # ---------------------------------------------------------
@@ -276,6 +251,7 @@ locals {
 resource "aws_ecr_repository" "frontend" {
   name                 = "ioss-frontend"
   image_tag_mutability = "MUTABLE"
+  force_delete         = true
 
   image_scanning_configuration {
     scan_on_push = true
@@ -305,9 +281,9 @@ resource "docker_registry_image" "frontend_push" {
   }
 }
 
-resource "kubernetes_manifest" "backend" {
-  count    = length(local.backend_docs)
-  manifest = local.backend_docs[count.index]
+resource "kubectl_manifest" "backend" {
+  count     = length(local.backend_docs)
+  yaml_body = yamlencode(local.backend_docs[count.index])
 
   depends_on = [
     docker_registry_image.backend_push,
@@ -315,22 +291,62 @@ resource "kubernetes_manifest" "backend" {
   ]
 }
 
-resource "kubernetes_manifest" "frontend" {
-  count    = length(local.frontend_docs)
-  manifest = local.frontend_docs[count.index]
+resource "kubectl_manifest" "frontend" {
+  count     = length(local.frontend_docs)
+  yaml_body = yamlencode(local.frontend_docs[count.index])
 
   depends_on = [
     docker_registry_image.frontend_push
   ]
 }
 
-resource "kubernetes_manifest" "ingress" {
-  count    = length(local.ingress_docs)
-  manifest = local.ingress_docs[count.index]
+resource "kubernetes_ingress_v1" "main" {
+  metadata {
+    name      = "main-ingress"
+    namespace = var.namespace
+    annotations = {
+      "alb.ingress.kubernetes.io/scheme"      = "internet-facing"
+      "alb.ingress.kubernetes.io/target-type" = "ip"
+    }
+  }
+
+  spec {
+    ingress_class_name = "alb"
+    rule {
+      http {
+        path {
+          path      = "/api"
+          path_type = "Prefix"
+          backend {
+            service {
+              name = "backend-service"
+              port {
+                number = 80
+              }
+            }
+          }
+        }
+        path {
+          path      = "/"
+          path_type = "Prefix"
+          backend {
+            service {
+              name = "frontend-service"
+              port {
+                number = 80
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  wait_for_load_balancer = true
 
   depends_on = [
-    kubernetes_manifest.backend,
-    kubernetes_manifest.frontend,
+    kubectl_manifest.backend,
+    kubectl_manifest.frontend,
     helm_release.alb_controller
   ]
 }

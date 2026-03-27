@@ -11,6 +11,10 @@ terraform {
       source  = "hashicorp/kubernetes"
       version = "~> 2.23"
     }
+    kubectl = {
+      source  = "gavinbunney/kubectl"
+      version = ">= 1.14"
+    }
     helm = {
       source  = "hashicorp/helm"
       version = "~> 2.11"
@@ -63,27 +67,6 @@ module "eks" {
 }
 
 # -----------------------------------------------------------------------------
-# CALL GRAFANA MCP MODULE
-# -----------------------------------------------------------------------------
-module "grafana_mcp" {
-  source = "./modules/grafana-mcp"
-
-  # Pass inputs from root variables
-  namespace           = "default"
-  grafana_mcp_api_key = var.grafana_mcp_api_key
-  grafana_mcp_url     = var.grafana_mcp_url
-
-  depends_on = [
-    module.eks
-  ]
-
-  # Pass the helm provider configuration into the module
-  providers = {
-    helm = helm
-  }
-}
-
-# -----------------------------------------------------------------------------
 # CALL GITHUB ACTIONS MODULE
 # -----------------------------------------------------------------------------
 module "github_actions" {
@@ -94,20 +77,6 @@ module "github_actions" {
 
   depends_on = [
     module.eks
-  ]
-}
-
-# -----------------------------------------------------------------------------
-# CALL WEBHOOK RECEIVER MODULE
-# -----------------------------------------------------------------------------
-module "webhook_receiver" {
-  source = "./modules/webhook-receiver"
-
-  namespace = "default"
-
-  depends_on = [
-    module.eks,
-    module.grafana_mcp
   ]
 }
 
@@ -127,23 +96,19 @@ module "ioss" {
   frontend_source_path = "../ioss-frontend"
 
   depends_on = [
-    module.eks,
-    module.webhook_receiver
+    module.eks
   ]
 }
 
 # -----------------------------------------------------------------------------
-# CALL ONLINE BOUTIQUE MODULE
+# CALL WEBHOOK RECEIVER MODULE
 # -----------------------------------------------------------------------------
-module "online_boutique" {
-  source = "./modules/online-boutique"
+module "webhook_receiver" {
+  source = "./modules/webhook-receiver"
 
-  chart_path   = "${path.module}/onlineboutique-0.10.3.tgz"
-  cluster_name = module.eks.cluster_name
-  region       = var.region
+  namespace = "default"
 
   depends_on = [
-    module.eks,
     module.ioss
   ]
 }
@@ -163,8 +128,7 @@ module "grafana_alerts" {
 
   # This module MUST depend on the EKS cluster being ready
   depends_on = [
-    module.eks,
-    module.online_boutique
+    module.grafana_mcp
   ]
 
   # Pass the helm and grafana provider configuration into the module
@@ -172,4 +136,40 @@ module "grafana_alerts" {
     helm    = helm
     grafana = grafana
   }
+}
+
+# -----------------------------------------------------------------------------
+# CALL GRAFANA MCP MODULE
+# -----------------------------------------------------------------------------
+module "grafana_mcp" {
+  source = "./modules/grafana-mcp"
+
+  # Pass inputs from root variables
+  namespace           = "default"
+  grafana_mcp_api_key = var.grafana_mcp_api_key
+  grafana_mcp_url     = var.grafana_mcp_url
+
+  depends_on = [
+    module.webhook_receiver
+  ]
+
+  # Pass the helm provider configuration into the module
+  providers = {
+    helm = helm
+  }
+}
+
+# -----------------------------------------------------------------------------
+# CALL ONLINE BOUTIQUE MODULE
+# -----------------------------------------------------------------------------
+module "online_boutique" {
+  source = "./modules/online-boutique"
+
+  chart_path   = "${path.module}/onlineboutique-0.10.3.tgz"
+  cluster_name = module.eks.cluster_name
+  region       = var.region
+
+  depends_on = [
+    module.grafana_alerts
+  ]
 }
