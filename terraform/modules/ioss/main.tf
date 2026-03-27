@@ -193,57 +193,7 @@ resource "kubernetes_service_account" "backend" {
   }
 }
 
-locals {
-  # 1. Parse the original static YAML so Terraform knows the exact structure (including apiVersion and kind)
-  backend_docs_original = [for doc in split("---", file("${var.k8s_manifests_path}/backend-deployment.yaml")) : yamldecode(doc) if trimspace(doc) != ""]
-  
-  # 2. Deep merge the computed repo_digest into the parsed object, and inject the namespace explicitly!
-  backend_docs = [
-    for doc in local.backend_docs_original :
-    doc.kind == "Deployment" ? merge(doc, {
-      metadata = merge(try(doc.metadata, {}), { namespace = var.namespace })
-      spec = merge(doc.spec, {
-        template = merge(doc.spec.template, {
-          spec = merge(doc.spec.template.spec, {
-            containers = [
-              for c in doc.spec.template.spec.containers :
-              merge(c, {
-                image = c.name == "backend" ? docker_image.backend.repo_digest : c.image
-              })
-            ]
-          })
-        })
-      })
-    }) : merge(doc, {
-      metadata = merge(try(doc.metadata, {}), { namespace = var.namespace })
-    })
-  ]
 
-  # Frontend deployment deep merge
-  frontend_docs_original = [for doc in split("---", file("${var.k8s_manifests_path}/deployment.yaml")) : yamldecode(doc) if trimspace(doc) != ""]
-  
-  frontend_docs = [
-    for doc in local.frontend_docs_original :
-    doc.kind == "Deployment" ? merge(doc, {
-      metadata = merge(try(doc.metadata, {}), { namespace = var.namespace })
-      spec = merge(doc.spec, {
-        template = merge(doc.spec.template, {
-          spec = merge(doc.spec.template.spec, {
-            containers = [
-              for c in doc.spec.template.spec.containers :
-              merge(c, {
-                image = c.name == "frontend" ? docker_image.frontend.repo_digest : c.image
-              })
-            ]
-          })
-        })
-      })
-    }) : merge(doc, {
-      metadata = merge(try(doc.metadata, {}), { namespace = var.namespace })
-    })
-  ]
-
-}
 
 # ---------------------------------------------------------
 # Container Registry & Image Build (Frontend)
@@ -281,23 +231,136 @@ resource "docker_registry_image" "frontend_push" {
   }
 }
 
-resource "kubectl_manifest" "backend" {
-  count     = length(local.backend_docs)
-  yaml_body = yamlencode(local.backend_docs[count.index])
-
-  depends_on = [
-    docker_registry_image.backend_push,
-    kubernetes_service_account.backend
-  ]
+# Backend Service
+resource "kubernetes_service" "backend" {
+  metadata {
+    name      = "backend-service"
+    namespace = var.namespace
+  }
+  spec {
+    selector = {
+      app = "backend"
+    }
+    port {
+      protocol    = "TCP"
+      port        = 80
+      target_port = 9005
+    }
+    type = "NodePort"
+  }
 }
 
-resource "kubectl_manifest" "frontend" {
-  count     = length(local.frontend_docs)
-  yaml_body = yamlencode(local.frontend_docs[count.index])
+# Backend Deployment
+resource "kubernetes_deployment" "backend" {
+  metadata {
+    name      = "backend-app"
+    namespace = var.namespace
+  }
+  spec {
+    replicas = 1
+    selector {
+      match_labels = {
+        app = "backend"
+      }
+    }
+    template {
+      metadata {
+        labels = {
+          app = "backend"
+        }
+      }
+      spec {
+        service_account_name = kubernetes_service_account.backend.metadata[0].name
+        container {
+          name  = "backend"
+          image = docker_image.backend.repo_digest
+          port {
+            container_port = 9005
+          }
+          env {
+            name  = "DYNAMODB_TABLE_NAME"
+            value = "Incidents"
+          }
+          env {
+            name  = "AWS_REGION"
+            value = var.region
+          }
+          env {
+            name  = "HOST"
+            value = "0.0.0.0"
+          }
+          env {
+            name  = "PORT"
+            value = "9005"
+          }
+          env {
+            name  = "ROOT_PATH"
+            value = "/api"
+          }
+        }
+      }
+    }
+  }
+  depends_on = [docker_registry_image.backend_push]
+}
 
-  depends_on = [
-    docker_registry_image.frontend_push
-  ]
+# Frontend Service
+resource "kubernetes_service" "frontend" {
+  metadata {
+    name      = "frontend-service"
+    namespace = var.namespace
+  }
+  spec {
+    selector = {
+      app = "frontend"
+    }
+    port {
+      protocol    = "TCP"
+      port        = 80
+      target_port = 80
+    }
+    type = "NodePort"
+  }
+}
+
+# Frontend Deployment
+resource "kubernetes_deployment" "frontend" {
+  metadata {
+    name      = "frontend-app"
+    namespace = var.namespace
+    labels = {
+      app = "frontend"
+    }
+  }
+  spec {
+    replicas = 2
+    selector {
+      match_labels = {
+        app = "frontend"
+      }
+    }
+    template {
+      metadata {
+        labels = {
+          app = "frontend"
+        }
+      }
+      spec {
+        container {
+          name  = "frontend"
+          image = docker_image.frontend.repo_digest
+          port {
+            container_port = 80
+          }
+          env {
+            name  = "VITE_API_BASE_URL"
+            value = "/api"
+          }
+        }
+      }
+    }
+  }
+  depends_on = [docker_registry_image.frontend_push]
 }
 
 resource "kubernetes_ingress_v1" "main" {
@@ -345,8 +408,10 @@ resource "kubernetes_ingress_v1" "main" {
   wait_for_load_balancer = true
 
   depends_on = [
-    kubectl_manifest.backend,
-    kubectl_manifest.frontend,
+    kubernetes_service.backend,
+    kubernetes_service.frontend,
+    kubernetes_deployment.backend,
+    kubernetes_deployment.frontend,
     helm_release.alb_controller
   ]
 }
