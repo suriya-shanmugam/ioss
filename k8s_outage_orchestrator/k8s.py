@@ -7,6 +7,7 @@ logger = logging.getLogger(__name__)
 
 class K8sManager:
     def __init__(self):
+        self._api_client = None
         self.v1_apps = None
         self.v1_core = None
         self.v2_autoscaling = None
@@ -15,13 +16,20 @@ class K8sManager:
         """Initialize the async K8s client. Uses local kubeconfig."""
         try:
             await config.load_kube_config()
-            self.v1_apps = client.AppsV1Api()
-            self.v1_core = client.CoreV1Api()
-            self.v2_autoscaling = client.AutoscalingV2Api()
+            self._api_client = client.ApiClient()
+            self.v1_apps = client.AppsV1Api(self._api_client)
+            self.v1_core = client.CoreV1Api(self._api_client)
+            self.v2_autoscaling = client.AutoscalingV2Api(self._api_client)
             logger.info("K8s asyncio client initialized.")
         except Exception as e:
             logger.error(f"Failed to load kubeconfig: {e}")
             raise
+
+    async def shutdown(self):
+        """Close the shared Kubernetes API client cleanly."""
+        if self._api_client is not None:
+            await self._api_client.close()
+            self._api_client = None
 
     async def get_deployment(self, name: str, namespace: str = "default") -> dict:
         """Fetch a deployment and return its dictionary representation."""
@@ -98,7 +106,9 @@ class K8sManager:
         return False
 
     def api_client(self):
-        return client.ApiClient()
+        if self._api_client is None:
+            raise RuntimeError("K8s client is not initialized.")
+        return self._api_client
 
     async def list_namespaced_replica_set(self, namespace: str, label_selector: str = "") -> dict:
         """List replicasets in a namespace, optionally filtered by a label selector."""
