@@ -1,0 +1,38 @@
+name: K8s Outage Orchestrator Tests
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/k8s_outage_orchestrator_tests.yml"
+      - "k8s_outage_orchestrator/**"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: k8s_outage_orchestrator
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Sync dependencies
+        env:
+          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+        run: uv sync --locked --dev
+
+      - name: Run tests
+        env:
+          UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
+        run: uv run pytest -q
