@@ -1,0 +1,457 @@
+import pytest
+from faults import FaultInjector, ImagePullBackOffInjector, CrashLoopBackOffInjector, PendingResourceExhaustionInjector, OOMKilledInjector, FAULTS
+
+def test_fault_injector_base_not_implemented():
+    injector = FaultInjector()
+    with pytest.raises(NotImplementedError):
+        injector.get_injection_patch("web", {})
+    with pytest.raises(NotImplementedError):
+        injector.get_cleanup_patch("web", {})
+    assert injector.get_stuck_replicaset_identifiers({}) is None
+
+def test_image_pull_back_off_injector_default():
+    injector = ImagePullBackOffInjector()
+    patch = injector.get_injection_patch("web", {})
+    assert patch["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
+    assert patch["spec"]["template"]["spec"]["containers"][0]["image"] == "nginx:invalid"
+    
+    stuck_ids = injector.get_stuck_replicaset_identifiers({})
+    assert stuck_ids == {"image": "nginx:invalid"}
+
+def test_image_pull_back_off_injector_custom():
+    injector = ImagePullBackOffInjector()
+    patch = injector.get_injection_patch("api", {"invalid_image": "custom:bad"})
+    assert patch["spec"]["template"]["spec"]["containers"][0]["name"] == "api"
+    assert patch["spec"]["template"]["spec"]["containers"][0]["image"] == "custom:bad"
+
+    stuck_ids = injector.get_stuck_replicaset_identifiers({"invalid_image": "custom:bad"})
+    assert stuck_ids == {"image": "custom:bad"}
+
+def test_image_pull_back_off_cleanup():
+    injector = ImagePullBackOffInjector()
+    cleanup = injector.get_cleanup_patch("web", {"original_image": "nginx:good"})
+    assert cleanup["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
+    assert cleanup["spec"]["template"]["spec"]["containers"][0]["image"] == "nginx:good"
+
+def test_crash_loop_back_off_injector_default():
+    injector = CrashLoopBackOffInjector()
+    patch = injector.get_injection_patch("web", {})
+    assert patch["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
+    assert patch["spec"]["template"]["spec"]["containers"][0]["command"] == ["/bin/sh", "-c", "echo 'Crashing...'; sleep 2; exit 1"]
+    
+    stuck_ids = injector.get_stuck_replicaset_identifiers({})
+    assert stuck_ids == {"command": ["/bin/sh", "-c", "echo 'Crashing...'; sleep 2; exit 1"]}
+
+def test_crash_loop_back_off_injector_custom():
+    injector = CrashLoopBackOffInjector()
+    custom_cmd = ["exit", "1"]
+    patch = injector.get_injection_patch("api", {"crash_command": custom_cmd})
+    assert patch["spec"]["template"]["spec"]["containers"][0]["name"] == "api"
+    assert patch["spec"]["template"]["spec"]["containers"][0]["command"] == custom_cmd
+
+    stuck_ids = injector.get_stuck_replicaset_identifiers({"crash_command": custom_cmd})
+    assert stuck_ids == {"command": custom_cmd}
+
+def test_crash_loop_back_off_cleanup():
+    injector = CrashLoopBackOffInjector()
+    cleanup = injector.get_cleanup_patch("web", {"original_command": ["python", "app.py"]})
+    assert cleanup["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
+    assert cleanup["spec"]["template"]["spec"]["containers"][0]["command"] == ["python", "app.py"]
+
+def test_crash_loop_back_off_cleanup_no_command():
+    injector = CrashLoopBackOffInjector()
+    cleanup = injector.get_cleanup_patch("web", {"original_command": None})
+    assert cleanup["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
+    assert cleanup["spec"]["template"]["spec"]["containers"][0]["command"] is None
+
+def test_pending_resource_exhaustion_injector_default():
+    injector = PendingResourceExhaustionInjector()
+    patch = injector.get_injection_patch("web", {})
+    assert patch["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
+    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["requests"]["cpu"] == "999"
+    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["requests"]["memory"] == "999Gi"
+    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["cpu"] == "999"
+    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["memory"] == "999Gi"
+    
+    stuck_ids = injector.get_stuck_replicaset_identifiers({})
+    assert stuck_ids is None
+
+def test_pending_resource_exhaustion_injector_custom():
+    injector = PendingResourceExhaustionInjector()
+    patch = injector.get_injection_patch("web", {"cpu": "2000", "memory": "2Ti"})
+    assert patch["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
+    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["requests"]["cpu"] == "2000"
+    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["requests"]["memory"] == "2Ti"
+    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["cpu"] == "2000"
+    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["memory"] == "2Ti"
+
+def test_pending_resource_exhaustion_cleanup():
+    injector = PendingResourceExhaustionInjector()
+    cleanup = injector.get_cleanup_patch("web", {"original_resources": {"limits": {"cpu": "1", "memory": "500Mi"}}})
+    assert cleanup["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
+    assert cleanup["spec"]["template"]["spec"]["containers"][0]["resources"] == {"limits": {"cpu": "1", "memory": "500Mi"}}
+
+def test_pending_resource_exhaustion_cleanup_none():
+    injector = PendingResourceExhaustionInjector()
+    cleanup = injector.get_cleanup_patch("web", {"original_resources": None})
+    assert cleanup["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
+    assert cleanup["spec"]["template"]["spec"]["containers"][0]["resources"] is None
+
+def test_oomkilled_injector_default():
+    injector = OOMKilledInjector()
+    patch = injector.get_injection_patch("web", {})
+    assert patch["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
+    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["requests"]["memory"] == "10Mi"
+    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["memory"] == "10Mi"
+    
+    stuck_ids = injector.get_stuck_replicaset_identifiers({})
+    assert stuck_ids is None
+
+def test_oomkilled_injector_custom():
+    injector = OOMKilledInjector()
+    patch = injector.get_injection_patch("web", {"memory": "2Mi"})
+    assert patch["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
+    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["requests"]["memory"] == "2Mi"
+    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["memory"] == "2Mi"
+
+def test_oomkilled_cleanup():
+    injector = OOMKilledInjector()
+    cleanup = injector.get_cleanup_patch("web", {"original_resources": {"limits": {"cpu": "1", "memory": "500Mi"}}})
+    assert cleanup["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
+    assert cleanup["spec"]["template"]["spec"]["containers"][0]["resources"] == {"limits": {"cpu": "1", "memory": "500Mi"}}
+
+def test_oomkilled_cleanup_none():
+    injector = OOMKilledInjector()
+    cleanup = injector.get_cleanup_patch("web", {"original_resources": None})
+    assert cleanup["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
+    assert cleanup["spec"]["template"]["spec"]["containers"][0]["resources"] is None
+
+def test_faults_registry():
+    assert "ImagePullBackOff" in FAULTS
+    assert isinstance(FAULTS["ImagePullBackOff"], ImagePullBackOffInjector)
+    assert "CrashLoopBackOff" in FAULTS
+    assert isinstance(FAULTS["CrashLoopBackOff"], CrashLoopBackOffInjector)
+    assert "PendingResourceExhaustion" in FAULTS
+    assert isinstance(FAULTS["PendingResourceExhaustion"], PendingResourceExhaustionInjector)
+    assert "OOMKilled" in FAULTS
+    assert isinstance(FAULTS["OOMKilled"], OOMKilledInjector)
+    assert "PVCFull" in FAULTS
+    assert isinstance(FAULTS["PVCFull"], PVCFullInjector)
+
+from faults import PVCFullInjector
+
+def test_pvc_full_injector_missing_params():
+    injector = PVCFullInjector()
+    with pytest.raises(ValueError, match="PVCFull fault requires 'volume_name' and 'mount_path' parameters"):
+        injector.get_injection_patch("web", {})
+    with pytest.raises(ValueError, match="PVCFull fault requires 'volume_name' and 'mount_path' parameters"):
+        injector.get_injection_patch("web", {"volume_name": "data"})
+    with pytest.raises(ValueError, match="PVCFull fault requires 'volume_name' and 'mount_path' parameters"):
+        injector.get_injection_patch("web", {"mount_path": "/data"})
+
+def test_pvc_full_injector_patch():
+    injector = PVCFullInjector()
+    patch = injector.get_injection_patch("web", {"volume_name": "data-vol", "mount_path": "/var/lib/data"})
+    
+    containers = patch["spec"]["template"]["spec"]["containers"]
+    assert len(containers) == 1
+    sidecar = containers[0]
+    
+    assert sidecar["name"] == "pvc-filler"
+    assert sidecar["image"] == "busybox:latest"
+    assert sidecar["command"] == ["/bin/sh", "-c", "dd if=/dev/zero of=/var/lib/data/.pvc-fill.dat bs=1M || true; sleep infinity"]
+    assert sidecar["volumeMounts"] == [{"name": "data-vol", "mountPath": "/var/lib/data"}]
+
+def test_pvc_full_cleanup_patch():
+    injector = PVCFullInjector()
+    patch = injector.get_cleanup_patch("web", {})
+    
+    containers = patch["spec"]["template"]["spec"]["containers"]
+    assert len(containers) == 1
+    assert containers[0] == {"name": "pvc-filler", "$patch": "delete"}
+
+@pytest.mark.asyncio
+async def test_pvc_full_pre_cleanup_action():
+    class MockK8s:
+        def __init__(self):
+            self.calls = []
+            
+        async def exec_command_in_deployment(self, name, namespace, container, command):
+            self.calls.append((name, namespace, container, command))
+            return 0, "", ""
+            
+    injector = PVCFullInjector()
+    mock_k8s = MockK8s()
+    
+    await injector.pre_cleanup_action(mock_k8s, "my-dep", "my-ns", {
+        "container_name": "main-app",
+        "mount_path": "/mnt/data"
+    })
+    
+    assert len(mock_k8s.calls) == 1
+    assert mock_k8s.calls[0] == (
+        "my-dep", "my-ns", "pvc-filler", 
+        ["rm", "-f", "/mnt/data/.pvc-fill.dat"]
+    )
+    
+@pytest.mark.asyncio
+async def test_pvc_full_check_manifestation():
+    class MockState:
+        def __init__(self, running):
+            self.running = running
+            
+    class MockContainerStatus:
+        def __init__(self, name, running):
+            self.name = name
+            self.state = MockState(running)
+            
+    class MockPodStatus:
+        def __init__(self, container_statuses):
+            self.container_statuses = container_statuses
+
+    class MockPod:
+        def __init__(self, container_statuses):
+            self.status = MockPodStatus(container_statuses)
+            
+    class MockPodList:
+        def __init__(self, items):
+            self.items = items
+            
+    class MockCoreV1:
+        def __init__(self, pod_list):
+            self.pod_list = pod_list
+        async def list_namespaced_pod(self, namespace, label_selector):
+            return self.pod_list
+            
+    class MockK8s:
+        def __init__(self, pod_list):
+            self.v1_core = MockCoreV1(pod_list)
+            
+    injector = PVCFullInjector()
+    
+    # Test 1: Pods empty
+    k8s = MockK8s(MockPodList([]))
+    assert await injector.check_manifestation(k8s, "dep", "ns", {}) is False
+    
+    # Test 2: No pvc-filler container
+    k8s = MockK8s(MockPodList([MockPod([MockContainerStatus("server", True)])]))
+    assert await injector.check_manifestation(k8s, "dep", "ns", {}) is False
+    
+    # Test 3: pvc-filler present but not running
+    k8s = MockK8s(MockPodList([MockPod([MockContainerStatus("server", True), MockContainerStatus("pvc-filler", False)])]))
+    assert await injector.check_manifestation(k8s, "dep", "ns", {}) is False
+    
+    # Test 4: pvc-filler present and running
+    k8s = MockK8s(MockPodList([MockPod([MockContainerStatus("server", True), MockContainerStatus("pvc-filler", True)])]))
+    assert await injector.check_manifestation(k8s, "dep", "ns", {}) is True
+
+@pytest.mark.asyncio
+async def test_pvc_full_check_resolution():
+    class MockK8s:
+        def __init__(self, returncode, stdout):
+            self.returncode = returncode
+            self.stdout = stdout
+            self.calls = []
+            
+        async def exec_command_in_deployment(self, name, namespace, container, command):
+            self.calls.append((name, namespace, container, command))
+            return self.returncode, self.stdout, ""
+
+    injector = PVCFullInjector()
+    
+    # Test 1: exec fails
+    k8s = MockK8s(1, "")
+    assert await injector.check_resolution(k8s, "dep", "ns", {"mount_path": "/data", "container_name": "server"}) is False
+    
+    # Test 2: exec succeeds but capacity is 100%
+    k8s = MockK8s(0, "100%")
+    assert await injector.check_resolution(k8s, "dep", "ns", {"mount_path": "/data", "container_name": "server"}) is False
+    
+    # Test 3: exec succeeds and capacity is < 100%
+    k8s = MockK8s(0, "99%")
+    assert await injector.check_resolution(k8s, "dep", "ns", {"mount_path": "/data", "container_name": "server"}) is True
+    
+    # Test 4: exec succeeds but output is malformed
+    k8s = MockK8s(0, "invalid")
+    assert await injector.check_resolution(k8s, "dep", "ns", {"mount_path": "/data", "container_name": "server"}) is False
+
+def test_pvc_full_stuck_rs_identifiers():
+    injector = PVCFullInjector()
+    assert injector.get_stuck_replicaset_identifiers({}) == {"image": "busybox:latest"}
+
+from faults import EndpointsNotReadyInjector
+
+def test_endpoints_not_ready_injector_missing_params():
+    injector = EndpointsNotReadyInjector()
+    with pytest.raises(ValueError, match="EndpointsNotReady fault requires an 'exec_command' parameter"):
+        injector.get_injection_patch("web", {})
+
+def test_endpoints_not_ready_injector_patch():
+    injector = EndpointsNotReadyInjector()
+    patch = injector.get_injection_patch("web", {
+        "exec_command": ["/tools/busybox", "sleep", "2"],
+        "timeout_seconds": 1
+    })
+    
+    probe = patch["spec"]["template"]["spec"]["containers"][0]["readinessProbe"]
+    assert probe["httpGet"] is None
+    assert probe["tcpSocket"] is None
+    assert probe["exec"]["command"] == ["/tools/busybox", "sleep", "2"]
+    assert probe["timeoutSeconds"] == 1
+
+def test_endpoints_not_ready_cleanup_patch():
+    injector = EndpointsNotReadyInjector()
+    
+    original_probe = {
+        "httpGet": {"path": "/healthz", "port": 8080}
+    }
+    
+    patch = injector.get_cleanup_patch("web", {"original_readiness_probe": original_probe})
+    probe = patch["spec"]["template"]["spec"]["containers"][0]["readinessProbe"]
+    assert probe == original_probe
+
+    # Test when there was no original probe
+    patch_none = injector.get_cleanup_patch("web", {"original_readiness_probe": None})
+    assert patch_none["spec"]["template"]["spec"]["containers"][0]["readinessProbe"] is None
+
+@pytest.mark.asyncio
+async def test_endpoints_not_ready_check_manifestation():
+    class MockCondition:
+        def __init__(self, c_type, c_status):
+            self.type = c_type
+            self.status = c_status
+
+    class MockStatus:
+        def __init__(self, phase, conditions=None):
+            self.phase = phase
+            self.conditions = conditions or []
+
+    class MockPod:
+        def __init__(self, status):
+            self.status = status
+            
+    class MockPodList:
+        def __init__(self, items):
+            self.items = items
+            
+    class MockCoreV1:
+        def __init__(self, pod_list):
+            self.pod_list = pod_list
+        async def list_namespaced_pod(self, namespace, label_selector):
+            return self.pod_list
+            
+    class MockK8s:
+        def __init__(self, pod_list):
+            self.v1_core = MockCoreV1(pod_list)
+            
+    injector = EndpointsNotReadyInjector()
+    
+    # Test 1: No pods
+    k8s = MockK8s(MockPodList([]))
+    assert await injector.check_manifestation(k8s, "dep", "ns", {}) is False
+    
+    # Test 2: Pod not running
+    k8s = MockK8s(MockPodList([MockPod(MockStatus("Pending"))]))
+    assert await injector.check_manifestation(k8s, "dep", "ns", {}) is False
+    
+    # Test 3: Pod running, Ready=True
+    k8s = MockK8s(MockPodList([MockPod(MockStatus("Running", [MockCondition("Ready", "True")]))]))
+    assert await injector.check_manifestation(k8s, "dep", "ns", {}) is False
+    
+    # Test 4: Pod running, Ready=False
+    k8s = MockK8s(MockPodList([MockPod(MockStatus("Running", [MockCondition("Ready", "False")]))]))
+    assert await injector.check_manifestation(k8s, "dep", "ns", {}) is True
+
+from faults import HPAMaxReplicasReachedInjector
+
+def test_hpa_max_replicas_reached_injector_patch():
+    injector = HPAMaxReplicasReachedInjector()
+    patch = injector.get_injection_patch("web", {})
+    
+    assert patch["spec"]["template"]["spec"]["containers"][0]["name"] == "cpu-stress"
+    assert patch["spec"]["template"]["spec"]["containers"][0]["image"] == "busybox:latest"
+
+def test_hpa_max_replicas_reached_cleanup_patch():
+    injector = HPAMaxReplicasReachedInjector()
+    patch = injector.get_cleanup_patch("web", {})
+    assert patch["spec"]["template"]["spec"]["containers"][0]["$patch"] == "delete"
+
+def test_hpa_max_replicas_reached_stuck_rs_identifiers():
+    injector = HPAMaxReplicasReachedInjector()
+    assert injector.get_stuck_replicaset_identifiers({}) == {"image": "busybox:latest"}
+
+@pytest.mark.asyncio
+async def test_hpa_max_replicas_reached_check_manifestation():
+    class MockCondition:
+        def __init__(self, c_type, c_status):
+            self.type = c_type
+            self.status = c_status
+
+    class MockStatus:
+        def __init__(self, conditions=None):
+            self.conditions = conditions or []
+
+    class MockHPA:
+        def __init__(self, status):
+            self.status = status
+
+    class MockV2Autoscaling:
+        def __init__(self, hpa):
+            self.hpa = hpa
+        async def read_namespaced_horizontal_pod_autoscaler(self, name, namespace):
+            return self.hpa
+
+    class MockK8s:
+        def __init__(self, hpa):
+            self.v2_autoscaling = MockV2Autoscaling(hpa)
+
+    injector = HPAMaxReplicasReachedInjector()
+    
+    # Test 1: No conditions
+    k8s = MockK8s(MockHPA(MockStatus()))
+    assert await injector.check_manifestation(k8s, "dep", "ns", {}) is False
+    
+    # Test 2: ScalingLimited is False
+    k8s = MockK8s(MockHPA(MockStatus([MockCondition("ScalingLimited", "False")])))
+    assert await injector.check_manifestation(k8s, "dep", "ns", {}) is False
+    
+    # Test 3: ScalingLimited is True
+    k8s = MockK8s(MockHPA(MockStatus([MockCondition("ScalingLimited", "True")])))
+    assert await injector.check_manifestation(k8s, "dep", "ns", {}) is True
+
+@pytest.mark.asyncio
+async def test_hpa_max_replicas_reached_check_resolution():
+    class MockSpec:
+        def __init__(self, max_replicas):
+            self.max_replicas = max_replicas
+
+    class MockHPA:
+        def __init__(self, spec):
+            self.spec = spec
+
+    class MockV2Autoscaling:
+        def __init__(self, hpa):
+            self.hpa = hpa
+        async def read_namespaced_horizontal_pod_autoscaler(self, name, namespace):
+            return self.hpa
+
+    class MockK8s:
+        def __init__(self, hpa, dep):
+            self.v2_autoscaling = MockV2Autoscaling(hpa)
+            self.dep = dep
+        async def get_deployment(self, name, namespace):
+            return self.dep
+
+    injector = HPAMaxReplicasReachedInjector()
+    
+    # Test 1: max_replicas = 1 (Agent hasn't increased it)
+    k8s = MockK8s(MockHPA(MockSpec(1)), {"status": {"availableReplicas": 1}})
+    assert await injector.check_resolution(k8s, "dep", "ns", {}) is False
+    
+    # Test 2: max_replicas > 1, but availableReplicas still 1 (Scaling pending)
+    k8s = MockK8s(MockHPA(MockSpec(5)), {"status": {"availableReplicas": 1}})
+    assert await injector.check_resolution(k8s, "dep", "ns", {}) is False
+    
+    # Test 3: max_replicas > 1, availableReplicas > 1 (Resolved)
+    k8s = MockK8s(MockHPA(MockSpec(5)), {"status": {"availableReplicas": 2}})
+    assert await injector.check_resolution(k8s, "dep", "ns", {}) is True

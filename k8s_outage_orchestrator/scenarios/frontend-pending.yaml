@@ -1,0 +1,15 @@
+schema_version: "v1alpha1"
+name: "frontend-resource-exhaustion"
+description: "Simulates a user requesting impossible container resources, hanging the deployment in Pending."
+outage_type: "resolvable"
+sla_seconds: 10
+target:
+  kind: "Deployment"
+  name: "frontend"
+  namespace: "online-boutique"
+fault:
+  type: "PendingResourceExhaustion"
+  parameters:
+    container_name: "server"
+    cpu: "999"
+    memory: "999Gi"

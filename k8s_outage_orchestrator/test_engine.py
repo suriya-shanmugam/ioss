@@ -1,0 +1,169 @@
+import pytest
+import asyncio
+from unittest.mock import AsyncMock, patch
+
+from engine import ScenarioEngine
+from models import ScenarioDef, Target, Fault, OutageType, SimulationStatus
+
+@pytest.fixture
+def sample_scenario():
+    return ScenarioDef(
+        schema_version="v1alpha1",
+        name="test-crashloop",
+        outage_type=OutageType.RESOLVABLE,
+        sla_seconds=2,
+        stability_seconds=0,
+        target=Target(kind="Deployment", name="frontend", namespace="testing"),
+        fault=Fault(type="CrashLoopBackOff", parameters={"container_name": "web", "crash_command": ["/bin/sh", "-c", "echo 'Crashing...'; sleep 1; exit 1"]})
+    )
+
+@pytest.mark.asyncio
+async def test_engine_happy_path(sample_scenario):
+    engine = ScenarioEngine()
+    
+    # Mock the K8sManager
+    engine.k8s = AsyncMock()
+    engine.k8s.get_deployment.return_value = {
+        "metadata": {"generation": 1},
+        "spec": {
+            "replicas": 3,
+            "template": {"spec": {"containers": [{"name": "web", "image": "nginx:good"}]}}
+        },
+        "status": {
+            "observedGeneration": 1,
+            "updatedReplicas": 3,
+            "replicas": 3,
+            "availableReplicas": 3
+        }
+    }
+    engine.k8s.wait_for_fault_manifestation.return_value = True # Simulate fault immediately manifesting
+    engine.k8s.wait_for_deployment_ready.return_value = True # Simulate AI immediately fixing it
+    engine.k8s.list_namespaced_replica_set.return_value = {"items": []} # Empty RS list
+    
+    # Run simulation
+    sim_id = await engine.start_simulation(sample_scenario)
+    
+    # Wait for the background task to complete
+    await engine.background_task
+    
+    # Assert state transitions
+    assert engine.status == SimulationStatus.COMPLETED
+    assert engine.is_running is False
+    
+    # Assert K8s calls were made correctly
+    engine.k8s.get_deployment.assert_called_once_with("frontend", "testing")
+    
+    # Assert Injection Patch
+    expected_patch = {
+        "spec": {
+            "template": {"spec": {"containers": [{"name": "web", "command": ["/bin/sh", "-c", "echo 'Crashing...'; sleep 1; exit 1"]}]}}
+        }
+    }
+    engine.k8s.patch_deployment.assert_any_call("frontend", "testing", expected_patch)
+    
+    # Assert Cleanup Patch
+    expected_cleanup_patch = {
+        "spec": {
+            "template": {"spec": {"containers": [{"name": "web", "command": None}]}}
+        }
+    }
+    # During teardown, there's also the delay for replica set cleanup.
+    # We just need to assert that the reversion patch actually triggered.
+    try:
+        engine.k8s.patch_deployment.assert_any_call("frontend", "testing", expected_cleanup_patch)
+    except AssertionError:
+        pytest.fail(f"Could not find exact cleanup patch call among {engine.k8s.patch_deployment.call_args_list}")
+
+
+@pytest.mark.asyncio
+async def test_engine_sla_timeout(sample_scenario):
+    engine = ScenarioEngine()
+    # Mock K8s
+    engine.k8s = AsyncMock()
+    engine.k8s.get_deployment.return_value = {
+        "spec": {
+            "replicas": 1,
+            "template": {"spec": {"containers": [{"name": "web", "image": "nginx:good"}]}}
+        }
+    }
+    
+    engine.k8s.wait_for_fault_manifestation.return_value = True
+    engine.k8s.list_namespaced_replica_set.return_value = {"items": []}
+
+    # Simulate a timeout by raising asyncio.TimeoutError after a tiny delay
+    # to avoid starving the event loop and causing an infinite tight loop
+    async def mock_wait_timeout(*args, **kwargs):
+        await asyncio.sleep(0.1)
+        raise asyncio.TimeoutError()
+        
+    engine.k8s.wait_for_deployment_ready.side_effect = mock_wait_timeout
+    
+    # Run simulation
+    await engine.start_simulation(sample_scenario)
+    await engine.background_task
+    
+    # Assert the final state indicates completion (engine resets lock) but the stream would have yielded FAILED before CLEANING_UP
+    assert engine.is_running is False
+    assert engine.status == SimulationStatus.COMPLETED # The final state of the engine is always completed after teardown
+    
+    # Ensure Teardown STILL HAPPENED despite the failure!
+    expected_cleanup_patch = {
+        "spec": {
+            "template": {"spec": {"containers": [{"name": "web", "command": None}]}}
+        }
+    }
+    try:
+        engine.k8s.patch_deployment.assert_any_call("frontend", "testing", expected_cleanup_patch)
+    except AssertionError:
+        pytest.fail(f"Could not find exact cleanup patch call among {engine.k8s.patch_deployment.call_args_list}")
+
+@pytest.mark.asyncio
+async def test_engine_invalid_fault_type(sample_scenario):
+    sample_scenario.fault.type = "UnknownFault"
+    engine = ScenarioEngine()
+    engine.k8s = AsyncMock()
+    engine.k8s.get_deployment.return_value = {
+        "spec": {
+            "replicas": 1,
+            "template": {"spec": {"containers": [{"name": "web", "image": "nginx:good"}]}}
+        }
+    }
+    
+    await engine.start_simulation(sample_scenario)
+    await engine.background_task
+    
+    assert engine.is_running is False
+    
+    # If the fault type is wrong, NO patches should execute at all.
+    engine.k8s.patch_deployment.assert_not_called()
+
+@pytest.mark.asyncio
+async def test_engine_manifestation_timeout(sample_scenario):
+    engine = ScenarioEngine()
+    engine.k8s = AsyncMock()
+    engine.k8s.get_deployment.return_value = {
+        "spec": {
+            "replicas": 1,
+            "template": {"spec": {"containers": [{"name": "web", "image": "nginx:good"}]}}
+        }
+    }
+    
+    # Simulate manifestation wait timing out (engine treats False as failure)
+    engine.k8s.wait_for_fault_manifestation.return_value = False
+    
+    await engine.start_simulation(sample_scenario)
+    await engine.background_task
+    
+    assert engine.is_running is False
+    assert engine.status == SimulationStatus.COMPLETED
+    
+    # Teardown should still be called even if manifestation failed!
+    expected_cleanup_patch = {
+        "spec": {
+            "template": {"spec": {"containers": [{"name": "web", "command": None}]}}
+        }
+    }
+    try:
+        engine.k8s.patch_deployment.assert_any_call("frontend", "testing", expected_cleanup_patch)
+    except AssertionError:
+        pytest.fail(f"Could not find exact cleanup patch call among {engine.k8s.patch_deployment.call_args_list}")

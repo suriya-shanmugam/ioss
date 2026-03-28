@@ -1,0 +1,16 @@
+schema_version: "v1alpha1"
+name: "frontend-crashloop"
+description: "Simulate a CrashLoopBackOff on the frontend deployment"
+outage_type: "resolvable"
+sla_seconds: 10
+
+target:
+  kind: "Deployment"
+  name: "frontend"
+  namespace: "online-boutique"
+
+fault:
+  type: "CrashLoopBackOff"
+  parameters:
+    container_name: "server"
+    crash_command: ["/bin/sh", "-c", "echo 'Crashing...'; sleep 1; exit 1"]
