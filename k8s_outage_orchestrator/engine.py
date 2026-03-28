@@ -2,11 +2,13 @@ import asyncio
 import json
 import logging
 import uuid
+from contextlib import suppress
 from typing import AsyncGenerator
 
 from fastapi import Request
 
 from faults import FAULTS
+from grafana import GrafanaAlertMonitor
 from k8s import K8sManager
 from models import ScenarioDef, SimulationStatus
 
@@ -15,6 +17,7 @@ logger = logging.getLogger(__name__)
 class ScenarioEngine:
     def __init__(self):
         self.is_running = False
+        self.is_cleaning_up = False
         self.current_simulation_id = None
         self.current_scenario: ScenarioDef | None = None
         self.status = SimulationStatus.COMPLETED
@@ -24,10 +27,12 @@ class ScenarioEngine:
         
         # Kubernetes integration
         self.k8s = K8sManager()
+        self.grafana = GrafanaAlertMonitor()
         self.undo_log = {} # In-memory teardown log for simplicity
         
     async def initialize(self):
         await self.k8s.initialize()
+        self.grafana.initialize()
         
     async def shutdown(self):
         if self.background_task and not self.background_task.done():
@@ -63,8 +68,14 @@ class ScenarioEngine:
         scen = self.current_scenario
         target_name = scen.target.name
         target_ns = scen.target.namespace
+        alert_name = self.grafana.alert_name_for_fault(scen.fault.type)
         
         await self._publish_event(SimulationStatus.BASELINE_CHECK, f"Checking baseline for {target_name} in {target_ns}...")
+        await self._publish_event(SimulationStatus.BASELINE_CHECK, f"Checking Grafana preflight state for alert {alert_name}...")
+
+        if await self.grafana.is_alert_firing(alert_name):
+            raise Exception(f"Grafana alert '{alert_name}' is already firing before injection. Refusing to start from an unknown state.")
+
         # Fetch current deployment
         baseline_dep = await self.k8s.get_deployment(target_name, target_ns)
         
@@ -130,6 +141,7 @@ class ScenarioEngine:
         target_name = scen.target.name
         target_ns = scen.target.namespace
         injector = FAULTS.get(scen.fault.type)
+        alert_name = self.grafana.alert_name_for_fault(scen.fault.type)
         
         await self._publish_event(SimulationStatus.WAITING, f"Waiting for fault to manifest on {target_name}...")
         
@@ -150,7 +162,17 @@ class ScenarioEngine:
             evidence = await asyncio.wait_for(manifestation_task, timeout=120)
             if evidence:
                 await self._publish_event(SimulationStatus.WAITING, f"Evidence of fault: {evidence}")
-                await self._publish_event(SimulationStatus.MANIFESTED, "Fault manifested successfully. Starting SLA timer.")
+                await self._publish_event(SimulationStatus.WAITING, f"Waiting for Grafana alert {alert_name} to fire...")
+                alert_fired = await self.grafana.wait_for_alert_state(
+                    alert_name=alert_name,
+                    should_be_firing=True,
+                    timeout_seconds=180,
+                    poll_interval_seconds=5
+                )
+                if not alert_fired:
+                    await self._publish_event(SimulationStatus.FAILED, f"Fault manifested in Kubernetes, but Grafana alert '{alert_name}' did not fire within 180 seconds.")
+                    return SimulationStatus.FAILED
+                await self._publish_event(SimulationStatus.MANIFESTED, "Fault manifested successfully and Grafana alert is firing. Starting SLA timer.")
                 return SimulationStatus.MANIFESTED
             else:
                 await self._publish_event(SimulationStatus.FAILED, "Fault manifestation verification failed or cancelled.")
@@ -204,6 +226,9 @@ class ScenarioEngine:
                             return True
                     except asyncio.TimeoutError:
                         local_cancel.set()
+                        watch_task.cancel()
+                        with suppress(asyncio.CancelledError):
+                            await watch_task
                         continue
                 return False
             
@@ -251,8 +276,10 @@ class ScenarioEngine:
         return SimulationStatus.VERIFIED
 
     async def _state_cleanup(self, previous_state: SimulationStatus) -> SimulationStatus:
+        self.is_cleaning_up = True
         scen = self.current_scenario
         target_container_name = scen.fault.parameters.get("container_name") if scen and scen.fault else None
+        alert_name = self.grafana.alert_name_for_fault(scen.fault.type) if scen and scen.fault else None
         
         await self._publish_event(SimulationStatus.CLEANING_UP, "Restoring target back to baseline...")
         
@@ -305,13 +332,25 @@ class ScenarioEngine:
                                         break
                 except Exception as e:
                     logger.error(f"Teardown failed: {e}")
-    
+
+        if alert_name:
+            await self._publish_event(SimulationStatus.CLEANING_UP, f"Waiting for Grafana alert {alert_name} to clear...")
+            cleared = await self.grafana.wait_for_alert_state(
+                alert_name=alert_name,
+                should_be_firing=False,
+                timeout_seconds=180,
+                poll_interval_seconds=5
+            )
+            if not cleared:
+                raise Exception(f"Grafana alert '{alert_name}' did not clear within 180 seconds after recovery.")
+
         await self._publish_event(SimulationStatus.COMPLETED, "Simulation finished and cluster restored.")
         return SimulationStatus.COMPLETED
 
     async def _run_state_machine(self):
         """The core state machine loop for a simulation run."""
         self.cancel_event = asyncio.Event()
+        self.is_cleaning_up = False
         next_state = SimulationStatus.PENDING
         
         try:
@@ -333,15 +372,18 @@ class ScenarioEngine:
                     
         except asyncio.CancelledError:
             self.cancel_event.set()
-            await self._state_cleanup(previous_state=SimulationStatus.FAILED)
+            if not self.is_cleaning_up:
+                await self._state_cleanup(previous_state=SimulationStatus.FAILED)
             logger.error("Simulation cancelled")
         except Exception as e:
             self.cancel_event.set()
             logger.error(f"Engine error: {e}")
             await self._publish_event(SimulationStatus.FAILED, f"Engine error: {str(e)}")
-            await self._state_cleanup(previous_state=SimulationStatus.FAILED)
+            if not self.is_cleaning_up:
+                await self._state_cleanup(previous_state=SimulationStatus.FAILED)
         finally:
             self.is_running = False
+            self.is_cleaning_up = False
             if self._event_queue:
                 await self._event_queue.put(None)
 

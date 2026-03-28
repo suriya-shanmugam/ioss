@@ -12,6 +12,7 @@ Each scenario validation run should confirm all of the following:
 4. Grafana routes the alert to the `ioss` backend webhook.
 5. The `ioss` backend creates an incident from that webhook payload.
 6. After the scenario SLA expires without remediation, the orchestrator restores the target to baseline.
+7. The corresponding Grafana alert returns to a non-firing state before the run is considered complete.
 
 ## Prerequisites
 
@@ -23,7 +24,15 @@ Each scenario validation run should confirm all of the following:
 
 ## Important Timing Note
 
-The Grafana rule groups in this repo evaluate every 60 seconds. A scenario can manifest faster than that. For reliable validation, keep polling Grafana while the scenario is active and for a short window afterward.
+The `K8s-Events` Grafana rule group currently evaluates every 20 seconds. The event-based rules also use a 20 second LogQL lookback and a 60 second outer query range.
+
+The orchestrator server checks Alertmanager internally. It:
+
+- refuses to start a run if the target alert is already active
+- waits for the matching alert to actually appear in Alertmanager before marking the fault as `MANIFESTED`
+- waits for the alert to clear in Alertmanager before reporting the simulation as `COMPLETED`
+
+Because of that, the server's completion time includes both Kubernetes recovery time and Grafana/Alertmanager clear time.
 
 ## Scenario Files
 
@@ -67,6 +76,8 @@ K8s asyncio client initialized.
 Application startup complete.
 ```
 
+The server will read Grafana credentials from environment variables if present, otherwise from [terraform.tfvars](./../terraform/terraform.tfvars).
+
 ### 3. Start Backend Log Streaming
 
 In a second terminal, stream recent logs from the `ioss` backend pod:
@@ -101,6 +112,11 @@ The CLI should stream state transitions like:
 - `CLEANING_UP`
 - `COMPLETED`
 
+`MANIFESTED` now means two things are true:
+
+- the fault is visible in Kubernetes
+- the matching Grafana alert is active in Alertmanager
+
 `FAILED` is expected when no remediation agent is running. The important part is that cleanup still completes and the workload returns to baseline.
 
 ### 5. Verify the Alert in Grafana
@@ -115,7 +131,7 @@ curl -sS \
   "https://<grafana-url>/api/prometheus/grafana/api/v1/rules"
 ```
 
-This endpoint shows whether the expected alert rule is `firing`, `inactive`, or `normal`.
+This endpoint shows Grafana's current rule evaluation state and is useful for debugging evaluation timing.
 
 Check active routed alerts:
 
@@ -125,12 +141,15 @@ curl -sS \
   "https://<grafana-url>/api/alertmanager/grafana/api/v2/alerts"
 ```
 
-This endpoint confirms the actual alert instance exists in Alertmanager and shows:
+This endpoint confirms the actual routed alert instance exists in Alertmanager and shows:
 
 - `alertname`
 - `startsAt`
+- `endsAt`
 - `receivers`
 - labels and annotations attached to the alert
+
+For operational validation, treat the Alertmanager API as the source of truth for whether the alert is currently active.
 
 ### 6. Confirm Backend Receipt
 
@@ -163,6 +182,7 @@ Success criteria:
 - Deployment is healthy again.
 - The fault-specific replacement pod or ReplicaSet has been cleaned up.
 - The orchestrator prints `COMPLETED`.
+- The corresponding Grafana alert is no longer firing.
 
 ## Recommended Validation Checklist Per Scenario
 
@@ -173,13 +193,16 @@ For each scenario, record:
 - Expected Grafana alert name
 - Time fault was injected
 - Time Grafana first showed the alert as firing
+- Time Alertmanager first showed the alert as active
 - Time backend received the webhook
+- Time Alertmanager stopped showing the alert
 - Time cleanup completed
 - Any mismatches between Kubernetes manifestation and Grafana alert naming
 
 ## Notes and Caveats
 
-- The Grafana rule evaluation interval is coarse relative to the orchestrator SLA, so do not assume a short-lived fault will appear immediately.
+- Event-based Grafana alerts can still lag behind raw Kubernetes recovery because alert lifecycle depends on both rule evaluation and Alertmanager state transitions.
+- The rules API and Alertmanager API can briefly disagree during transitions. Use Alertmanager for "is this alert active right now?"
 - Some scenarios may manifest with a Kubernetes runtime error that differs from the user-facing scenario name, while still producing the intended Kubernetes event and Grafana alert.
 - The backend payload may not always include every desired label field even when Alertmanager internally has them; verify the actual webhook payload, not just the rule definition.
 
