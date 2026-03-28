@@ -43,7 +43,7 @@ resource "grafana_rule_group" "k8s_events" {
       ref_id         = "A"
       datasource_uid = "grafanacloud-logs"
       model = jsonencode({
-        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\"} |= \"BackOff\" [1m])"
+        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\", namespace=\"online-boutique\"} |= \"BackOff\" [1m])"
       })
     }
     data {
@@ -74,7 +74,7 @@ resource "grafana_rule_group" "k8s_events" {
       ref_id         = "A"
       datasource_uid = "grafanacloud-logs"
       model = jsonencode({
-        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\"} |= \"OOMKilling\" [1m])"
+        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\", namespace=\"online-boutique\"} |= \"OOMKilling\" [1m])"
       })
     }
     data {
@@ -105,7 +105,7 @@ resource "grafana_rule_group" "k8s_events" {
       ref_id         = "A"
       datasource_uid = "grafanacloud-logs"
       model = jsonencode({
-        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\"} |= \"ErrImagePull\" [1m])"
+        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\", namespace=\"online-boutique\"} |= \"ErrImagePull\" [1m])"
       })
     }
     data {
@@ -136,7 +136,7 @@ resource "grafana_rule_group" "k8s_events" {
       ref_id         = "A"
       datasource_uid = "grafanacloud-logs"
       model = jsonencode({
-        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\"} |= \"FailedScheduling\" [1m])"
+        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\", namespace=\"online-boutique\"} |= \"FailedScheduling\" [1m])"
       })
     }
     data {
@@ -167,7 +167,7 @@ resource "grafana_rule_group" "k8s_events" {
       ref_id         = "A"
       datasource_uid = "grafanacloud-logs"
       model = jsonencode({
-        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\"} |= \"Unhealthy\" [1m])"
+        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\", namespace=\"online-boutique\"} |= \"Unhealthy\" [1m])"
       })
     }
     data {
