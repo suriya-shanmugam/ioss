@@ -27,7 +27,7 @@ resource "grafana_notification_policy" "ai_routing" {
 resource "grafana_rule_group" "k8s_events" {
   name             = "K8s-Events"
   folder_uid       = grafana_folder.outage_orchestrator.uid
-  interval_seconds = 60
+  interval_seconds = 20
 
   rule {
     name           = "PodCrashLoopBackOff"
@@ -37,18 +37,18 @@ resource "grafana_rule_group" "k8s_events" {
     annotations    = { summary = "Pod is in CrashLoopBackOff state" }
     data {
       relative_time_range {
-        from = 300
+        from = 60
         to   = 0
       }
       ref_id         = "A"
       datasource_uid = "grafanacloud-logs"
       model = jsonencode({
-        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\", namespace=\"online-boutique\"} |= \"BackOff\" [1m])"
+        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\", namespace=\"online-boutique\"} |= \"BackOff\" [20s])"
       })
     }
     data {
       relative_time_range {
-        from = 300
+        from = 60
         to   = 0
       }
       ref_id         = "C"
@@ -68,18 +68,18 @@ resource "grafana_rule_group" "k8s_events" {
     annotations    = { summary = "Pod was OOMKilled" }
     data {
       relative_time_range {
-        from = 300
+        from = 60
         to   = 0
       }
       ref_id         = "A"
       datasource_uid = "grafanacloud-logs"
       model = jsonencode({
-        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\", namespace=\"online-boutique\"} |= \"OOMKilling\" [1m])"
+        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\", namespace=\"online-boutique\"} |= \"OOMKilling\" [20s])"
       })
     }
     data {
       relative_time_range {
-        from = 300
+        from = 60
         to   = 0
       }
       ref_id         = "C"
@@ -99,18 +99,18 @@ resource "grafana_rule_group" "k8s_events" {
     annotations    = { summary = "Pod is failing to pull its image" }
     data {
       relative_time_range {
-        from = 300
+        from = 60
         to   = 0
       }
       ref_id         = "A"
       datasource_uid = "grafanacloud-logs"
       model = jsonencode({
-        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\", namespace=\"online-boutique\"} |= \"ErrImagePull\" [1m])"
+        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\", namespace=\"online-boutique\"} |= \"ErrImagePull\" [20s])"
       })
     }
     data {
       relative_time_range {
-        from = 300
+        from = 60
         to   = 0
       }
       ref_id         = "C"
@@ -130,18 +130,18 @@ resource "grafana_rule_group" "k8s_events" {
     annotations    = { summary = "Pod is pending and cannot be scheduled" }
     data {
       relative_time_range {
-        from = 300
+        from = 60
         to   = 0
       }
       ref_id         = "A"
       datasource_uid = "grafanacloud-logs"
       model = jsonencode({
-        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\", namespace=\"online-boutique\"} |= \"FailedScheduling\" [1m])"
+        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\", namespace=\"online-boutique\"} |= \"FailedScheduling\" [20s])"
       })
     }
     data {
       relative_time_range {
-        from = 300
+        from = 60
         to   = 0
       }
       ref_id         = "C"
@@ -161,18 +161,18 @@ resource "grafana_rule_group" "k8s_events" {
     annotations    = { summary = "Pod health checks are failing" }
     data {
       relative_time_range {
-        from = 300
+        from = 60
         to   = 0
       }
       ref_id         = "A"
       datasource_uid = "grafanacloud-logs"
       model = jsonencode({
-        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\", namespace=\"online-boutique\"} |= \"Unhealthy\" [1m])"
+        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\", namespace=\"online-boutique\"} |= \"Unhealthy\" [20s])"
       })
     }
     data {
       relative_time_range {
-        from = 300
+        from = 60
         to   = 0
       }
       ref_id         = "C"
