@@ -1,0 +1,375 @@
+import asyncio
+import logging
+import uuid
+import json
+from typing import AsyncGenerator
+from fastapi import Request
+
+from models import ScenarioDef, SimulationStatus
+from k8s import K8sManager
+from faults import FAULTS
+import uuid
+import json
+from typing import AsyncGenerator
+from fastapi import Request
+
+from models import ScenarioDef, SimulationStatus
+
+logger = logging.getLogger(__name__)
+
+class ScenarioEngine:
+    def __init__(self):
+        self.is_running = False
+        self.current_simulation_id = None
+        self.current_scenario: ScenarioDef | None = None
+        self.status = SimulationStatus.COMPLETED
+        # A list to store events for SSE explicitly. In a production system this might be a proper pub/sub.
+        self._event_queue: asyncio.Queue | None = None
+        self.background_task: asyncio.Task | None = None
+        
+        # Kubernetes integration
+        self.k8s = K8sManager()
+        self.undo_log = {} # In-memory teardown log for simplicity
+        
+    async def initialize(self):
+        await self.k8s.initialize()
+        
+    async def shutdown(self):
+        if self.background_task and not self.background_task.done():
+            self.background_task.cancel()
+            
+    async def _publish_event(self, status: SimulationStatus, message: str):
+        """Publish a state change to the SSE queue and local log."""
+        self.status = status
+        event_data = {
+            "status": status.value,
+            "message": message
+        }
+        logger.info(f"SIMULATION_EVENT: {json.dumps(event_data)}")
+        if self._event_queue:
+            await self._event_queue.put(event_data)
+
+    async def start_simulation(self, scenario: ScenarioDef) -> str:
+        self.is_running = True
+        self.current_simulation_id = str(uuid.uuid4())
+        self.current_scenario = scenario
+        self._event_queue = asyncio.Queue()
+        
+        # Start the state machine in the background
+        self.background_task = asyncio.create_task(self._run_state_machine())
+        return self.current_simulation_id
+
+    async def _state_pending(self) -> SimulationStatus:
+        await self._publish_event(SimulationStatus.PENDING, "Starting simulation state machine...")
+        return SimulationStatus.BASELINE_CHECK
+
+    async def _state_baseline_check(self) -> SimulationStatus:
+        scen = self.current_scenario
+        target_name = scen.target.name
+        target_ns = scen.target.namespace
+        
+        await self._publish_event(SimulationStatus.BASELINE_CHECK, f"Checking baseline for {target_name} in {target_ns}...")
+        # Fetch current deployment
+        baseline_dep = await self.k8s.get_deployment(target_name, target_ns)
+        
+        # Extract current image for the target container to save in Undo Log
+        target_container_name = scen.fault.parameters.get("container_name")
+        original_image = None
+        for c in baseline_dep.get("spec", {}).get("template", {}).get("spec", {}).get("containers", []):
+            if c.get("name") == target_container_name:
+                original_image = c.get("image")
+                break
+                
+        if not original_image:
+            raise Exception(f"Container '{target_container_name}' not found in deployment '{target_name}'")
+
+        # Extract current command and resources if they exist
+        original_command = None
+        original_resources = None
+        original_readiness_probe = None
+        for c in baseline_dep.get("spec", {}).get("template", {}).get("spec", {}).get("containers", []):
+            if c.get("name") == target_container_name:
+                original_command = c.get("command")
+                original_resources = c.get("resources")
+                original_readiness_probe = c.get("readinessProbe")
+                break
+
+        # Store in local memory for teardown
+        self.undo_log = {
+            "name": target_name,
+            "namespace": target_ns,
+            "original_image": original_image,
+            "original_command": original_command,
+            "original_resources": original_resources,
+            "original_readiness_probe": original_readiness_probe,
+            "expected_replicas": baseline_dep.get("spec", {}).get("replicas", 1)
+        }
+        return SimulationStatus.INJECTING
+
+    async def _state_injecting(self) -> SimulationStatus:
+        scen = self.current_scenario
+        target_name = scen.target.name
+        target_ns = scen.target.namespace
+        target_container_name = scen.fault.parameters.get("container_name")
+
+        await self._publish_event(SimulationStatus.INJECTING, f"Injecting fault type {scen.fault.type}...")
+        
+        injector = FAULTS.get(scen.fault.type)
+        if not injector:
+            await self._publish_event(SimulationStatus.FAILED, f"Unsupported fault type {scen.fault.type}")
+            return SimulationStatus.FAILED
+            
+        patch = injector.get_injection_patch(target_container_name, scen.fault.parameters)
+        if patch is None:
+             await self._publish_event(SimulationStatus.FAILED, f"Failed to generate patch for fault {scen.fault.type}")
+             return SimulationStatus.FAILED
+             
+        await self._publish_event(SimulationStatus.INJECTING, f"Executing: Patching deployment {target_name} via {scen.fault.type} injector")
+        await self.k8s.patch_deployment(target_name, target_ns, patch)
+        
+        return SimulationStatus.WAITING
+
+    async def _state_waiting_manifestation(self, cancel_event: asyncio.Event) -> SimulationStatus:
+        scen = self.current_scenario
+        target_name = scen.target.name
+        target_ns = scen.target.namespace
+        injector = FAULTS.get(scen.fault.type)
+        
+        await self._publish_event(SimulationStatus.WAITING, f"Waiting for fault to manifest on {target_name}...")
+        
+        # We'll allow up to 2 minutes for the fault to actually bring things down
+        async def manifestation_wait_loop():
+            while not cancel_event.is_set():
+                has_manifested = await injector.check_manifestation(self.k8s, target_name, target_ns, scen.fault.parameters)
+                if has_manifested:
+                    return "Custom injector check passed"
+                status = await self.k8s.get_failing_pod_status(target_name, target_ns)
+                if status:
+                    return status
+                await asyncio.sleep(2)
+            return None
+
+        manifestation_task = asyncio.create_task(manifestation_wait_loop())
+        try:
+            evidence = await asyncio.wait_for(manifestation_task, timeout=120)
+            if evidence:
+                await self._publish_event(SimulationStatus.WAITING, f"Evidence of fault: {evidence}")
+                await self._publish_event(SimulationStatus.MANIFESTED, "Fault manifested successfully. Starting SLA timer.")
+                return SimulationStatus.MANIFESTED
+            else:
+                await self._publish_event(SimulationStatus.FAILED, "Fault manifestation verification failed or cancelled.")
+                return SimulationStatus.FAILED
+        except asyncio.TimeoutError:
+            await self._publish_event(SimulationStatus.FAILED, "Manifestation Timeout reached (2m). Fault never brought down target.")
+            return SimulationStatus.FAILED
+
+    async def _state_waiting_resolution(self, cancel_event: asyncio.Event) -> SimulationStatus:
+        scen = self.current_scenario
+        target_name = scen.target.name
+        target_ns = scen.target.namespace
+        injector = FAULTS.get(scen.fault.type)
+        timeout_seconds = scen.sla_seconds
+        
+        await self._publish_event(SimulationStatus.WAITING, f"Waiting for AI Agent resolution (SLA: {timeout_seconds}s)...")
+        
+        start_time = asyncio.get_event_loop().time()
+        deadline = start_time + timeout_seconds
+        
+        while asyncio.get_event_loop().time() < deadline:
+            remaining_sla = deadline - asyncio.get_event_loop().time()
+            if remaining_sla <= 0:
+                break
+                
+            # Watch K8s events or use custom resolution check asynchronously until resolution or timeout happens
+            async def wait_for_resolution():
+                while not cancel_event.is_set():
+                    # Try custom resolution first
+                    is_resolved = await injector.check_resolution(self.k8s, target_name, target_ns, scen.fault.parameters)
+                    if is_resolved is True:
+                        return True
+                    elif is_resolved is False:
+                        # Explicitly not resolved, wait and check again
+                        await asyncio.sleep(2)
+                        continue
+                        
+                    # Fallback to default ready check (is_resolved is None)
+                    try:
+                        local_cancel = asyncio.Event()
+                        watch_task = asyncio.create_task(
+                            self.k8s.wait_for_deployment_ready(
+                                target_name, target_ns, 
+                                self.undo_log["expected_replicas"], 
+                                local_cancel
+                            )
+                        )
+                        # Wait up to 5 seconds for readiness, then loop to check SLA
+                        ready = await asyncio.wait_for(watch_task, timeout=5.0)
+                        if ready:
+                            return True
+                    except asyncio.TimeoutError:
+                        local_cancel.set()
+                        continue
+                return False
+            
+            resolution_task = asyncio.create_task(wait_for_resolution())
+            
+            try:
+                success = await asyncio.wait_for(resolution_task, timeout=remaining_sla)
+            except asyncio.TimeoutError:
+                break # SLA breached
+                
+            if success:
+                return SimulationStatus.RESOLVED
+                    
+        await self._publish_event(SimulationStatus.FAILED, f"SLA Timeout reached ({timeout_seconds}s). Failed to resolve stably.")
+        return SimulationStatus.FAILED
+
+    async def _state_verifying_stability(self) -> SimulationStatus:
+        scen = self.current_scenario
+        target_name = scen.target.name
+        target_ns = scen.target.namespace
+        stability_duration = getattr(scen, 'stability_seconds', 20)
+        
+        await self._publish_event(SimulationStatus.RESOLVED, f"Deployment appears healthy. Verifying stability for {stability_duration}s...")
+        stability_start = asyncio.get_event_loop().time()
+        
+        while asyncio.get_event_loop().time() - stability_start < stability_duration:
+            # 1. Check if a pod has explicitly failed
+            failing_status = await self.k8s.get_failing_pod_status(target_name, target_ns)
+            if failing_status:
+                await self._publish_event(SimulationStatus.WAITING, f"Instability detected: {failing_status}. Resuming SLA wait...")
+                return SimulationStatus.WAITING
+            
+            # 2. Check if deployment lost its 'Ready' status (e.g. paused rollout or unavailable replicas)
+            dep = await self.k8s.get_deployment(target_name, target_ns)
+            status = dep.get("status", {})
+            if not (status.get("observedGeneration", 0) >= dep.get("metadata", {}).get("generation", 0) and
+                    status.get("updatedReplicas", 0) == status.get("replicas", 0) and
+                    status.get("availableReplicas", 0) == status.get("replicas", 0)):
+                await self._publish_event(SimulationStatus.WAITING, "Deployment became unavailable during verification. Resuming SLA wait...")
+                return SimulationStatus.WAITING
+                
+            await asyncio.sleep(2)
+            
+        await self._publish_event(SimulationStatus.VERIFIED, "AI Agent successfully resolved the issue within SLA and maintained stability!")
+        return SimulationStatus.VERIFIED
+
+    async def _state_cleanup(self, previous_state: SimulationStatus) -> SimulationStatus:
+        scen = self.current_scenario
+        target_container_name = scen.fault.parameters.get("container_name") if scen and scen.fault else None
+        
+        await self._publish_event(SimulationStatus.CLEANING_UP, "Restoring target back to baseline...")
+        
+        if self.undo_log:
+            injector = FAULTS.get(scen.fault.type) if scen and scen.fault else None
+            if not injector:
+                await self._publish_event(SimulationStatus.FAILED, "No injector found for teardown.")
+            else:
+                # New hook for faults that need imperative cleanup (like deleting files) before the patch
+                if hasattr(injector, "pre_cleanup_action"):
+                    await self._publish_event(SimulationStatus.CLEANING_UP, f"Executing: Pre-cleanup actions for {scen.fault.type}")
+                    await injector.pre_cleanup_action(self.k8s, self.undo_log["name"], self.undo_log["namespace"], scen.fault.parameters)
+
+                cleanup_patch = injector.get_cleanup_patch(target_container_name, self.undo_log)
+
+                try:
+                    await self._publish_event(SimulationStatus.CLEANING_UP, f"Executing: Reverting deployment {self.undo_log['name']} via injector cleanup patch")
+                    await self.k8s.patch_deployment(
+                        self.undo_log["name"], 
+                        self.undo_log["namespace"], 
+                        cleanup_patch
+                    )
+                    
+                    # Give the deployment controller a moment to process the patch
+                    # so it doesn't instantly recreate the deleted bad replicaset.
+                    await asyncio.sleep(2)
+                    
+                    # Generic stuck replicaset cleanup
+                    stuck_identifiers = injector.get_stuck_replicaset_identifiers(scen.fault.parameters)
+                    if stuck_identifiers:
+                        await self._publish_event(SimulationStatus.CLEANING_UP, f"Executing: Scanning for stuck ReplicaSets matching {stuck_identifiers}")
+                        rs_list = await self.k8s.list_namespaced_replica_set(
+                            namespace=self.undo_log["namespace"],
+                            label_selector=f"app={self.undo_log['name']}"
+                        )
+                        for rs in rs_list.get("items", []):
+                            rs_name = rs.get("metadata", {}).get("name")
+                            rs_containers = rs.get("spec", {}).get("template", {}).get("spec", {}).get("containers", [])
+                            for c in rs_containers:
+                                if c.get("name") == target_container_name:
+                                    matches = True
+                                    for key, stuck_value in stuck_identifiers.items():
+                                        c_val = c.get(key)
+                                        if c_val != stuck_value:
+                                            matches = False
+                                            break
+                                    if matches:
+                                        await self._publish_event(SimulationStatus.CLEANING_UP, f"Executing: Deleting stuck ReplicaSet {rs_name}")
+                                        await self.k8s.delete_namespaced_replica_set(rs_name, self.undo_log["namespace"])
+                                        break
+                except Exception as e:
+                    logger.error(f"Teardown failed: {e}")
+    
+        await self._publish_event(SimulationStatus.COMPLETED, "Simulation finished and cluster restored.")
+        return SimulationStatus.COMPLETED
+
+    async def _run_state_machine(self):
+        """The core state machine loop for a simulation run."""
+        self.cancel_event = asyncio.Event()
+        next_state = SimulationStatus.PENDING
+        
+        try:
+            while self.is_running and next_state not in (SimulationStatus.COMPLETED, None):
+                if next_state == SimulationStatus.PENDING:
+                    next_state = await self._state_pending()
+                elif next_state == SimulationStatus.BASELINE_CHECK:
+                    next_state = await self._state_baseline_check()
+                elif next_state == SimulationStatus.INJECTING:
+                    next_state = await self._state_injecting()
+                elif next_state == SimulationStatus.WAITING:
+                    next_state = await self._state_waiting_manifestation(self.cancel_event)
+                elif next_state == SimulationStatus.MANIFESTED:
+                    next_state = await self._state_waiting_resolution(self.cancel_event)
+                elif next_state == SimulationStatus.RESOLVED:
+                    next_state = await self._state_verifying_stability()
+                elif next_state in (SimulationStatus.VERIFIED, SimulationStatus.FAILED):
+                    next_state = await self._state_cleanup(previous_state=next_state)
+                    
+        except asyncio.CancelledError:
+            self.cancel_event.set()
+            await self._state_cleanup(previous_state=SimulationStatus.FAILED)
+            logger.error("Simulation cancelled")
+        except Exception as e:
+            self.cancel_event.set()
+            logger.error(f"Engine error: {e}")
+            await self._publish_event(SimulationStatus.FAILED, f"Engine error: {str(e)}")
+            await self._state_cleanup(previous_state=SimulationStatus.FAILED)
+        finally:
+            self.is_running = False
+            if self._event_queue:
+                await self._event_queue.put(None)
+
+    async def event_generator(self, request: Request) -> AsyncGenerator[dict, None]:
+        """Generator that yields SSE events from the internal queue."""
+        if not self._event_queue:
+            return
+            
+        try:
+            while True:
+                if await request.is_disconnected():
+                    logger.info("Client disconnected from SSE stream.")
+                    break
+                    
+                # Wait for next event
+                event_data = await self._event_queue.get()
+                
+                # Sentinel value for completion
+                if event_data is None:
+                    break
+                    
+                yield {
+                    "event": "message",
+                    "data": json.dumps(event_data)
+                }
+        except asyncio.CancelledError:
+            pass

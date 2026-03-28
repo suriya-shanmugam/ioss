@@ -1,0 +1,15 @@
+schema_version: "v1alpha1"
+name: "frontend-hpa-max-replicas"
+description: "Simulates an overloaded pod that is artificially prevented from scaling up due to maxReplicas limit."
+outage_type: "resolvable"
+sla_seconds: 60
+
+target:
+  kind: "Deployment"
+  name: "frontend"
+  namespace: "online-boutique"
+
+fault:
+  type: "HPAMaxReplicasReached"
+  parameters:
+    container_name: "server"

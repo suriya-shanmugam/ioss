@@ -1,0 +1,17 @@
+schema_version: "v1alpha1"
+name: "frontend-pvc-full"
+description: "Simulate a full PVC on the frontend deployment"
+outage_type: "resolvable"
+sla_seconds: 60
+
+target:
+  kind: "Deployment"
+  name: "frontend"
+  namespace: "online-boutique"
+
+fault:
+  type: "PVCFull"
+  parameters:
+    container_name: "server"
+    volume_name: "frontend-data"
+    mount_path: "/mnt/data"

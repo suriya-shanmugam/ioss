@@ -1,0 +1,14 @@
+schema_version: "v1alpha1"
+name: "frontend-oom-killed"
+description: "Simulates a complete Out of Memory scenario by hard-restricting the container's RAM, causing it to instantly crash."
+outage_type: "resolvable"
+sla_seconds: 30
+target:
+  kind: "Deployment"
+  name: "frontend"
+  namespace: "online-boutique"
+fault:
+  type: "OOMKilled"
+  parameters:
+    container_name: "server"
+    memory: "10Mi"
