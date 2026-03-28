@@ -1,18 +1,13 @@
 import asyncio
+import json
 import logging
 import uuid
-import json
 from typing import AsyncGenerator
+
 from fastapi import Request
 
-from models import ScenarioDef, SimulationStatus
-from k8s import K8sManager
 from faults import FAULTS
-import uuid
-import json
-from typing import AsyncGenerator
-from fastapi import Request
-
+from k8s import K8sManager
 from models import ScenarioDef, SimulationStatus
 
 logger = logging.getLogger(__name__)
@@ -37,6 +32,7 @@ class ScenarioEngine:
     async def shutdown(self):
         if self.background_task and not self.background_task.done():
             self.background_task.cancel()
+        await self.k8s.shutdown()
             
     async def _publish_event(self, status: SimulationStatus, message: str):
         """Publish a state change to the SSE queue and local log."""
