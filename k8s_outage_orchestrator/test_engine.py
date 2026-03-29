@@ -20,6 +20,10 @@ def sample_scenario():
 @pytest.mark.asyncio
 async def test_engine_happy_path(sample_scenario):
     engine = ScenarioEngine()
+    engine.grafana = AsyncMock()
+    engine.grafana.alert_name_for_fault.return_value = "PodCrashLoopBackOff"
+    engine.grafana.is_alert_firing.return_value = False
+    engine.grafana.wait_for_alert_state.return_value = True
     
     # Mock the K8sManager
     engine.k8s = AsyncMock()
@@ -39,6 +43,7 @@ async def test_engine_happy_path(sample_scenario):
     engine.k8s.wait_for_fault_manifestation.return_value = True # Simulate fault immediately manifesting
     engine.k8s.wait_for_deployment_ready.return_value = True # Simulate AI immediately fixing it
     engine.k8s.list_namespaced_replica_set.return_value = {"items": []} # Empty RS list
+    engine.k8s.get_failing_pod_status.return_value = "Simulated Crash"
     
     # Run simulation
     sim_id = await engine.start_simulation(sample_scenario)
@@ -78,6 +83,10 @@ async def test_engine_happy_path(sample_scenario):
 @pytest.mark.asyncio
 async def test_engine_sla_timeout(sample_scenario):
     engine = ScenarioEngine()
+    engine.grafana = AsyncMock()
+    engine.grafana.alert_name_for_fault.return_value = "PodCrashLoopBackOff"
+    engine.grafana.is_alert_firing.return_value = False
+    engine.grafana.wait_for_alert_state.return_value = True
     # Mock K8s
     engine.k8s = AsyncMock()
     engine.k8s.get_deployment.return_value = {
@@ -89,6 +98,7 @@ async def test_engine_sla_timeout(sample_scenario):
     
     engine.k8s.wait_for_fault_manifestation.return_value = True
     engine.k8s.list_namespaced_replica_set.return_value = {"items": []}
+    engine.k8s.get_failing_pod_status.return_value = "Simulated Crash"
 
     # Simulate a timeout by raising asyncio.TimeoutError after a tiny delay
     # to avoid starving the event loop and causing an infinite tight loop
@@ -121,6 +131,10 @@ async def test_engine_sla_timeout(sample_scenario):
 async def test_engine_invalid_fault_type(sample_scenario):
     sample_scenario.fault.type = "UnknownFault"
     engine = ScenarioEngine()
+    engine.grafana = AsyncMock()
+    engine.grafana.alert_name_for_fault.return_value = "UnknownAlert"
+    engine.grafana.is_alert_firing.return_value = False
+    engine.grafana.wait_for_alert_state.return_value = True
     engine.k8s = AsyncMock()
     engine.k8s.get_deployment.return_value = {
         "spec": {
@@ -140,6 +154,10 @@ async def test_engine_invalid_fault_type(sample_scenario):
 @pytest.mark.asyncio
 async def test_engine_manifestation_timeout(sample_scenario):
     engine = ScenarioEngine()
+    engine.grafana = AsyncMock()
+    engine.grafana.alert_name_for_fault.return_value = "PodCrashLoopBackOff"
+    engine.grafana.is_alert_firing.return_value = False
+    engine.grafana.wait_for_alert_state.return_value = True
     engine.k8s = AsyncMock()
     engine.k8s.get_deployment.return_value = {
         "spec": {
@@ -150,6 +168,8 @@ async def test_engine_manifestation_timeout(sample_scenario):
     
     # Simulate manifestation wait timing out (engine treats False as failure)
     engine.k8s.wait_for_fault_manifestation.return_value = False
+    engine.k8s.list_namespaced_replica_set.return_value = {"items": []}
+    engine.k8s.get_failing_pod_status.return_value = None
     
     await engine.start_simulation(sample_scenario)
     await engine.background_task
