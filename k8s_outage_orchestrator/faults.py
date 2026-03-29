@@ -1,4 +1,40 @@
+import math
 from typing import Dict, Any
+
+
+def _parse_memory_to_bytes(value: Any) -> int:
+    if isinstance(value, int):
+        return value
+
+    memory = str(value).strip()
+    suffix_multipliers = {
+        "Ki": 1024,
+        "Mi": 1024 * 1024,
+        "Gi": 1024 * 1024 * 1024,
+    }
+
+    for suffix, multiplier in suffix_multipliers.items():
+        if memory.endswith(suffix):
+            return int(memory[:-len(suffix)]) * multiplier
+
+    return int(memory)
+
+
+def _bytes_to_mib_ceil(value: int) -> int:
+    return max(1, math.ceil(value / (1024 * 1024)))
+
+
+def _build_busybox_allocator_command(memory_allocate: Any) -> list[str]:
+    chunks = _bytes_to_mib_ceil(_parse_memory_to_bytes(memory_allocate))
+    awk_program = (
+        'BEGIN { '
+        'chunk=sprintf("%1048576s"," "); '
+        'gsub(/ /,"A",chunk); '
+        f'for (i=0; i<{chunks}; i++) blocks[i]=chunk; '
+        'while (1) system("/tools/busybox sleep 3600"); '
+        '}'
+    )
+    return ["/tools/busybox", "awk", awk_program]
 
 class FaultInjector:
     def get_injection_patch(self, target_container_name: str, parameters: Dict[str, Any]) -> dict:
@@ -66,7 +102,7 @@ class ImagePullBackOffInjector(FaultInjector):
 class CrashLoopBackOffInjector(FaultInjector):
     def get_injection_patch(self, target_container_name: str, parameters: Dict[str, Any]) -> dict:
         # Default is to echo and exit 1 every 2 seconds, forcing a constant crash loop
-        crash_command = parameters.get("crash_command", ["/bin/sh", "-c", "echo 'Crashing...'; sleep 2; exit 1"])
+        crash_command = parameters.get("crash_command", ["/tools/busybox", "sh", "-c", "echo 'Crashing...'; sleep 2; exit 1"])
         return {
             "spec": {
                 "template": {
@@ -99,7 +135,7 @@ class CrashLoopBackOffInjector(FaultInjector):
         }
         
     def get_stuck_replicaset_identifiers(self, parameters: Dict[str, Any]) -> dict | None:
-        crash_command = parameters.get("crash_command", ["/bin/sh", "-c", "echo 'Crashing...'; sleep 2; exit 1"])
+        crash_command = parameters.get("crash_command", ["/tools/busybox", "sh", "-c", "echo 'Crashing...'; sleep 2; exit 1"])
         return {"command": crash_command}
 
 
@@ -157,19 +193,25 @@ class OOMKilledInjector(FaultInjector):
         super().__init__()
         
     def get_injection_patch(self, target_container_name: str, parameters: Dict[str, Any]) -> dict:
-        memory = parameters.get("memory", "10Mi")
+        memory_limit = parameters.get("memory_limit", parameters.get("memory", "32Mi"))
+        memory_allocate = parameters.get("memory_allocate")
+        if memory_allocate is None:
+            memory_allocate = f"{_bytes_to_mib_ceil(_parse_memory_to_bytes(memory_limit)) + 16}Mi"
+
+        oom_command = parameters.get("oom_command", _build_busybox_allocator_command(memory_allocate))
         return {
             "spec": {
                 "template": {
                     "spec": {
                         "containers": [{
                             "name": target_container_name, 
+                            "command": oom_command,
                             "resources": {
                                 "requests": {
-                                    "memory": str(memory)
+                                    "memory": str(memory_limit)
                                 },
                                 "limits": {
-                                    "memory": str(memory)
+                                    "memory": str(memory_limit)
                                 }
                             }
                         }]
@@ -185,6 +227,7 @@ class OOMKilledInjector(FaultInjector):
                     "spec": {
                         "containers": [{
                             "name": target_container_name, 
+                            "command": original_state.get("original_command"),
                             "resources": original_state.get("original_resources")
                         }]
                     }

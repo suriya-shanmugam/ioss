@@ -37,10 +37,10 @@ def test_crash_loop_back_off_injector_default():
     injector = CrashLoopBackOffInjector()
     patch = injector.get_injection_patch("web", {})
     assert patch["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
-    assert patch["spec"]["template"]["spec"]["containers"][0]["command"] == ["/bin/sh", "-c", "echo 'Crashing...'; sleep 2; exit 1"]
+    assert patch["spec"]["template"]["spec"]["containers"][0]["command"] == ["/tools/busybox", "sh", "-c", "echo 'Crashing...'; sleep 2; exit 1"]
     
     stuck_ids = injector.get_stuck_replicaset_identifiers({})
-    assert stuck_ids == {"command": ["/bin/sh", "-c", "echo 'Crashing...'; sleep 2; exit 1"]}
+    assert stuck_ids == {"command": ["/tools/busybox", "sh", "-c", "echo 'Crashing...'; sleep 2; exit 1"]}
 
 def test_crash_loop_back_off_injector_custom():
     injector = CrashLoopBackOffInjector()
@@ -101,29 +101,48 @@ def test_oomkilled_injector_default():
     injector = OOMKilledInjector()
     patch = injector.get_injection_patch("web", {})
     assert patch["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
-    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["requests"]["memory"] == "10Mi"
-    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["memory"] == "10Mi"
+    assert patch["spec"]["template"]["spec"]["containers"][0]["command"] == [
+        "/tools/busybox",
+        "awk",
+        'BEGIN { chunk=sprintf("%1048576s"," "); gsub(/ /,"A",chunk); for (i=0; i<48; i++) blocks[i]=chunk; while (1) system("/tools/busybox sleep 3600"); }',
+    ]
+    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["requests"]["memory"] == "32Mi"
+    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["memory"] == "32Mi"
     
     stuck_ids = injector.get_stuck_replicaset_identifiers({})
     assert stuck_ids is None
 
 def test_oomkilled_injector_custom():
     injector = OOMKilledInjector()
-    patch = injector.get_injection_patch("web", {"memory": "2Mi"})
+    patch = injector.get_injection_patch("web", {"memory_limit": "24Mi", "memory_allocate": "32Mi"})
     assert patch["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
+    assert patch["spec"]["template"]["spec"]["containers"][0]["command"] == [
+        "/tools/busybox",
+        "awk",
+        'BEGIN { chunk=sprintf("%1048576s"," "); gsub(/ /,"A",chunk); for (i=0; i<32; i++) blocks[i]=chunk; while (1) system("/tools/busybox sleep 3600"); }',
+    ]
+    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["requests"]["memory"] == "24Mi"
+    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["memory"] == "24Mi"
+
+def test_oomkilled_injector_custom_command_override():
+    injector = OOMKilledInjector()
+    patch = injector.get_injection_patch("web", {"memory": "2Mi", "oom_command": ["custom", "hog"]})
+    assert patch["spec"]["template"]["spec"]["containers"][0]["command"] == ["custom", "hog"]
     assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["requests"]["memory"] == "2Mi"
     assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["memory"] == "2Mi"
 
 def test_oomkilled_cleanup():
     injector = OOMKilledInjector()
-    cleanup = injector.get_cleanup_patch("web", {"original_resources": {"limits": {"cpu": "1", "memory": "500Mi"}}})
+    cleanup = injector.get_cleanup_patch("web", {"original_command": ["python", "app.py"], "original_resources": {"limits": {"cpu": "1", "memory": "500Mi"}}})
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
+    assert cleanup["spec"]["template"]["spec"]["containers"][0]["command"] == ["python", "app.py"]
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["resources"] == {"limits": {"cpu": "1", "memory": "500Mi"}}
 
 def test_oomkilled_cleanup_none():
     injector = OOMKilledInjector()
-    cleanup = injector.get_cleanup_patch("web", {"original_resources": None})
+    cleanup = injector.get_cleanup_patch("web", {"original_command": None, "original_resources": None})
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
+    assert cleanup["spec"]["template"]["spec"]["containers"][0]["command"] is None
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["resources"] is None
 
 def test_faults_registry():

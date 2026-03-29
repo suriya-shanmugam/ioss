@@ -14,7 +14,7 @@ def sample_scenario():
         sla_seconds=2,
         stability_seconds=0,
         target=Target(kind="Deployment", name="frontend", namespace="testing"),
-        fault=Fault(type="CrashLoopBackOff", parameters={"container_name": "web", "crash_command": ["/bin/sh", "-c", "echo 'Crashing...'; sleep 1; exit 1"]})
+        fault=Fault(type="CrashLoopBackOff", parameters={"container_name": "web", "crash_command": ["/tools/busybox", "sh", "-c", "echo 'Crashing...'; sleep 1; exit 1"]})
     )
 
 @pytest.mark.asyncio
@@ -61,7 +61,7 @@ async def test_engine_happy_path(sample_scenario):
     # Assert Injection Patch
     expected_patch = {
         "spec": {
-            "template": {"spec": {"containers": [{"name": "web", "command": ["/bin/sh", "-c", "echo 'Crashing...'; sleep 1; exit 1"]}]}}
+            "template": {"spec": {"containers": [{"name": "web", "command": ["/tools/busybox", "sh", "-c", "echo 'Crashing...'; sleep 1; exit 1"]}]}}
         }
     }
     engine.k8s.patch_deployment.assert_any_call("frontend", "testing", expected_patch)
