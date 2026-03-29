@@ -37,13 +37,13 @@ resource "grafana_rule_group" "k8s_events" {
     annotations    = { summary = "Pod is in CrashLoopBackOff state" }
     data {
       relative_time_range {
-        from = 60
+        from = 20
         to   = 0
       }
       ref_id         = "A"
-      datasource_uid = "grafanacloud-logs"
+      datasource_uid = "grafanacloud-prom"
       model = jsonencode({
-        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\", namespace=\"online-boutique\"} |= \"BackOff\" [20s])"
+        expr = "max by (namespace, pod, container) (max_over_time(kube_pod_container_status_waiting_reason{namespace=\"online-boutique\", reason=\"CrashLoopBackOff\"}[20s])) unless on (namespace, pod, container) max by (namespace, pod, container) (max_over_time(kube_pod_container_status_last_terminated_reason{namespace=\"online-boutique\", reason=\"OOMKilled\"}[20s]))"
       })
     }
     data {
@@ -68,13 +68,13 @@ resource "grafana_rule_group" "k8s_events" {
     annotations    = { summary = "Pod was OOMKilled" }
     data {
       relative_time_range {
-        from = 60
+        from = 20
         to   = 0
       }
       ref_id         = "A"
-      datasource_uid = "grafanacloud-logs"
+      datasource_uid = "grafanacloud-prom"
       model = jsonencode({
-        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\", namespace=\"online-boutique\"} |= \"OOMKilling\" [20s])"
+        expr = "max by (namespace, pod, container) (max_over_time(kube_pod_container_status_last_terminated_reason{namespace=\"online-boutique\", reason=\"OOMKilled\"}[20s]))"
       })
     }
     data {
@@ -99,13 +99,13 @@ resource "grafana_rule_group" "k8s_events" {
     annotations    = { summary = "Pod is failing to pull its image" }
     data {
       relative_time_range {
-        from = 60
+        from = 20
         to   = 0
       }
       ref_id         = "A"
-      datasource_uid = "grafanacloud-logs"
+      datasource_uid = "grafanacloud-prom"
       model = jsonencode({
-        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\", namespace=\"online-boutique\"} |= \"ErrImagePull\" [20s])"
+        expr = "max by (namespace, pod, container) (max_over_time(kube_pod_container_status_waiting_reason{namespace=\"online-boutique\", reason=~\"ErrImagePull|ImagePullBackOff\"}[20s]))"
       })
     }
     data {
