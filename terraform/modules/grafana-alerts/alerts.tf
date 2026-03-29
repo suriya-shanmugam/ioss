@@ -158,7 +158,7 @@ resource "grafana_rule_group" "k8s_events" {
     condition      = "C"
     no_data_state  = "OK"
     exec_err_state = "Alerting"
-    annotations    = { summary = "Pod health checks are failing" }
+    annotations    = { summary = "Pod readiness probes are failing" }
     data {
       relative_time_range {
         from = 60
@@ -167,7 +167,7 @@ resource "grafana_rule_group" "k8s_events" {
       ref_id         = "A"
       datasource_uid = "grafanacloud-logs"
       model = jsonencode({
-        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\", namespace=\"online-boutique\"} |= \"Unhealthy\" [20s])"
+        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\", namespace=\"online-boutique\"} |= \"Readiness probe failed\" [20s])"
       })
     }
     data {
@@ -183,6 +183,7 @@ resource "grafana_rule_group" "k8s_events" {
       })
     }
   }
+
 }
 
 resource "grafana_rule_group" "k8s_metrics" {

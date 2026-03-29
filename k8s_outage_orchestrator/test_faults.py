@@ -303,12 +303,20 @@ def test_endpoints_not_ready_cleanup_patch():
     injector = EndpointsNotReadyInjector()
     
     original_probe = {
-        "httpGet": {"path": "/healthz", "port": 8080}
+        "httpGet": {"path": "/healthz", "port": 8080},
+        "initialDelaySeconds": 10,
+        "periodSeconds": 10,
+        "timeoutSeconds": 1,
     }
     
     patch = injector.get_cleanup_patch("web", {"original_readiness_probe": original_probe})
     probe = patch["spec"]["template"]["spec"]["containers"][0]["readinessProbe"]
-    assert probe == original_probe
+    assert probe["httpGet"] == original_probe["httpGet"]
+    assert probe["initialDelaySeconds"] == 10
+    assert probe["periodSeconds"] == 10
+    assert probe["timeoutSeconds"] == 1
+    assert probe["exec"] is None
+    assert probe["tcpSocket"] is None
 
     # Test when there was no original probe
     patch_none = injector.get_cleanup_patch("web", {"original_readiness_probe": None})
