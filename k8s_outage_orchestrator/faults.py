@@ -335,13 +335,23 @@ class EndpointsNotReadyInjector(FaultInjector):
         }
         
     def get_cleanup_patch(self, target_container_name: str, original_state: dict) -> dict:
+        original_probe = original_state.get("original_readiness_probe")
+        if original_probe is None:
+            probe_patch = None
+        else:
+            # Strategic merge won't remove injected probe handlers unless we null them explicitly.
+            probe_patch = dict(original_probe)
+            probe_patch["exec"] = original_probe.get("exec")
+            probe_patch["httpGet"] = original_probe.get("httpGet")
+            probe_patch["tcpSocket"] = original_probe.get("tcpSocket")
+
         return {
             "spec": {
                 "template": {
                     "spec": {
                         "containers": [{
                             "name": target_container_name, 
-                            "readinessProbe": original_state.get("original_readiness_probe")
+                            "readinessProbe": probe_patch
                         }]
                     }
                 }
