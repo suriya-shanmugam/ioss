@@ -34,6 +34,10 @@ def reset_engine():
         return True
         
     engine.k8s.wait_for_deployment_ready.side_effect = mocked_wait
+    engine.grafana = AsyncMock()
+    engine.grafana.alert_name_for_fault.return_value = "PodCrashLoopBackOff"
+    engine.grafana.is_alert_firing.return_value = False
+    engine.grafana.wait_for_alert_state.return_value = True
 
 def get_valid_scenario_dict():
     return {

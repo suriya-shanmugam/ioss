@@ -62,6 +62,7 @@ class GrafanaAlertMonitor:
         return False
 
     async def _get_rules(self) -> dict:
+        self._require_initialized()
         headers = {"Authorization": f"Bearer {self.api_key}"}
         url = f"{self.base_url.rstrip('/')}/api/prometheus/grafana/api/v1/rules"
         timeout = httpx.Timeout(30.0)
@@ -71,6 +72,7 @@ class GrafanaAlertMonitor:
             return response.json()
 
     async def _get_alertmanager_alerts(self) -> list[dict]:
+        self._require_initialized()
         headers = {"Authorization": f"Bearer {self.api_key}"}
         url = f"{self.base_url.rstrip('/')}/api/alertmanager/grafana/api/v2/alerts"
         timeout = httpx.Timeout(30.0)
@@ -78,6 +80,12 @@ class GrafanaAlertMonitor:
             response = await client.get(url, headers=headers)
             response.raise_for_status()
             return response.json()
+
+    def _require_initialized(self):
+        if not self.base_url or not self.api_key:
+            raise RuntimeError(
+                "GrafanaAlertMonitor is not initialized. Call initialize() before querying alerts."
+            )
 
     def _load_tfvars(self) -> dict[str, str]:
         if not self.tfvars_path.exists():
