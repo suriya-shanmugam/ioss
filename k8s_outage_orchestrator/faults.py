@@ -310,7 +310,7 @@ class PVCFullInjector(FaultInjector):
         # PVCFull manifests not by crashing, but by the sidecar successfully running and filling the disk.
         # Once the pvc-filler container is Running, the dd command works to exhaust the PVC.
         try:
-            pods = await k8s_manager.v1_core.list_namespaced_pod(namespace=namespace, label_selector=f"app={target_name}")
+            pods = await k8s_manager.list_deployment_pods(target_name, namespace)
             for pod in pods.items:
                 if pod.status.container_statuses:
                     for cs in pod.status.container_statuses:
@@ -407,7 +407,7 @@ class EndpointsNotReadyInjector(FaultInjector):
     async def check_manifestation(self, k8s_manager, target_name: str, namespace: str, parameters: Dict[str, Any]) -> bool:
         # It's manifested if the pod is Running but Ready is False
         try:
-            pods = await k8s_manager.v1_core.list_namespaced_pod(namespace=namespace, label_selector=f"app={target_name}")
+            pods = await k8s_manager.list_deployment_pods(target_name, namespace)
             for pod in pods.items:
                 if pod.status and pod.status.phase == "Running":
                     # Check conditions to see if Ready is False

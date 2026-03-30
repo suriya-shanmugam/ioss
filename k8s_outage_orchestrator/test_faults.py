@@ -245,6 +245,11 @@ async def test_pvc_full_check_manifestation():
     class MockK8s:
         def __init__(self, pod_list):
             self.v1_core = MockCoreV1(pod_list)
+            self.calls = []
+
+        async def list_deployment_pods(self, name, namespace):
+            self.calls.append((name, namespace))
+            return self.v1_core.pod_list
             
     injector = PVCFullInjector()
     
@@ -263,6 +268,7 @@ async def test_pvc_full_check_manifestation():
     # Test 4: pvc-filler present and running
     k8s = MockK8s(MockPodList([MockPod([MockContainerStatus("server", True), MockContainerStatus("pvc-filler", True)])]))
     assert await injector.check_manifestation(k8s, "dep", "ns", {}) is True
+    assert k8s.calls == [("dep", "ns")]
 
 @pytest.mark.asyncio
 async def test_pvc_full_check_resolution():
@@ -370,6 +376,11 @@ async def test_endpoints_not_ready_check_manifestation():
     class MockK8s:
         def __init__(self, pod_list):
             self.v1_core = MockCoreV1(pod_list)
+            self.calls = []
+
+        async def list_deployment_pods(self, name, namespace):
+            self.calls.append((name, namespace))
+            return self.v1_core.pod_list
             
     injector = EndpointsNotReadyInjector()
     
@@ -388,6 +399,7 @@ async def test_endpoints_not_ready_check_manifestation():
     # Test 4: Pod running, Ready=False
     k8s = MockK8s(MockPodList([MockPod(MockStatus("Running", [MockCondition("Ready", "False")]))]))
     assert await injector.check_manifestation(k8s, "dep", "ns", {}) is True
+    assert k8s.calls == [("dep", "ns")]
 
 from faults import HPAMaxReplicasReachedInjector
 
