@@ -1,5 +1,7 @@
-from typing import List, Optional, Dict, Any
+from typing import Any, Dict, List, Optional
+
 from pydantic import BaseModel
+
 
 # --- EXISTING GRAFANA MODELS ---
 class GrafanaLabels(BaseModel):
@@ -11,15 +13,19 @@ class GrafanaLabels(BaseModel):
     cluster: Optional[str] = None
     app: Optional[str] = None
     team: Optional[str] = None
+
     class Config:
         extra = "allow"
+
 
 class GrafanaAnnotation(BaseModel):
     summary: Optional[str] = None
     description: Optional[str] = None
     runbook: Optional[str] = None
+
     class Config:
         extra = "allow"
+
 
 class GrafanaAlert(BaseModel):
     status: str
@@ -28,13 +34,16 @@ class GrafanaAlert(BaseModel):
     startsAt: str
     fingerprint: Optional[str] = None
 
+
 class GrafanaWebhook(BaseModel):
     receiver: str
     status: str
     alerts: List[GrafanaAlert]
     groupKey: Optional[str] = None
 
+
 # --- NEW RESPONSE MODELS ---
+
 
 # 1. Lightweight Summary (Matches DB format, excludes heavy analysis fields)
 class IncidentSummary(BaseModel):
@@ -44,11 +53,13 @@ class IncidentSummary(BaseModel):
     status: str
     alert_name: str
     severity: str
-    grafana_metadata: Dict[str, Any] # Included as per DB format request
+    grafana_metadata: Dict[str, Any]  # Included as per DB format request
+
 
 class IncidentListResponse(BaseModel):
     items: List[IncidentSummary]
     next_token: Optional[str] = None
+
 
 # 2. Full Detail View (Complete DB Record)
 class InsightItem(BaseModel):
@@ -58,11 +69,13 @@ class InsightItem(BaseModel):
     result: Optional[str] = None  # Raw tool output from agent
     description: Optional[str] = None
 
+
 class ActionItem(BaseModel):
     command: Optional[str] = None
     explanation: Optional[str] = None
     result: Optional[str] = None
     timestamp: Optional[str] = None
+
 
 # 3. Agent Service Response Model
 class AgentServiceResponse(BaseModel):
@@ -70,6 +83,7 @@ class AgentServiceResponse(BaseModel):
     actions: List[ActionItem] = []
     resolution_summary: str = ""
     updated_at: Optional[str] = None
+
 
 class IncidentDetail(BaseModel):
     incident_id: str
@@ -79,7 +93,7 @@ class IncidentDetail(BaseModel):
     alert_name: str
     severity: str
     grafana_metadata: Dict[str, Any]
-    
+
     # The heavy fields specific to details
     insights: List[InsightItem] = []
     actions: List[ActionItem] = []
