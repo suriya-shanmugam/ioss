@@ -1,10 +1,10 @@
 import asyncio
 import json
 import logging
+
+import httpx
 import typer
 import yaml
-import httpx
-from sse_starlette.sse import EventSourceResponse
 
 app = typer.Typer(help="CLI to trigger Outage Orchestrator scenarios.")
 
@@ -12,11 +12,13 @@ logging.basicConfig(level=logging.INFO, format="%(message)s")
 logger = logging.getLogger("cli")
 
 
-async def stream_events(simulation_id: str, host: str, autoresolve: bool = False, scenario_data: dict = None):
+async def stream_events(
+    simulation_id: str, host: str, autoresolve: bool = False, scenario_data: dict = None
+):
     """Connect to the SSE endpoint and stream the result."""
     url = f"http://{host}/api/v1/simulations/{simulation_id}/stream"
     logger.info(f"Connecting to event stream for simulation {simulation_id}...")
-    
+
     try:
         # 15 minute timeout to allow SLA waits
         timeout = httpx.Timeout(900.0)
@@ -32,23 +34,27 @@ async def stream_events(simulation_id: str, host: str, autoresolve: bool = False
                         status = data.get("status")
                         msg = data.get("message")
                         logger.info(f"[{status}] {msg}")
-                        
+
                         if status == "MANIFESTED" and autoresolve and scenario_data:
                             from autoresolve import trigger_resolution
+
                             # Fire and forget the resolution task so it doesn't block the stream
                             asyncio.create_task(trigger_resolution(scenario_data))
-                            
+
                         if status == "COMPLETED":
                             break
     except Exception as e:
         logger.error(f"Stream error: {e}")
+
 
 @app.command()
 def trigger(
     file: str,
     overrides: list[str] = typer.Argument(None, help="Optional list of key=value overrides"),
     host: str = "127.0.0.1:8000",
-    autoresolve: bool = typer.Option(False, "--autoresolve", help="Automatically resolve the outage when manifested"),
+    autoresolve: bool = typer.Option(
+        False, "--autoresolve", help="Automatically resolve the outage when manifested"
+    ),
 ):
     """
     Trigger a new outage simulation.
@@ -59,14 +65,14 @@ def trigger(
     except Exception as e:
         logger.error(f"Failed to load scenario file: {e}")
         raise typer.Exit(1)
-        
+
     if overrides:
         for override in overrides:
             if "=" not in override:
                 logger.warning(f"Invalid override format: {override}. Expected key=value")
                 continue
             key_path, value_str = override.split("=", 1)
-            
+
             # Type inference
             value = value_str
             if value_str.isdigit():
@@ -75,7 +81,7 @@ def trigger(
                 value = True
             elif value_str.lower() == "false":
                 value = False
-                
+
             keys = key_path.split(".")
             current = scenario_data
             for k in keys[:-1]:
@@ -84,28 +90,29 @@ def trigger(
                 current = current[k]
             current[keys[-1]] = value
             logger.info(f"Overrode '{key_path}' = {value}")
-            
+
     api_url = f"http://{host}/api/v1/simulations"
-    
+
     logger.info(f"Triggering scenario '{scenario_data.get('name')}'...")
-    
+
     try:
         response = httpx.post(api_url, json=scenario_data)
         response.raise_for_status()
         result = response.json()
-        
+
         sim_id = result.get("id")
         logger.info(f"Simulation accepted. ID: {sim_id}")
-        
+
         # Async stream the output to the console
         asyncio.run(stream_events(sim_id, host, autoresolve, scenario_data))
-        
+
     except httpx.HTTPStatusError as e:
         logger.error(f"API Error: {e.response.status_code} - {e.response.text}")
         raise typer.Exit(1)
     except Exception as e:
         logger.error(f"Error: {e}")
         raise typer.Exit(1)
+
 
 if __name__ == "__main__":
     app()

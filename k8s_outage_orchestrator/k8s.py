@@ -6,13 +6,14 @@ from kubernetes_asyncio.client.rest import ApiException
 
 logger = logging.getLogger(__name__)
 
+
 class K8sManager:
     def __init__(self):
         self._api_client = None
         self.v1_apps = None
         self.v1_core = None
         self.v2_autoscaling = None
-        
+
     async def initialize(self):
         """Initialize the async K8s client. Uses local kubeconfig."""
         try:
@@ -55,7 +56,9 @@ class K8sManager:
             logger.error(f"Error patching deployment {name}: {e}")
             raise
 
-    async def wait_for_deployment_ready(self, name: str, namespace: str, expected_replicas: int, cancel_event: asyncio.Event):
+    async def wait_for_deployment_ready(
+        self, name: str, namespace: str, expected_replicas: int, cancel_event: asyncio.Event
+    ):
         """
         Poll the deployment until its available replicas match expected replicas.
         Polling is simpler here and avoids leaking watch-related client sessions.
@@ -69,7 +72,9 @@ class K8sManager:
             observed_generation = status.observed_generation or 0
             generation = dep.metadata.generation or 0
 
-            logger.info(f"Deployment {name} ready replicas: {available}/{expected_replicas}, updated: {updated}, replicas: {replicas}")
+            logger.info(
+                f"Deployment {name} ready replicas: {available}/{expected_replicas}, updated: {updated}, replicas: {replicas}"
+            )
 
             if (
                 observed_generation >= generation
@@ -85,7 +90,9 @@ class K8sManager:
         logger.info(f"Polling for {name} cancelled.")
         return False
 
-    async def wait_for_fault_manifestation(self, name: str, namespace: str, expected_replicas: int, cancel_event: asyncio.Event):
+    async def wait_for_fault_manifestation(
+        self, name: str, namespace: str, expected_replicas: int, cancel_event: asyncio.Event
+    ):
         """
         Poll pods until one definitively enters a failed state (CrashLoopBackOff, ImagePullBackOff, etc.).
         """
@@ -106,7 +113,9 @@ class K8sManager:
     async def list_namespaced_replica_set(self, namespace: str, label_selector: str = "") -> dict:
         """List replicasets in a namespace, optionally filtered by a label selector."""
         try:
-            rs_list = await self.v1_apps.list_namespaced_replica_set(namespace=namespace, label_selector=label_selector)
+            rs_list = await self.v1_apps.list_namespaced_replica_set(
+                namespace=namespace, label_selector=label_selector
+            )
             return self.api_client().sanitize_for_serialization(rs_list)
         except ApiException as e:
             logger.error(f"Error listing replicasets in {namespace}: {e}")
@@ -120,16 +129,15 @@ class K8sManager:
                 f"Deployment {deployment.get('metadata', {}).get('name')} has no spec.selector.matchLabels."
             )
 
-        return ",".join(
-            f"{key}={value}"
-            for key, value in sorted(match_labels.items())
-        )
+        return ",".join(f"{key}={value}" for key, value in sorted(match_labels.items()))
 
     async def list_deployment_pods(self, name: str, namespace: str):
         """List pods that belong to a deployment by using the deployment's selector."""
         deployment = await self.get_deployment(name, namespace)
         label_selector = self.deployment_label_selector(deployment)
-        return await self.v1_core.list_namespaced_pod(namespace=namespace, label_selector=label_selector)
+        return await self.v1_core.list_namespaced_pod(
+            namespace=namespace, label_selector=label_selector
+        )
 
     async def inspect_deployment_capabilities(
         self,
@@ -141,13 +149,17 @@ class K8sManager:
         """Inspect a deployment and the related namespace resources used by scenario preflight."""
         deployment = deployment or await self.get_deployment(name, namespace)
         pod_spec = deployment.get("spec", {}).get("template", {}).get("spec", {})
-        template_labels = deployment.get("spec", {}).get("template", {}).get("metadata", {}).get("labels", {})
+        template_labels = (
+            deployment.get("spec", {}).get("template", {}).get("metadata", {}).get("labels", {})
+        )
         containers = pod_spec.get("containers", [])
         init_containers = pod_spec.get("initContainers", [])
         volumes = pod_spec.get("volumes", [])
 
         if target_container_name:
-            target_container = next((c for c in containers if c.get("name") == target_container_name), None)
+            target_container = next(
+                (c for c in containers if c.get("name") == target_container_name), None
+            )
         else:
             target_container = containers[0] if len(containers) == 1 else None
 
@@ -172,22 +184,31 @@ class K8sManager:
         matching_services = []
         for service in services.items:
             selector = service.spec.selector or {}
-            if selector and all(template_labels.get(key) == value for key, value in selector.items()):
+            if selector and all(
+                template_labels.get(key) == value for key, value in selector.items()
+            ):
                 matching_services.append(service.metadata.name)
 
-        hpas = await self.v2_autoscaling.list_namespaced_horizontal_pod_autoscaler(namespace=namespace)
+        hpas = await self.v2_autoscaling.list_namespaced_horizontal_pod_autoscaler(
+            namespace=namespace
+        )
         matching_hpas = []
         for hpa in hpas.items:
             ref = hpa.spec.scale_target_ref
             if ref and ref.kind == "Deployment" and ref.name == name:
                 matching_hpas.append(hpa.metadata.name)
 
-        target_mounts = {mount.get("mountPath") for mount in (target_container or {}).get("volumeMounts", [])}
+        target_mounts = {
+            mount.get("mountPath") for mount in (target_container or {}).get("volumeMounts", [])
+        }
         install_tools_present = any(
-            init.get("name") == "install-tools" and any(mount.get("mountPath") == "/tools" for mount in init.get("volumeMounts", []))
+            init.get("name") == "install-tools"
+            and any(mount.get("mountPath") == "/tools" for mount in init.get("volumeMounts", []))
             for init in init_containers
         )
-        outage_tools_volume_present = any(volume.get("name") == "outage-tools" for volume in volumes)
+        outage_tools_volume_present = any(
+            volume.get("name") == "outage-tools" for volume in volumes
+        )
 
         return {
             "container_names": [container.get("name") for container in containers],
@@ -196,42 +217,70 @@ class K8sManager:
             "service_names": matching_services,
             "hpa_names": matching_hpas,
             "pvc_claims_by_container": pvc_claims,
-            "target_container_pvc_claims": pvc_claims.get(target_container_name, []) if target_container_name else [],
-            "has_outage_tools": install_tools_present and outage_tools_volume_present and "/tools" in target_mounts,
+            "target_container_pvc_claims": pvc_claims.get(target_container_name, [])
+            if target_container_name
+            else [],
+            "has_outage_tools": install_tools_present
+            and outage_tools_volume_present
+            and "/tools" in target_mounts,
         }
 
     async def get_failing_pod_status(self, name: str, namespace: str) -> str | None:
         """Fetch the pods for a deployment and return a formatted string if a pod is definitively failing."""
         try:
-            failed_reasons = {"CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "RunContainerError", "Error", "CreateContainerConfigError", "OOMKilled"}
+            failed_reasons = {
+                "CrashLoopBackOff",
+                "ImagePullBackOff",
+                "ErrImagePull",
+                "RunContainerError",
+                "Error",
+                "CreateContainerConfigError",
+                "OOMKilled",
+            }
             pods = await self.list_deployment_pods(name, namespace)
             for pod in pods.items:
                 # Ignore pods that are gracefully terminating
                 if pod.metadata.deletion_timestamp is not None:
                     continue
-                    
+
                 if pod.status.phase == "Pending" and pod.status.conditions:
                     for cond in pod.status.conditions:
-                        if cond.type == "PodScheduled" and cond.status == "False" and cond.reason == "Unschedulable":
+                        if (
+                            cond.type == "PodScheduled"
+                            and cond.status == "False"
+                            and cond.reason == "Unschedulable"
+                        ):
                             return f"Pod {pod.metadata.name} is Unschedulable: {cond.message}"
-                            
+
                 if pod.status.container_statuses:
                     for cs in pod.status.container_statuses:
-                        if not cs.ready and cs.state.waiting and cs.state.waiting.reason in failed_reasons:
+                        if (
+                            not cs.ready
+                            and cs.state.waiting
+                            and cs.state.waiting.reason in failed_reasons
+                        ):
                             reason = cs.state.waiting.reason
                             message = cs.state.waiting.message or ""
                             return f"Pod {pod.metadata.name} container '{cs.name}' is in {reason}. {message}"
-                        elif not cs.ready and cs.state.terminated and cs.state.terminated.reason in ["Error", "OOMKilled"]:
+                        elif (
+                            not cs.ready
+                            and cs.state.terminated
+                            and cs.state.terminated.reason in ["Error", "OOMKilled"]
+                        ):
                             reason = cs.state.terminated.reason
                             exit_code = cs.state.terminated.exit_code
                             return f"Pod {pod.metadata.name} container '{cs.name}' terminated ({reason}) with exit code {exit_code}."
-                    
-                        # If the Memory Limit is astronomically low (like 1Mi), the containerd shim itself crashes 
+
+                        # If the Memory Limit is astronomically low (like 1Mi), the containerd shim itself crashes
                         # trying to initialize the namespace and leaves the Pod eternally in ContainerCreating.
-                        elif not cs.ready and cs.state.waiting and cs.state.waiting.reason == "ContainerCreating":
+                        elif (
+                            not cs.ready
+                            and cs.state.waiting
+                            and cs.state.waiting.reason == "ContainerCreating"
+                        ):
                             events = await self.v1_core.list_namespaced_event(
-                                namespace=namespace, 
-                                field_selector=f"involvedObject.name={pod.metadata.name},involvedObject.kind=Pod"
+                                namespace=namespace,
+                                field_selector=f"involvedObject.name={pod.metadata.name},involvedObject.kind=Pod",
                             )
                             for event in events.items:
                                 if "OOM-killed" in str(event.message):
@@ -245,14 +294,18 @@ class K8sManager:
         """Delete a replicaset by name."""
         try:
             # Propagate deletion to dependent pods
-            body = client.V1DeleteOptions(propagation_policy='Background')
-            await self.v1_apps.delete_namespaced_replica_set(name=name, namespace=namespace, body=body)
+            body = client.V1DeleteOptions(propagation_policy="Background")
+            await self.v1_apps.delete_namespaced_replica_set(
+                name=name, namespace=namespace, body=body
+            )
             logger.info(f"Deleted replicaset {name} in {namespace}")
         except ApiException as e:
             logger.error(f"Error deleting replicaset {name} in {namespace}: {e}")
             raise
 
-    async def exec_command_in_deployment(self, name: str, namespace: str, container: str, command: list[str]) -> tuple[int, str, str]:
+    async def exec_command_in_deployment(
+        self, name: str, namespace: str, container: str, command: list[str]
+    ) -> tuple[int, str, str]:
         """
         Execute a command in the first available pod of a deployment.
         Returns a tuple of (returncode, stdout, stderr).
@@ -261,25 +314,23 @@ class K8sManager:
             pods = await self.list_deployment_pods(name, namespace)
             if not pods.items:
                 raise Exception(f"No pods found for deployment {name}")
-                
+
             # Grab the first pod
             pod_name = pods.items[0].metadata.name
-            
+
             # Construct the kubectl exec command
             cmd = ["kubectl", "exec", pod_name, "-c", container, "-n", namespace, "--"] + command
-            
+
             logger.info(f"Executing command in {pod_name}_{container}: {' '.join(cmd)}")
-            
+
             process = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
+                *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
             )
-            
+
             stdout, stderr = await process.communicate()
-            
+
             return process.returncode, stdout.decode().strip(), stderr.decode().strip()
-            
+
         except Exception as e:
             logger.error(f"Error executing command in deployment {name}: {e}")
             raise

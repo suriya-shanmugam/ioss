@@ -1,9 +1,11 @@
-import pytest
 import asyncio
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock
+
+import pytest
 
 from engine import ScenarioEngine
-from models import ScenarioDef, Target, Fault, OutageType, SimulationStatus
+from models import Fault, OutageType, ScenarioDef, SimulationStatus, Target
+
 
 @pytest.fixture
 def sample_scenario():
@@ -14,8 +16,20 @@ def sample_scenario():
         sla_seconds=2,
         stability_seconds=0,
         target=Target(kind="Deployment", name="frontend", namespace="testing"),
-        fault=Fault(type="CrashLoopBackOff", parameters={"container_name": "web", "crash_command": ["/tools/busybox", "sh", "-c", "echo 'Crashing...'; sleep 1; exit 1"]})
+        fault=Fault(
+            type="CrashLoopBackOff",
+            parameters={
+                "container_name": "web",
+                "crash_command": [
+                    "/tools/busybox",
+                    "sh",
+                    "-c",
+                    "echo 'Crashing...'; sleep 1; exit 1",
+                ],
+            },
+        ),
     )
+
 
 @pytest.mark.asyncio
 async def test_engine_happy_path(sample_scenario):
@@ -24,7 +38,7 @@ async def test_engine_happy_path(sample_scenario):
     engine.grafana.alert_name_for_fault = Mock(return_value="PodCrashLoopBackOff")
     engine.grafana.is_alert_firing.return_value = False
     engine.grafana.wait_for_alert_state.return_value = True
-    
+
     # Mock the K8sManager
     engine.k8s = AsyncMock()
     engine.k8s.get_deployment.return_value = {
@@ -32,14 +46,32 @@ async def test_engine_happy_path(sample_scenario):
         "spec": {
             "selector": {"matchLabels": {"app": "frontend"}},
             "replicas": 3,
-            "template": {"metadata": {"labels": {"app": "frontend"}}, "spec": {"containers": [{"name": "web", "image": "nginx:good", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "initContainers": [{"name": "install-tools", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "volumes": [{"name": "outage-tools"}]}}
+            "template": {
+                "metadata": {"labels": {"app": "frontend"}},
+                "spec": {
+                    "containers": [
+                        {
+                            "name": "web",
+                            "image": "nginx:good",
+                            "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}],
+                        }
+                    ],
+                    "initContainers": [
+                        {
+                            "name": "install-tools",
+                            "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}],
+                        }
+                    ],
+                    "volumes": [{"name": "outage-tools"}],
+                },
+            },
         },
         "status": {
             "observedGeneration": 1,
             "updatedReplicas": 3,
             "replicas": 3,
-            "availableReplicas": 3
-        }
+            "availableReplicas": 3,
+        },
     }
     engine.k8s.inspect_deployment_capabilities.return_value = {
         "container_names": ["web"],
@@ -51,36 +83,84 @@ async def test_engine_happy_path(sample_scenario):
         "target_container_pvc_claims": [],
         "has_outage_tools": True,
     }
-    engine.k8s.wait_for_fault_manifestation.return_value = True # Simulate fault immediately manifesting
-    engine.k8s.wait_for_deployment_ready.return_value = True # Simulate AI immediately fixing it
-    engine.k8s.list_namespaced_replica_set.return_value = {"items": []} # Empty RS list
+    engine.k8s.wait_for_fault_manifestation.return_value = (
+        True  # Simulate fault immediately manifesting
+    )
+    engine.k8s.wait_for_deployment_ready.return_value = True  # Simulate AI immediately fixing it
+    engine.k8s.list_namespaced_replica_set.return_value = {"items": []}  # Empty RS list
     engine.k8s.get_failing_pod_status.return_value = "Simulated Crash"
-    
+
     # Run simulation
-    sim_id = await engine.start_simulation(sample_scenario)
-    
+    await engine.start_simulation(sample_scenario)
+
     # Wait for the background task to complete
     await engine.background_task
-    
+
     # Assert state transitions
     assert engine.status == SimulationStatus.COMPLETED
     assert engine.is_running is False
-    
+
     # Assert K8s calls were made correctly
     engine.k8s.get_deployment.assert_called_once_with("frontend", "testing")
-    
+
     # Assert Injection Patch
     expected_patch = {
         "spec": {
-            "template": {"spec": {"containers": [{"name": "web", "command": ["/tools/busybox", "sh", "-c", "echo 'Crashing...'; sleep 1; exit 1"], "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "initContainers": [{"name": "install-tools", "image": "busybox:1.36.1-musl", "command": ["/bin/sh", "-c", "cp /bin/busybox /tools/busybox && chmod +x /tools/busybox"], "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "volumes": [{"name": "outage-tools", "emptyDir": {}}]}}
+            "template": {
+                "spec": {
+                    "containers": [
+                        {
+                            "name": "web",
+                            "command": [
+                                "/tools/busybox",
+                                "sh",
+                                "-c",
+                                "echo 'Crashing...'; sleep 1; exit 1",
+                            ],
+                            "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}],
+                        }
+                    ],
+                    "initContainers": [
+                        {
+                            "name": "install-tools",
+                            "image": "busybox:1.36.1-musl",
+                            "command": [
+                                "/bin/sh",
+                                "-c",
+                                "cp /bin/busybox /tools/busybox && chmod +x /tools/busybox",
+                            ],
+                            "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}],
+                        }
+                    ],
+                    "volumes": [{"name": "outage-tools", "emptyDir": {}}],
+                }
+            }
         }
     }
     engine.k8s.patch_deployment.assert_any_call("frontend", "testing", expected_patch)
-    
+
     # Assert Cleanup Patch
     expected_cleanup_patch = {
         "spec": {
-            "template": {"spec": {"$patch": "replace", "containers": [{"name": "web", "image": "nginx:good", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "initContainers": [{"name": "install-tools", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "volumes": [{"name": "outage-tools"}]}}
+            "template": {
+                "spec": {
+                    "$patch": "replace",
+                    "containers": [
+                        {
+                            "name": "web",
+                            "image": "nginx:good",
+                            "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}],
+                        }
+                    ],
+                    "initContainers": [
+                        {
+                            "name": "install-tools",
+                            "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}],
+                        }
+                    ],
+                    "volumes": [{"name": "outage-tools"}],
+                }
+            }
         }
     }
     # During teardown, there's also the delay for replica set cleanup.
@@ -88,7 +168,9 @@ async def test_engine_happy_path(sample_scenario):
     try:
         engine.k8s.patch_deployment.assert_any_call("frontend", "testing", expected_cleanup_patch)
     except AssertionError:
-        pytest.fail(f"Could not find exact cleanup patch call among {engine.k8s.patch_deployment.call_args_list}")
+        pytest.fail(
+            f"Could not find exact cleanup patch call among {engine.k8s.patch_deployment.call_args_list}"
+        )
 
 
 @pytest.mark.asyncio
@@ -104,7 +186,25 @@ async def test_engine_sla_timeout(sample_scenario):
         "spec": {
             "selector": {"matchLabels": {"app": "frontend"}},
             "replicas": 1,
-            "template": {"metadata": {"labels": {"app": "frontend"}}, "spec": {"containers": [{"name": "web", "image": "nginx:good", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "initContainers": [{"name": "install-tools", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "volumes": [{"name": "outage-tools"}]}}
+            "template": {
+                "metadata": {"labels": {"app": "frontend"}},
+                "spec": {
+                    "containers": [
+                        {
+                            "name": "web",
+                            "image": "nginx:good",
+                            "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}],
+                        }
+                    ],
+                    "initContainers": [
+                        {
+                            "name": "install-tools",
+                            "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}],
+                        }
+                    ],
+                    "volumes": [{"name": "outage-tools"}],
+                },
+            },
         }
     }
     engine.k8s.inspect_deployment_capabilities.return_value = {
@@ -117,7 +217,7 @@ async def test_engine_sla_timeout(sample_scenario):
         "target_container_pvc_claims": [],
         "has_outage_tools": True,
     }
-    
+
     engine.k8s.wait_for_fault_manifestation.return_value = True
     engine.k8s.list_namespaced_replica_set.return_value = {"items": []}
     engine.k8s.get_failing_pod_status.return_value = "Simulated Crash"
@@ -127,27 +227,50 @@ async def test_engine_sla_timeout(sample_scenario):
     async def mock_wait_timeout(*args, **kwargs):
         await asyncio.sleep(0.1)
         raise asyncio.TimeoutError()
-        
+
     engine.k8s.wait_for_deployment_ready.side_effect = mock_wait_timeout
-    
+
     # Run simulation
     await engine.start_simulation(sample_scenario)
     await engine.background_task
-    
+
     # Assert the final state indicates completion (engine resets lock) but the stream would have yielded FAILED before CLEANING_UP
     assert engine.is_running is False
-    assert engine.status == SimulationStatus.COMPLETED # The final state of the engine is always completed after teardown
-    
+    assert (
+        engine.status == SimulationStatus.COMPLETED
+    )  # The final state of the engine is always completed after teardown
+
     # Ensure Teardown STILL HAPPENED despite the failure!
     expected_cleanup_patch = {
         "spec": {
-            "template": {"spec": {"$patch": "replace", "containers": [{"name": "web", "image": "nginx:good", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "initContainers": [{"name": "install-tools", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "volumes": [{"name": "outage-tools"}]}}
+            "template": {
+                "spec": {
+                    "$patch": "replace",
+                    "containers": [
+                        {
+                            "name": "web",
+                            "image": "nginx:good",
+                            "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}],
+                        }
+                    ],
+                    "initContainers": [
+                        {
+                            "name": "install-tools",
+                            "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}],
+                        }
+                    ],
+                    "volumes": [{"name": "outage-tools"}],
+                }
+            }
         }
     }
     try:
         engine.k8s.patch_deployment.assert_any_call("frontend", "testing", expected_cleanup_patch)
     except AssertionError:
-        pytest.fail(f"Could not find exact cleanup patch call among {engine.k8s.patch_deployment.call_args_list}")
+        pytest.fail(
+            f"Could not find exact cleanup patch call among {engine.k8s.patch_deployment.call_args_list}"
+        )
+
 
 @pytest.mark.asyncio
 async def test_engine_invalid_fault_type(sample_scenario):
@@ -162,7 +285,25 @@ async def test_engine_invalid_fault_type(sample_scenario):
         "spec": {
             "selector": {"matchLabels": {"app": "frontend"}},
             "replicas": 1,
-            "template": {"metadata": {"labels": {"app": "frontend"}}, "spec": {"containers": [{"name": "web", "image": "nginx:good", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "initContainers": [{"name": "install-tools", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "volumes": [{"name": "outage-tools"}]}}
+            "template": {
+                "metadata": {"labels": {"app": "frontend"}},
+                "spec": {
+                    "containers": [
+                        {
+                            "name": "web",
+                            "image": "nginx:good",
+                            "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}],
+                        }
+                    ],
+                    "initContainers": [
+                        {
+                            "name": "install-tools",
+                            "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}],
+                        }
+                    ],
+                    "volumes": [{"name": "outage-tools"}],
+                },
+            },
         }
     }
     engine.k8s.inspect_deployment_capabilities.return_value = {
@@ -175,14 +316,15 @@ async def test_engine_invalid_fault_type(sample_scenario):
         "target_container_pvc_claims": [],
         "has_outage_tools": True,
     }
-    
+
     await engine.start_simulation(sample_scenario)
     await engine.background_task
-    
+
     assert engine.is_running is False
-    
+
     # If the fault type is wrong, NO patches should execute at all.
     engine.k8s.patch_deployment.assert_not_called()
+
 
 @pytest.mark.asyncio
 async def test_engine_manifestation_timeout(sample_scenario):
@@ -196,7 +338,25 @@ async def test_engine_manifestation_timeout(sample_scenario):
         "spec": {
             "selector": {"matchLabels": {"app": "frontend"}},
             "replicas": 1,
-            "template": {"metadata": {"labels": {"app": "frontend"}}, "spec": {"containers": [{"name": "web", "image": "nginx:good", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "initContainers": [{"name": "install-tools", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "volumes": [{"name": "outage-tools"}]}}
+            "template": {
+                "metadata": {"labels": {"app": "frontend"}},
+                "spec": {
+                    "containers": [
+                        {
+                            "name": "web",
+                            "image": "nginx:good",
+                            "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}],
+                        }
+                    ],
+                    "initContainers": [
+                        {
+                            "name": "install-tools",
+                            "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}],
+                        }
+                    ],
+                    "volumes": [{"name": "outage-tools"}],
+                },
+            },
         }
     }
     engine.k8s.inspect_deployment_capabilities.return_value = {
@@ -209,28 +369,48 @@ async def test_engine_manifestation_timeout(sample_scenario):
         "target_container_pvc_claims": [],
         "has_outage_tools": True,
     }
-    
+
     # Simulate Kubernetes evidence appearing, but the corresponding alert never firing.
     engine.k8s.list_namespaced_replica_set.return_value = {"items": []}
     engine.k8s.get_failing_pod_status.return_value = "Simulated Crash"
     engine.grafana.wait_for_alert_state.return_value = False
-    
+
     await engine.start_simulation(sample_scenario)
     await engine.background_task
-    
+
     assert engine.is_running is False
     assert engine.status == SimulationStatus.COMPLETED
-    
+
     # Teardown should still be called even if manifestation failed!
     expected_cleanup_patch = {
         "spec": {
-            "template": {"spec": {"$patch": "replace", "containers": [{"name": "web", "image": "nginx:good", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "initContainers": [{"name": "install-tools", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "volumes": [{"name": "outage-tools"}]}}
+            "template": {
+                "spec": {
+                    "$patch": "replace",
+                    "containers": [
+                        {
+                            "name": "web",
+                            "image": "nginx:good",
+                            "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}],
+                        }
+                    ],
+                    "initContainers": [
+                        {
+                            "name": "install-tools",
+                            "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}],
+                        }
+                    ],
+                    "volumes": [{"name": "outage-tools"}],
+                }
+            }
         }
     }
     try:
         engine.k8s.patch_deployment.assert_any_call("frontend", "testing", expected_cleanup_patch)
     except AssertionError:
-        pytest.fail(f"Could not find exact cleanup patch call among {engine.k8s.patch_deployment.call_args_list}")
+        pytest.fail(
+            f"Could not find exact cleanup patch call among {engine.k8s.patch_deployment.call_args_list}"
+        )
 
 
 @pytest.mark.asyncio
@@ -245,7 +425,10 @@ async def test_engine_allows_fault_when_tools_will_be_injected(sample_scenario):
         "spec": {
             "selector": {"matchLabels": {"app": "cartservice"}},
             "replicas": 1,
-            "template": {"metadata": {"labels": {"app": "cartservice"}}, "spec": {"containers": [{"name": "web", "image": "nginx:good"}]}}
+            "template": {
+                "metadata": {"labels": {"app": "cartservice"}},
+                "spec": {"containers": [{"name": "web", "image": "nginx:good"}]},
+            },
         }
     }
     engine.k8s.inspect_deployment_capabilities.return_value = {

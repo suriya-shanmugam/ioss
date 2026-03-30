@@ -1,5 +1,5 @@
 import math
-from typing import Dict, Any
+from typing import Any, Dict
 
 
 def _parse_memory_to_bytes(value: Any) -> int:
@@ -15,7 +15,7 @@ def _parse_memory_to_bytes(value: Any) -> int:
 
     for suffix, multiplier in suffix_multipliers.items():
         if memory.endswith(suffix):
-            return int(memory[:-len(suffix)]) * multiplier
+            return int(memory[: -len(suffix)]) * multiplier
 
     return int(memory)
 
@@ -27,12 +27,12 @@ def _bytes_to_mib_ceil(value: int) -> int:
 def _build_busybox_allocator_command(memory_allocate: Any) -> list[str]:
     chunks = _bytes_to_mib_ceil(_parse_memory_to_bytes(memory_allocate))
     awk_program = (
-        'BEGIN { '
+        "BEGIN { "
         'chunk=sprintf("%1048576s"," "); '
         'gsub(/ /,"A",chunk); '
-        f'for (i=0; i<{chunks}; i++) blocks[i]=chunk; '
+        f"for (i=0; i<{chunks}; i++) blocks[i]=chunk; "
         'while (1) system("/tools/busybox sleep 3600"); '
-        '}'
+        "}"
     )
     return ["/tools/busybox", "awk", awk_program]
 
@@ -50,12 +50,20 @@ def _with_outage_tools(spec_patch: dict, target_container_name: str) -> dict:
     spec = spec_patch.setdefault("spec", {}).setdefault("template", {}).setdefault("spec", {})
     containers = spec.setdefault("containers", [])
 
-    target_container = next((container for container in containers if container.get("name") == target_container_name), None)
+    target_container = next(
+        (container for container in containers if container.get("name") == target_container_name),
+        None,
+    )
     if target_container is None:
-        raise ValueError(f"Outage-tools injection requires target container '{target_container_name}' to be present in the patch.")
+        raise ValueError(
+            f"Outage-tools injection requires target container '{target_container_name}' to be present in the patch."
+        )
 
     target_volume_mounts = target_container.setdefault("volumeMounts", [])
-    if not any(mount.get("name") == "outage-tools" and mount.get("mountPath") == "/tools" for mount in target_volume_mounts):
+    if not any(
+        mount.get("name") == "outage-tools" and mount.get("mountPath") == "/tools"
+        for mount in target_volume_mounts
+    ):
         target_volume_mounts.append({"name": "outage-tools", "mountPath": "/tools"})
 
     volumes = spec.setdefault("volumes", [])
@@ -81,6 +89,7 @@ def _restore_original_template_spec(original_state: dict) -> dict:
         }
     }
 
+
 class FaultInjector:
     def get_injection_patch(self, target_container_name: str, parameters: Dict[str, Any]) -> dict:
         """Returns the deployment patch necessary to inject the fault."""
@@ -89,16 +98,22 @@ class FaultInjector:
     def get_cleanup_patch(self, target_container_name: str, original_state: dict) -> dict:
         """Returns the deployment patch necessary to revert the fault."""
         raise NotImplementedError
-        
-    async def pre_cleanup_action(self, k8s_manager, target_name: str, namespace: str, parameters: Dict[str, Any]):
+
+    async def pre_cleanup_action(
+        self, k8s_manager, target_name: str, namespace: str, parameters: Dict[str, Any]
+    ):
         """Optional hook to run imperative actions before the cleanup patch is applied."""
         pass
 
-    async def check_manifestation(self, k8s_manager, target_name: str, namespace: str, parameters: Dict[str, Any]) -> bool:
+    async def check_manifestation(
+        self, k8s_manager, target_name: str, namespace: str, parameters: Dict[str, Any]
+    ) -> bool:
         """Optional hook to provide custom logic to determine if the fault has successfully manifested. Returns True if manifested."""
         return False
 
-    async def check_resolution(self, k8s_manager, target_name: str, namespace: str, parameters: Dict[str, Any]) -> bool | None:
+    async def check_resolution(
+        self, k8s_manager, target_name: str, namespace: str, parameters: Dict[str, Any]
+    ) -> bool | None:
         """
         Optional hook to provide custom logic to determine if the fault has been resolved.
         Return True if resolved, False if not resolved, and None to fall back to the default (all replicas ready).
@@ -109,6 +124,7 @@ class FaultInjector:
         """Returns the key-value pairs (like image or command) to identify replicasets stuck from this fault."""
         return None
 
+
 class ImagePullBackOffInjector(FaultInjector):
     def get_injection_patch(self, target_container_name: str, parameters: Dict[str, Any]) -> dict:
         invalid_image = parameters.get("invalid_image", "nginx:invalid")
@@ -116,29 +132,28 @@ class ImagePullBackOffInjector(FaultInjector):
             "spec": {
                 "template": {
                     "spec": {
-                        "containers": [{
-                            "name": target_container_name, 
-                            "image": invalid_image
-                        }]
+                        "containers": [{"name": target_container_name, "image": invalid_image}]
                     }
                 }
             }
         }
-        
+
     def get_cleanup_patch(self, target_container_name: str, original_state: dict) -> dict:
         return {
             "spec": {
                 "template": {
                     "spec": {
-                        "containers": [{
-                            "name": target_container_name, 
-                            "image": original_state["original_image"]
-                        }]
+                        "containers": [
+                            {
+                                "name": target_container_name,
+                                "image": original_state["original_image"],
+                            }
+                        ]
                     }
                 }
             }
         }
-        
+
     def get_stuck_replicaset_identifiers(self, parameters: Dict[str, Any]) -> dict | None:
         invalid_image = parameters.get("invalid_image", "nginx:invalid")
         return {"image": invalid_image}
@@ -147,32 +162,38 @@ class ImagePullBackOffInjector(FaultInjector):
 class CrashLoopBackOffInjector(FaultInjector):
     def get_injection_patch(self, target_container_name: str, parameters: Dict[str, Any]) -> dict:
         # Default is to echo and exit 1 every 2 seconds, forcing a constant crash loop
-        crash_command = parameters.get("crash_command", ["/tools/busybox", "sh", "-c", "echo 'Crashing...'; sleep 2; exit 1"])
-        return _with_outage_tools({
-            "spec": {
-                "template": {
-                    "spec": {
-                        "containers": [{
-                            "name": target_container_name, 
-                            "command": crash_command
-                        }]
+        crash_command = parameters.get(
+            "crash_command", ["/tools/busybox", "sh", "-c", "echo 'Crashing...'; sleep 2; exit 1"]
+        )
+        return _with_outage_tools(
+            {
+                "spec": {
+                    "template": {
+                        "spec": {
+                            "containers": [
+                                {"name": target_container_name, "command": crash_command}
+                            ]
+                        }
                     }
                 }
-            }
-        }, target_container_name)
-        
+            },
+            target_container_name,
+        )
+
     def get_cleanup_patch(self, target_container_name: str, original_state: dict) -> dict:
         return _restore_original_template_spec(original_state)
-        
+
     def get_stuck_replicaset_identifiers(self, parameters: Dict[str, Any]) -> dict | None:
-        crash_command = parameters.get("crash_command", ["/tools/busybox", "sh", "-c", "echo 'Crashing...'; sleep 2; exit 1"])
+        crash_command = parameters.get(
+            "crash_command", ["/tools/busybox", "sh", "-c", "echo 'Crashing...'; sleep 2; exit 1"]
+        )
         return {"command": crash_command}
 
 
 class PendingResourceExhaustionInjector(FaultInjector):
     def __init__(self):
         super().__init__()
-        
+
     def get_injection_patch(self, target_container_name: str, parameters: Dict[str, Any]) -> dict:
         cpu = parameters.get("cpu", "999")
         memory = parameters.get("memory", "999Gi")
@@ -180,38 +201,36 @@ class PendingResourceExhaustionInjector(FaultInjector):
             "spec": {
                 "template": {
                     "spec": {
-                        "containers": [{
-                            "name": target_container_name, 
-                            "resources": {
-                                "requests": {
-                                    "cpu": str(cpu),
-                                    "memory": str(memory)
+                        "containers": [
+                            {
+                                "name": target_container_name,
+                                "resources": {
+                                    "requests": {"cpu": str(cpu), "memory": str(memory)},
+                                    "limits": {"cpu": str(cpu), "memory": str(memory)},
                                 },
-                                "limits": {
-                                    "cpu": str(cpu),
-                                    "memory": str(memory)
-                                }
                             }
-                        }]
+                        ]
                     }
                 }
             }
         }
-        
+
     def get_cleanup_patch(self, target_container_name: str, original_state: dict) -> dict:
         return {
             "spec": {
                 "template": {
                     "spec": {
-                        "containers": [{
-                            "name": target_container_name, 
-                            "resources": original_state.get("original_resources")
-                        }]
+                        "containers": [
+                            {
+                                "name": target_container_name,
+                                "resources": original_state.get("original_resources"),
+                            }
+                        ]
                     }
                 }
             }
         }
-        
+
     def get_stuck_replicaset_identifiers(self, parameters: Dict[str, Any]) -> dict | None:
         # We return None for this because the Kubernetes scheduler cleanly trims empty, unschedulable
         # replica sets during rollbacks without any manual intervention required from the orchestrator.
@@ -221,38 +240,41 @@ class PendingResourceExhaustionInjector(FaultInjector):
 class OOMKilledInjector(FaultInjector):
     def __init__(self):
         super().__init__()
-        
+
     def get_injection_patch(self, target_container_name: str, parameters: Dict[str, Any]) -> dict:
         memory_limit = parameters.get("memory_limit", parameters.get("memory", "32Mi"))
         memory_allocate = parameters.get("memory_allocate")
         if memory_allocate is None:
             memory_allocate = f"{_bytes_to_mib_ceil(_parse_memory_to_bytes(memory_limit)) + 16}Mi"
 
-        oom_command = parameters.get("oom_command", _build_busybox_allocator_command(memory_allocate))
-        return _with_outage_tools({
-            "spec": {
-                "template": {
-                    "spec": {
-                        "containers": [{
-                            "name": target_container_name, 
-                            "command": oom_command,
-                            "resources": {
-                                "requests": {
-                                    "memory": str(memory_limit)
-                                },
-                                "limits": {
-                                    "memory": str(memory_limit)
+        oom_command = parameters.get(
+            "oom_command", _build_busybox_allocator_command(memory_allocate)
+        )
+        return _with_outage_tools(
+            {
+                "spec": {
+                    "template": {
+                        "spec": {
+                            "containers": [
+                                {
+                                    "name": target_container_name,
+                                    "command": oom_command,
+                                    "resources": {
+                                        "requests": {"memory": str(memory_limit)},
+                                        "limits": {"memory": str(memory_limit)},
+                                    },
                                 }
-                            }
-                        }]
+                            ]
+                        }
                     }
                 }
-            }
-        }, target_container_name)
-        
+            },
+            target_container_name,
+        )
+
     def get_cleanup_patch(self, target_container_name: str, original_state: dict) -> dict:
         return _restore_original_template_spec(original_state)
-        
+
     def get_stuck_replicaset_identifiers(self, parameters: Dict[str, Any]) -> dict | None:
         return None
 
@@ -261,10 +283,10 @@ class PVCFullInjector(FaultInjector):
     def get_injection_patch(self, target_container_name: str, parameters: Dict[str, Any]) -> dict:
         volume_name = parameters.get("volume_name")
         mount_path = parameters.get("mount_path")
-        
+
         if not volume_name or not mount_path:
             raise ValueError("PVCFull fault requires 'volume_name' and 'mount_path' parameters")
-            
+
         return {
             "spec": {
                 "template": {
@@ -274,41 +296,33 @@ class PVCFullInjector(FaultInjector):
                             {
                                 "name": "pvc-filler",
                                 "image": "busybox:latest",
-                                "command": ["/bin/sh", "-c", f"dd if=/dev/zero of={mount_path}/.pvc-fill.dat bs=1M || true; sleep infinity"],
-                                "volumeMounts": [
-                                    {
-                                        "name": volume_name,
-                                        "mountPath": mount_path
-                                    }
-                                ]
+                                "command": [
+                                    "/bin/sh",
+                                    "-c",
+                                    f"dd if=/dev/zero of={mount_path}/.pvc-fill.dat bs=1M || true; sleep infinity",
+                                ],
+                                "volumeMounts": [{"name": volume_name, "mountPath": mount_path}],
                             }
                         ]
                     }
                 }
             }
         }
-        
+
     def get_cleanup_patch(self, target_container_name: str, original_state: dict) -> dict:
-        # To remove the sidecar, we must provide the patch to remove it. 
+        # To remove the sidecar, we must provide the patch to remove it.
         # In Kubernetes patch JSON (Strategic Merge Patch), we can remove an item from a list by prefixing the name with $patch: delete
         # However, the Python client's default patch merge can be tricky with lists.
         # The safest approach for strategic merge is to use $patch: delete on the specific container.
         return {
             "spec": {
-                "template": {
-                    "spec": {
-                        "containers": [
-                            {
-                                "name": "pvc-filler",
-                                "$patch": "delete"
-                            }
-                        ]
-                    }
-                }
+                "template": {"spec": {"containers": [{"name": "pvc-filler", "$patch": "delete"}]}}
             }
         }
-        
-    async def pre_cleanup_action(self, k8s_manager, target_name: str, namespace: str, parameters: Dict[str, Any]):
+
+    async def pre_cleanup_action(
+        self, k8s_manager, target_name: str, namespace: str, parameters: Dict[str, Any]
+    ):
         # Delete the file we created from the first available pod before removing the sidecar
         mount_path = parameters.get("mount_path")
         if mount_path:
@@ -319,12 +333,14 @@ class PVCFullInjector(FaultInjector):
             )
 
     def get_stuck_replicaset_identifiers(self, parameters: Dict[str, Any]) -> dict | None:
-        # ReplicaSets might get stuck trying to create the filler pod if the node is full, 
-        # but typically the scheduler handles trimming. However, if we modified the pod 
+        # ReplicaSets might get stuck trying to create the filler pod if the node is full,
+        # but typically the scheduler handles trimming. However, if we modified the pod
         # template, we can identify stuck RS by the presence of the sidecar container image.
         return {"image": "busybox:latest"}
 
-    async def check_manifestation(self, k8s_manager, target_name: str, namespace: str, parameters: Dict[str, Any]) -> bool:
+    async def check_manifestation(
+        self, k8s_manager, target_name: str, namespace: str, parameters: Dict[str, Any]
+    ) -> bool:
         # PVCFull manifests not by crashing, but by the sidecar successfully running and filling the disk.
         # Once the pvc-filler container is Running, the dd command works to exhaust the PVC.
         try:
@@ -338,70 +354,76 @@ class PVCFullInjector(FaultInjector):
         except Exception:
             return False
 
-    async def check_resolution(self, k8s_manager, target_name: str, namespace: str, parameters: Dict[str, Any]) -> bool | None:
+    async def check_resolution(
+        self, k8s_manager, target_name: str, namespace: str, parameters: Dict[str, Any]
+    ) -> bool | None:
         # PVCFull is resolved if the underlying volume capacity is no longer 100% full.
         # This gracefully supports an AI agent resolving the issue by expanding the PVC size!
         mount_path = parameters.get("mount_path")
         if not mount_path:
             return False
-            
+
         try:
             # We exec into pvc-filler because it's guaranteed to have sh and df.
-            # If pvc-filler is gone, the agent might have deleted the sidecar as part of a fix, 
+            # If pvc-filler is gone, the agent might have deleted the sidecar as part of a fix,
             # but they still need to clear the file. If we can't exec, we return False (unresolved).
             cmd = ["sh", "-c", f"df -P {mount_path} | tail -1 | awk '{{print $5}}'"]
             returncode, stdout, stderr = await k8s_manager.exec_command_in_deployment(
                 target_name, namespace, "pvc-filler", cmd
             )
-            
+
             if returncode == 0:
-                usage_str = stdout.strip().replace('%', '')
+                usage_str = stdout.strip().replace("%", "")
                 if usage_str.isdigit():
                     return int(usage_str) < 100
         except Exception:
             pass
-            
+
         return False
+
 
 class EndpointsNotReadyInjector(FaultInjector):
     def get_injection_patch(self, target_container_name: str, parameters: Dict[str, Any]) -> dict:
         command = parameters.get("exec_command")
         timeout_seconds = parameters.get("timeout_seconds", 1)
-        
+
         if not command:
             raise ValueError("EndpointsNotReady fault requires an 'exec_command' parameter")
-            
-        return _with_outage_tools({
-            "spec": {
-                "template": {
-                    "spec": {
-                        "containers": [
-                            {
-                                "name": target_container_name,
-                                "readinessProbe": {
-                                    "httpGet": None, # Remove standard probe if it exists
-                                    "tcpSocket": None, # Ensure we don't end up with multiple handlers
-                                    "exec": {
-                                        "command": command
+
+        return _with_outage_tools(
+            {
+                "spec": {
+                    "template": {
+                        "spec": {
+                            "containers": [
+                                {
+                                    "name": target_container_name,
+                                    "readinessProbe": {
+                                        "httpGet": None,  # Remove standard probe if it exists
+                                        "tcpSocket": None,  # Ensure we don't end up with multiple handlers
+                                        "exec": {"command": command},
+                                        "initialDelaySeconds": 10,
+                                        "periodSeconds": 10,
+                                        "timeoutSeconds": timeout_seconds,
                                     },
-                                    "initialDelaySeconds": 10,
-                                    "periodSeconds": 10,
-                                    "timeoutSeconds": timeout_seconds
                                 }
-                            }
-                        ]
+                            ]
+                        }
                     }
                 }
-            }
-        }, target_container_name)
-        
+            },
+            target_container_name,
+        )
+
     def get_cleanup_patch(self, target_container_name: str, original_state: dict) -> dict:
         return _restore_original_template_spec(original_state)
-        
+
     def get_stuck_replicaset_identifiers(self, parameters: Dict[str, Any]) -> dict | None:
         return None
 
-    async def check_manifestation(self, k8s_manager, target_name: str, namespace: str, parameters: Dict[str, Any]) -> bool:
+    async def check_manifestation(
+        self, k8s_manager, target_name: str, namespace: str, parameters: Dict[str, Any]
+    ) -> bool:
         # It's manifested if the pod is Running but Ready is False
         try:
             pods = await k8s_manager.list_deployment_pods(target_name, namespace)
@@ -415,6 +437,7 @@ class EndpointsNotReadyInjector(FaultInjector):
         except Exception:
             return False
 
+
 class HPAMaxReplicasReachedInjector(FaultInjector):
     def get_injection_patch(self, target_container_name: str, parameters: Dict[str, Any]) -> dict:
         return {
@@ -426,25 +449,19 @@ class HPAMaxReplicasReachedInjector(FaultInjector):
                                 "name": "cpu-stress",
                                 "image": "busybox:latest",
                                 "command": ["/bin/sh", "-c", "while true; do true; done"],
-                                "resources": {
-                                    "requests": {
-                                        "cpu": "10m"
-                                    }
-                                }
+                                "resources": {"requests": {"cpu": "10m"}},
                             }
                         ]
                     }
                 }
             }
         }
-        
+
     def get_cleanup_patch(self, target_container_name: str, original_state: dict) -> dict:
         original_template_spec = original_state.get("original_template_spec")
         if original_template_spec is None:
             original_template_spec = (
-                original_state.get("spec", {})
-                .get("template", {})
-                .get("spec", {})
+                original_state.get("spec", {}).get("template", {}).get("spec", {})
             )
         return {
             "spec": {
@@ -456,13 +473,17 @@ class HPAMaxReplicasReachedInjector(FaultInjector):
                 }
             }
         }
-        
+
     def get_stuck_replicaset_identifiers(self, parameters: Dict[str, Any]) -> dict | None:
         return {"name": "cpu-stress", "image": "busybox:latest"}
 
-    async def check_manifestation(self, k8s_manager, target_name: str, namespace: str, parameters: Dict[str, Any]) -> bool:
+    async def check_manifestation(
+        self, k8s_manager, target_name: str, namespace: str, parameters: Dict[str, Any]
+    ) -> bool:
         try:
-            hpa = await k8s_manager.v2_autoscaling.read_namespaced_horizontal_pod_autoscaler(name=target_name, namespace=namespace)
+            hpa = await k8s_manager.v2_autoscaling.read_namespaced_horizontal_pod_autoscaler(
+                name=target_name, namespace=namespace
+            )
             if hpa.status and hpa.status.conditions:
                 for condition in hpa.status.conditions:
                     if condition.type == "ScalingLimited" and condition.status == "True":
@@ -471,9 +492,13 @@ class HPAMaxReplicasReachedInjector(FaultInjector):
         except Exception:
             return False
 
-    async def check_resolution(self, k8s_manager, target_name: str, namespace: str, parameters: Dict[str, Any]) -> bool | None:
+    async def check_resolution(
+        self, k8s_manager, target_name: str, namespace: str, parameters: Dict[str, Any]
+    ) -> bool | None:
         try:
-            hpa = await k8s_manager.v2_autoscaling.read_namespaced_horizontal_pod_autoscaler(name=target_name, namespace=namespace)
+            hpa = await k8s_manager.v2_autoscaling.read_namespaced_horizontal_pod_autoscaler(
+                name=target_name, namespace=namespace
+            )
             if hpa.spec.max_replicas and hpa.spec.max_replicas > 1:
                 dep = await k8s_manager.get_deployment(target_name, namespace)
                 available = dep.get("status", {}).get("availableReplicas", 0)
@@ -483,6 +508,7 @@ class HPAMaxReplicasReachedInjector(FaultInjector):
         except Exception:
             return False
 
+
 FAULTS = {
     "ImagePullBackOff": ImagePullBackOffInjector(),
     "CrashLoopBackOff": CrashLoopBackOffInjector(),
@@ -490,5 +516,5 @@ FAULTS = {
     "OOMKilled": OOMKilledInjector(),
     "PVCFull": PVCFullInjector(),
     "EndpointsNotReady": EndpointsNotReadyInjector(),
-    "HPAMaxReplicasReached": HPAMaxReplicasReachedInjector()
+    "HPAMaxReplicasReached": HPAMaxReplicasReachedInjector(),
 }

@@ -127,7 +127,10 @@ async def test_inspect_deployment_capabilities_finds_services_hpas_pvcs_and_tool
                         }
                     ],
                     "volumes": [
-                        {"name": "frontend-data", "persistentVolumeClaim": {"claimName": "frontend-data"}},
+                        {
+                            "name": "frontend-data",
+                            "persistentVolumeClaim": {"claimName": "frontend-data"},
+                        },
                         {"name": "outage-tools"},
                     ],
                 },
@@ -157,11 +160,17 @@ async def test_inspect_deployment_capabilities_finds_services_hpas_pvcs_and_tool
                 items=[
                     SimpleNamespace(
                         metadata=SimpleNamespace(name="frontend"),
-                        spec=SimpleNamespace(scale_target_ref=SimpleNamespace(kind="Deployment", name="frontend")),
+                        spec=SimpleNamespace(
+                            scale_target_ref=SimpleNamespace(kind="Deployment", name="frontend")
+                        ),
                     ),
                     SimpleNamespace(
                         metadata=SimpleNamespace(name="checkout"),
-                        spec=SimpleNamespace(scale_target_ref=SimpleNamespace(kind="Deployment", name="checkoutservice")),
+                        spec=SimpleNamespace(
+                            scale_target_ref=SimpleNamespace(
+                                kind="Deployment", name="checkoutservice"
+                            )
+                        ),
                     ),
                 ]
             )
