@@ -1,0 +1,37 @@
+name: Python Lint
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/python_lint.yml"
+      - ".pre-commit-config.yaml"
+      - "pyproject.toml"
+      - "k8s_outage_orchestrator/**/*.py"
+      - "k8s_outage_orchestrator/pyproject.toml"
+      - "k8s_outage_orchestrator/uv.lock"
+      - "ioss-backend/**/*.py"
+      - "ioss-backend/requirements.txt"
+
+permissions:
+  contents: read
+
+jobs:
+  prek:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Install prek
+        run: uv tool install prek
+
+      - name: Run prek
+        run: prek run --all-files --show-diff-on-failure

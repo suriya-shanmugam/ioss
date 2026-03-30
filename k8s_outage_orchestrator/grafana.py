@@ -4,7 +4,6 @@ from pathlib import Path
 
 import httpx
 
-
 ALERT_NAME_BY_FAULT_TYPE = {
     "CrashLoopBackOff": "PodCrashLoopBackOff",
     "OOMKilled": "PodOOMKilled",
@@ -18,7 +17,9 @@ ALERT_NAME_BY_FAULT_TYPE = {
 
 class GrafanaAlertMonitor:
     def __init__(self, tfvars_path: str | None = None):
-        default_tfvars_path = Path(__file__).resolve().parent.parent / "terraform" / "terraform.tfvars"
+        default_tfvars_path = (
+            Path(__file__).resolve().parent.parent / "terraform" / "terraform.tfvars"
+        )
         self.tfvars_path = Path(tfvars_path) if tfvars_path else default_tfvars_path
         self.base_url = None
         self.api_key = None
@@ -35,7 +36,9 @@ class GrafanaAlertMonitor:
         self.api_key = self.api_key or values.get("grafana_mcp_api_key")
 
         if not self.base_url or not self.api_key:
-            raise RuntimeError("Grafana credentials are missing. Set GRAFANA_MCP_URL and GRAFANA_MCP_API_KEY or populate terraform/terraform.tfvars.")
+            raise RuntimeError(
+                "Grafana credentials are missing. Set GRAFANA_MCP_URL and GRAFANA_MCP_API_KEY or populate terraform/terraform.tfvars."
+            )
 
     def alert_name_for_fault(self, fault_type: str) -> str:
         alert_name = ALERT_NAME_BY_FAULT_TYPE.get(fault_type)
@@ -46,7 +49,9 @@ class GrafanaAlertMonitor:
     async def is_alert_firing(self, alert_name: str, matchers: dict | None = None) -> bool:
         alerts = await self._get_alertmanager_alerts()
         for alert in alerts:
-            if self._alert_matches(alert, alert_name, matchers) and alert.get("status", {}).get("state") in {"active", "unprocessed"}:
+            if self._alert_matches(alert, alert_name, matchers) and alert.get("status", {}).get(
+                "state"
+            ) in {"active", "unprocessed"}:
                 return True
         return False
 

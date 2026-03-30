@@ -1,19 +1,24 @@
 from enum import Enum
-from typing import Dict, Any, Optional
+from typing import Any, Dict, Optional
+
 from pydantic import BaseModel, Field
+
 
 class OutageType(str, Enum):
     RESOLVABLE = "resolvable"
     MITIGATABLE = "mitigatable"
+
 
 class Target(BaseModel):
     kind: str
     name: str
     namespace: str = "default"
 
+
 class Fault(BaseModel):
     type: str
     parameters: Dict[str, Any] = Field(default_factory=dict)
+
 
 class ScenarioDef(BaseModel):
     schema_version: str = "v1alpha1"
@@ -24,6 +29,7 @@ class ScenarioDef(BaseModel):
     stability_seconds: int = 20
     target: Target
     fault: Fault
+
 
 class SimulationStatus(str, Enum):
     PENDING = "PENDING"
@@ -36,6 +42,7 @@ class SimulationStatus(str, Enum):
     FAILED = "FAILED"
     CLEANING_UP = "CLEANING_UP"
     COMPLETED = "COMPLETED"
+
 
 class SimulationResult(BaseModel):
     id: str

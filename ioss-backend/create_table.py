@@ -1,6 +1,7 @@
-import boto3
-import sys
 import os
+import sys
+
+import boto3
 
 # Add project root to path for imports
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
@@ -10,19 +11,17 @@ from app.config import settings
 
 def get_dynamodb_resource():
     """Creates DynamoDB resource with configurable endpoint."""
-    config = {
-        "region_name": settings.AWS_REGION
-    }
-    
+    config = {"region_name": settings.AWS_REGION}
+
     # For LocalStack or local DynamoDB
     if settings.DYNAMODB_ENDPOINT_URL:
         config["endpoint_url"] = settings.DYNAMODB_ENDPOINT_URL
-    
+
     # Use explicit credentials if provided
     if settings.AWS_ACCESS_KEY_ID and settings.AWS_SECRET_ACCESS_KEY:
         config["aws_access_key_id"] = settings.AWS_ACCESS_KEY_ID
         config["aws_secret_access_key"] = settings.AWS_SECRET_ACCESS_KEY
-    
+
     return boto3.resource("dynamodb", **config)
 
 
@@ -40,54 +39,31 @@ def create_incident_table():
             TableName=table_name,
             KeySchema=[
                 {
-                    'AttributeName': 'incident_id',
-                    'KeyType': 'HASH'  # Partition key
+                    "AttributeName": "incident_id",
+                    "KeyType": "HASH",  # Partition key
                 }
             ],
             AttributeDefinitions=[
-                {
-                    'AttributeName': 'incident_id',
-                    'AttributeType': 'S'
-                },
-                {
-                    'AttributeName': 'status',
-                    'AttributeType': 'S'
-                },
-                {
-                    'AttributeName': 'created_at',
-                    'AttributeType': 'S'
-                }
+                {"AttributeName": "incident_id", "AttributeType": "S"},
+                {"AttributeName": "status", "AttributeType": "S"},
+                {"AttributeName": "created_at", "AttributeType": "S"},
             ],
             GlobalSecondaryIndexes=[
                 {
-                    'IndexName': 'StatusIndex',
-                    'KeySchema': [
-                        {
-                            'AttributeName': 'status',
-                            'KeyType': 'HASH'
-                        },
-                        {
-                            'AttributeName': 'created_at',
-                            'KeyType': 'RANGE'
-                        }
+                    "IndexName": "StatusIndex",
+                    "KeySchema": [
+                        {"AttributeName": "status", "KeyType": "HASH"},
+                        {"AttributeName": "created_at", "KeyType": "RANGE"},
                     ],
-                    'Projection': {
-                        'ProjectionType': 'ALL'
-                    },
-                    'ProvisionedThroughput': {
-                        'ReadCapacityUnits': 5,
-                        'WriteCapacityUnits': 5
-                    }
+                    "Projection": {"ProjectionType": "ALL"},
+                    "ProvisionedThroughput": {"ReadCapacityUnits": 5, "WriteCapacityUnits": 5},
                 }
             ],
-            ProvisionedThroughput={
-                'ReadCapacityUnits': 5,
-                'WriteCapacityUnits': 5
-            }
+            ProvisionedThroughput={"ReadCapacityUnits": 5, "WriteCapacityUnits": 5},
         )
 
         # Wait until the table exists.
-        table.meta.client.get_waiter('table_exists').wait(TableName=table_name)
+        table.meta.client.get_waiter("table_exists").wait(TableName=table_name)
         print(f"Table {table_name} created successfully!")
         print(f"Table Status: {table.table_status}")
 
