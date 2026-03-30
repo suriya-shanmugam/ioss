@@ -14,6 +14,9 @@ from models import ScenarioDef, SimulationStatus
 
 logger = logging.getLogger(__name__)
 
+ALERT_FIRE_TIMEOUT_SECONDS = 180
+ALERT_CLEAR_TIMEOUT_SECONDS = 300
+
 class ScenarioEngine:
     def __init__(self):
         self.is_running = False
@@ -167,11 +170,14 @@ class ScenarioEngine:
                 alert_fired = await self.grafana.wait_for_alert_state(
                     alert_name=alert_name,
                     should_be_firing=True,
-                    timeout_seconds=180,
+                    timeout_seconds=ALERT_FIRE_TIMEOUT_SECONDS,
                     poll_interval_seconds=5
                 )
                 if not alert_fired:
-                    await self._publish_event(SimulationStatus.FAILED, f"Fault manifested in Kubernetes, but Grafana alert '{alert_name}' did not fire within 180 seconds.")
+                    await self._publish_event(
+                        SimulationStatus.FAILED,
+                        f"Fault manifested in Kubernetes, but Grafana alert '{alert_name}' did not fire within {ALERT_FIRE_TIMEOUT_SECONDS} seconds.",
+                    )
                     return SimulationStatus.FAILED
                 await self._publish_event(SimulationStatus.MANIFESTED, "Fault manifested successfully and Grafana alert is firing. Starting SLA timer.")
                 return SimulationStatus.MANIFESTED
@@ -338,11 +344,13 @@ class ScenarioEngine:
             cleared = await self.grafana.wait_for_alert_state(
                 alert_name=alert_name,
                 should_be_firing=False,
-                timeout_seconds=180,
+                timeout_seconds=ALERT_CLEAR_TIMEOUT_SECONDS,
                 poll_interval_seconds=5
             )
             if not cleared:
-                raise Exception(f"Grafana alert '{alert_name}' did not clear within 180 seconds after recovery.")
+                raise Exception(
+                    f"Grafana alert '{alert_name}' did not clear within {ALERT_CLEAR_TIMEOUT_SECONDS} seconds after recovery."
+                )
 
         await self._publish_event(SimulationStatus.COMPLETED, "Simulation finished and cluster restored.")
         return SimulationStatus.COMPLETED

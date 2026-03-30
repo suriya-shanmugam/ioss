@@ -112,12 +112,30 @@ class K8sManager:
             logger.error(f"Error listing replicasets in {namespace}: {e}")
             raise
 
+    def deployment_label_selector(self, deployment: dict) -> str:
+        """Convert a deployment's matchLabels selector into a Kubernetes label selector string."""
+        match_labels = deployment.get("spec", {}).get("selector", {}).get("matchLabels", {})
+        if not match_labels:
+            raise RuntimeError(
+                f"Deployment {deployment.get('metadata', {}).get('name')} has no spec.selector.matchLabels."
+            )
+
+        return ",".join(
+            f"{key}={value}"
+            for key, value in sorted(match_labels.items())
+        )
+
+    async def list_deployment_pods(self, name: str, namespace: str):
+        """List pods that belong to a deployment by using the deployment's selector."""
+        deployment = await self.get_deployment(name, namespace)
+        label_selector = self.deployment_label_selector(deployment)
+        return await self.v1_core.list_namespaced_pod(namespace=namespace, label_selector=label_selector)
+
     async def get_failing_pod_status(self, name: str, namespace: str) -> str | None:
         """Fetch the pods for a deployment and return a formatted string if a pod is definitively failing."""
         try:
             failed_reasons = {"CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull", "RunContainerError", "Error", "CreateContainerConfigError", "OOMKilled"}
-            # Assumes pods have a label matching the deployment name (app=name)
-            pods = await self.v1_core.list_namespaced_pod(namespace=namespace, label_selector=f"app={name}")
+            pods = await self.list_deployment_pods(name, namespace)
             for pod in pods.items:
                 # Ignore pods that are gracefully terminating
                 if pod.metadata.deletion_timestamp is not None:
@@ -171,8 +189,7 @@ class K8sManager:
         Returns a tuple of (returncode, stdout, stderr).
         """
         try:
-            # First, get the pods for this deployment
-            pods = await self.v1_core.list_namespaced_pod(namespace=namespace, label_selector=f"app={name}")
+            pods = await self.list_deployment_pods(name, namespace)
             if not pods.items:
                 raise Exception(f"No pods found for deployment {name}")
                 

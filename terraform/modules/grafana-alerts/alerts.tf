@@ -37,13 +37,13 @@ resource "grafana_rule_group" "k8s_events" {
     annotations    = { summary = "Pod is in CrashLoopBackOff state" }
     data {
       relative_time_range {
-        from = 20
+        from = 60
         to   = 0
       }
       ref_id         = "A"
       datasource_uid = "grafanacloud-prom"
       model = jsonencode({
-        expr = "max by (namespace, pod, container) (max_over_time(kube_pod_container_status_waiting_reason{namespace=\"online-boutique\", reason=\"CrashLoopBackOff\"}[20s])) unless on (namespace, pod, container) max by (namespace, pod, container) (max_over_time(kube_pod_container_status_last_terminated_reason{namespace=\"online-boutique\", reason=\"OOMKilled\"}[20s]))"
+        expr = "max by (namespace, pod, container) (max_over_time(kube_pod_container_status_waiting_reason{namespace=\"online-boutique\", reason=\"CrashLoopBackOff\"}[60s])) unless on (namespace, pod, container) max by (namespace, pod, container) (max_over_time(kube_pod_container_status_last_terminated_reason{namespace=\"online-boutique\", reason=\"OOMKilled\"}[60s]))"
       })
     }
     data {
@@ -68,13 +68,13 @@ resource "grafana_rule_group" "k8s_events" {
     annotations    = { summary = "Pod was OOMKilled" }
     data {
       relative_time_range {
-        from = 20
+        from = 60
         to   = 0
       }
       ref_id         = "A"
       datasource_uid = "grafanacloud-prom"
       model = jsonencode({
-        expr = "max by (namespace, pod, container) (max_over_time(kube_pod_container_status_last_terminated_reason{namespace=\"online-boutique\", reason=\"OOMKilled\"}[20s]))"
+        expr = "max by (namespace, pod, container) (max_over_time(kube_pod_container_status_last_terminated_reason{namespace=\"online-boutique\", reason=\"OOMKilled\"}[60s]))"
       })
     }
     data {
@@ -99,13 +99,13 @@ resource "grafana_rule_group" "k8s_events" {
     annotations    = { summary = "Pod is failing to pull its image" }
     data {
       relative_time_range {
-        from = 20
+        from = 60
         to   = 0
       }
       ref_id         = "A"
       datasource_uid = "grafanacloud-prom"
       model = jsonencode({
-        expr = "max by (namespace, pod, container) (max_over_time(kube_pod_container_status_waiting_reason{namespace=\"online-boutique\", reason=~\"ErrImagePull|ImagePullBackOff\"}[20s]))"
+        expr = "max by (namespace, pod, container) (max_over_time(kube_pod_container_status_waiting_reason{namespace=\"online-boutique\", reason=~\"ErrImagePull|ImagePullBackOff\"}[60s]))"
       })
     }
     data {
@@ -167,7 +167,7 @@ resource "grafana_rule_group" "k8s_events" {
       ref_id         = "A"
       datasource_uid = "grafanacloud-prom"
       model = jsonencode({
-        expr = "max_over_time((sum(kube_endpoint_address{namespace=\"online-boutique\", endpoint=\"frontend\", ready=\"false\"}) or on() vector(0))[20s:])"
+        expr = "max_over_time((sum(kube_endpoint_address{namespace=\"online-boutique\", endpoint=\"frontend\", ready=\"false\"}) or on() vector(0))[60s:])"
       })
     }
     data {
