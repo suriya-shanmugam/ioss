@@ -1,49 +1,45 @@
-import React, { useState } from 'react';
-import Header from './components/Layout/Header';
-import StatusFilter from './components/Incident/StatusFilter';
-import IncidentList from './components/Incident/IncidentList';
-import IncidentDetailModal from './components/IncidentDetail/IncidentDetailModal';
-import LoadingSpinner from './components/UI/LoadingSpinner';
-import ErrorMessage from './components/UI/ErrorMessage';
-import { useIncidents } from './hooks/useIncidents';
+import React, { useState } from 'react'
+import Header from './components/Layout/Header'
+import StatusFilter from './components/Incident/StatusFilter'
+import IncidentList from './components/Incident/IncidentList'
+import IncidentDetailModal from './components/IncidentDetail/IncidentDetailModal'
+import LoadingSpinner from './components/UI/LoadingSpinner'
+import ErrorMessage from './components/UI/ErrorMessage'
+import { useIncidents } from './hooks/useIncidents'
 
 function App() {
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [selectedIncidentId, setSelectedIncidentId] = useState(null);
-  
-  const { incidents, loading, error, hasMore, loadMore, refetch } = useIncidents(statusFilter);
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [selectedIncidentId, setSelectedIncidentId] = useState(null)
+
+  const { incidents, loading, error, hasMore, loadMore, refetch } =
+    useIncidents(statusFilter)
 
   const handleFilterChange = (newFilter) => {
-    setStatusFilter(newFilter);
-  };
+    setStatusFilter(newFilter)
+  }
 
   const handleIncidentClick = (incident) => {
-    setSelectedIncidentId(incident.incident_id);
-  };
+    setSelectedIncidentId(incident.incident_id)
+  }
 
   return (
     <div className="min-h-screen bg-gray-50">
       <Header />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <StatusFilter 
-          activeFilter={statusFilter} 
-          onFilterChange={handleFilterChange} 
+        <StatusFilter
+          activeFilter={statusFilter}
+          onFilterChange={handleFilterChange}
         />
 
-        {error && (
-          <ErrorMessage 
-            message={error} 
-            onRetry={refetch}
-          />
-        )}
+        {error && <ErrorMessage message={error} onRetry={refetch} />}
 
         {loading && incidents.length === 0 ? (
           <LoadingSpinner />
         ) : (
           <>
-            <IncidentList 
-              incidents={incidents} 
+            <IncidentList
+              incidents={incidents}
               filter={statusFilter}
               onIncidentClick={handleIncidentClick}
             />
@@ -64,13 +60,13 @@ function App() {
       </main>
 
       {selectedIncidentId && (
-        <IncidentDetailModal 
+        <IncidentDetailModal
           incidentId={selectedIncidentId}
           onClose={() => setSelectedIncidentId(null)}
         />
       )}
     </div>
-  );
+  )
 }
 
-export default App;
+export default App

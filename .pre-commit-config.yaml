@@ -9,3 +9,17 @@ repos:
       - id: ruff-format
         name: ruff-format-python
         files: ^(k8s_outage_orchestrator|ioss-backend)/.*\.py$
+  - repo: local
+    hooks:
+      - id: eslint-frontend
+        name: eslint-frontend
+        entry: bash -lc 'cd ioss-frontend && ./node_modules/.bin/eslint .'
+        language: system
+        pass_filenames: false
+        files: ^ioss-frontend/.*\.(js|jsx)$
+      - id: prettier-frontend
+        name: prettier-frontend
+        entry: ioss-frontend/node_modules/.bin/prettier --write
+        language: system
+        files: ^ioss-frontend/.*\.(js|jsx|ts|tsx|css|json|md|html)$
+        exclude: ^ioss-frontend/dist/

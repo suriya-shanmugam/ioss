@@ -1,16 +1,16 @@
-import React from 'react';
-import { X, Lightbulb, Terminal, Loader2 } from 'lucide-react';
-import Badge from '../UI/Badge';
-import InsightItem from './InsightItem';
-import ActionItem from './ActionItem';
-import ResolutionSummary from './ResolutionSummary';
-import LoadingSpinner from '../UI/LoadingSpinner';
-import ErrorMessage from '../UI/ErrorMessage';
-import { formatDate } from '../../utils/dateFormatter';
-import { useIncidentDetail } from '../../hooks/useIncidents';
+import React from 'react'
+import { X, Lightbulb, Terminal, Loader2 } from 'lucide-react'
+import Badge from '../UI/Badge'
+import InsightItem from './InsightItem'
+import ActionItem from './ActionItem'
+import ResolutionSummary from './ResolutionSummary'
+import LoadingSpinner from '../UI/LoadingSpinner'
+import ErrorMessage from '../UI/ErrorMessage'
+import { formatDate } from '../../utils/dateFormatter'
+import { useIncidentDetail } from '../../hooks/useIncidents'
 
 const IncidentDetailModal = ({ incidentId, onClose }) => {
-  const { incident, loading, error } = useIncidentDetail(incidentId);
+  const { incident, loading, error } = useIncidentDetail(incidentId)
 
   if (loading) {
     return (
@@ -19,7 +19,7 @@ const IncidentDetailModal = ({ incidentId, onClose }) => {
           <LoadingSpinner />
         </div>
       </div>
-    );
+    )
   }
 
   if (error) {
@@ -35,25 +35,25 @@ const IncidentDetailModal = ({ incidentId, onClose }) => {
           </button>
         </div>
       </div>
-    );
+    )
   }
 
   if (!incident) {
-    return null;
+    return null
   }
 
-  const { 
-    incident_id, 
-    status, 
-    severity, 
-    grafana_metadata, 
-    insights, 
-    actions, 
-    resolution_summary, 
-    created_at, 
-    updated_at 
-  } = incident;
-  const { annotations, labels } = grafana_metadata;
+  const {
+    incident_id,
+    status,
+    severity,
+    grafana_metadata,
+    insights,
+    actions,
+    resolution_summary,
+    created_at,
+    updated_at,
+  } = incident
+  const { annotations, labels } = grafana_metadata
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
@@ -63,16 +63,27 @@ const IncidentDetailModal = ({ incidentId, onClose }) => {
           <div className="flex items-start justify-between">
             <div className="flex-1">
               <div className="flex items-center gap-3 mb-2">
-                <h2 className="text-2xl font-bold text-gray-900">{annotations.summary}</h2>
+                <h2 className="text-2xl font-bold text-gray-900">
+                  {annotations.summary}
+                </h2>
                 <Badge variant={severity}>{severity}</Badge>
                 <Badge variant={status}>{status}</Badge>
               </div>
               <p className="text-gray-600 mb-3">{annotations.description}</p>
               <div className="flex flex-wrap gap-4 text-sm text-gray-500">
-                <span>ID: <span className="font-mono">{incident_id}</span></span>
-                <span>App: <span className="font-semibold">{labels.app}</span></span>
-                <span>Team: <span className="font-semibold">{labels.team}</span></span>
-                <span>Environment: <span className="font-semibold">{labels.environment}</span></span>
+                <span>
+                  ID: <span className="font-mono">{incident_id}</span>
+                </span>
+                <span>
+                  App: <span className="font-semibold">{labels.app}</span>
+                </span>
+                <span>
+                  Team: <span className="font-semibold">{labels.team}</span>
+                </span>
+                <span>
+                  Environment:{' '}
+                  <span className="font-semibold">{labels.environment}</span>
+                </span>
               </div>
             </div>
             <button
@@ -106,13 +117,15 @@ const IncidentDetailModal = ({ incidentId, onClose }) => {
             <section className="mb-8">
               <div className="flex items-center gap-2 mb-4">
                 <Terminal className="text-blue-600" size={24} />
-                <h3 className="text-xl font-bold text-gray-900">Actions Taken</h3>
+                <h3 className="text-xl font-bold text-gray-900">
+                  Actions Taken
+                </h3>
               </div>
               <div>
                 {actions.map((action, index) => (
-                  <ActionItem 
-                    key={index} 
-                    action={action} 
+                  <ActionItem
+                    key={index}
+                    action={action}
                     index={index}
                     isLast={index === actions.length - 1}
                   />
@@ -142,7 +155,9 @@ const IncidentDetailModal = ({ incidentId, onClose }) => {
           {/* Links */}
           {(annotations.runbook || annotations.dashboard) && (
             <section className="mb-4">
-              <h3 className="text-lg font-bold text-gray-900 mb-3">Resources</h3>
+              <h3 className="text-lg font-bold text-gray-900 mb-3">
+                Resources
+              </h3>
               <div className="flex gap-3">
                 {annotations.runbook && (
                   <a
@@ -176,7 +191,7 @@ const IncidentDetailModal = ({ incidentId, onClose }) => {
         </div>
       </div>
     </div>
-  );
-};
+  )
+}
 
-export default IncidentDetailModal;
+export default IncidentDetailModal

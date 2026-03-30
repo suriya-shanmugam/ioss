@@ -1,9 +1,9 @@
-name: Python Lint
+name: Lint And Format
 
 on:
   pull_request:
     paths:
-      - ".github/workflows/python_lint.yml"
+      - ".github/workflows/lint.yml"
       - ".pre-commit-config.yaml"
       - "pyproject.toml"
       - "k8s_outage_orchestrator/**/*.py"
@@ -11,6 +11,12 @@ on:
       - "k8s_outage_orchestrator/uv.lock"
       - "ioss-backend/**/*.py"
       - "ioss-backend/requirements.txt"
+      - "ioss-frontend/**/*.{js,jsx,ts,tsx,css,html,json,md}"
+      - "ioss-frontend/package.json"
+      - "ioss-frontend/package-lock.json"
+      - "ioss-frontend/eslint.config.js"
+      - "ioss-frontend/.prettierrc.json"
+      - "ioss-frontend/.prettierignore"
 
 permissions:
   contents: read
@@ -26,6 +32,17 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: ioss-frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: ioss-frontend
+        run: npm ci
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v6

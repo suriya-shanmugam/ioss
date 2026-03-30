@@ -5,17 +5,20 @@ A modern, responsive web application for monitoring and managing system incident
 ## ✨ Features
 
 ### 📊 **Incident List View**
+
 - Clean, scannable list of all incidents
 - Color-coded severity badges (Critical, Warning)
 - Status indicators (Resolved, Unresolved, In Progress)
 - Quick access to key information (App, Team, Timestamp)
 
 ### 🔍 **Advanced Filtering**
+
 - Filter by incident status (All, Resolved, Unresolved, In Progress)
 - Real-time filter updates
 - Incident count display
 
 ### 📝 **Detailed Incident View**
+
 - **Insights Section**: Metrics, patterns, and trends analysis
 - **Actions Timeline**: Step-by-step troubleshooting actions with results
 - **Resolution Summary**: Final outcome and fixes applied
@@ -23,6 +26,7 @@ A modern, responsive web application for monitoring and managing system incident
 - **Quick Links**: Direct access to runbooks and Grafana dashboards
 
 ### 🚀 **Performance & UX**
+
 - Pagination support with "Load More"
 - Loading states and error handling
 - Responsive design for all screen sizes
@@ -45,12 +49,14 @@ A modern, responsive web application for monitoring and managing system incident
 ## 🚀 Getting Started
 
 ### 1. Clone the Repository
+
 ```bash
 git clone <repository-url>
 cd incident-manager
 ```
 
 ### 2. Install Dependencies
+
 ```bash
 npm install
 ```
@@ -58,6 +64,7 @@ npm install
 ### 3. Configure Environment Variables
 
 Create a `.env` file in the root directory:
+
 ```bash
 VITE_API_BASE_URL=http://0.0.0.0:8000
 ```
@@ -65,16 +72,19 @@ VITE_API_BASE_URL=http://0.0.0.0:8000
 For different environments:
 
 **Development** (`.env.development`):
+
 ```bash
 VITE_API_BASE_URL=http://localhost:8000
 ```
 
 **Production** (`.env.production`):
+
 ```bash
 VITE_API_BASE_URL=https://api.yourproduction.com
 ```
 
 ### 4. Start Development Server
+
 ```bash
 npm run dev
 ```
@@ -82,6 +92,7 @@ npm run dev
 The application will be available at `http://localhost:5173`
 
 ### 5. Build for Production
+
 ```bash
 npm run build
 ```
@@ -89,11 +100,13 @@ npm run build
 The built files will be in the `dist/` directory.
 
 ### 6. Preview Production Build
+
 ```bash
 npm run preview
 ```
 
 ## 📁 Project Structure
+
 ```
 incident-manager/
 ├── src/
@@ -143,11 +156,13 @@ incident-manager/
 The application expects a REST API with the following endpoints:
 
 #### 1. **Get Incidents List**
+
 ```
 GET /alerts/?limit={limit}&status={status}&next_token={token}
 ```
 
 **Response:**
+
 ```json
 {
   "items": [
@@ -169,11 +184,13 @@ GET /alerts/?limit={limit}&status={status}&next_token={token}
 ```
 
 #### 2. **Get Incident Details**
+
 ```
 GET /alerts/{incident_id}
 ```
 
 **Response:**
+
 ```json
 {
   "incident_id": "inc-27ba8e7b",
@@ -191,6 +208,7 @@ GET /alerts/{incident_id}
 If running backend separately, enable CORS:
 
 **FastAPI Example:**
+
 ```python
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -208,27 +226,29 @@ app.add_middleware(
 ### Styling
 
 The application uses Tailwind CSS. Customize in `tailwind.config.js`:
+
 ```javascript
 module.exports = {
   theme: {
     extend: {
       colors: {
         // Add custom colors
-      }
-    }
-  }
+      },
+    },
+  },
 }
 ```
 
 ### Adding New Filters
 
 Edit `src/components/Incident/StatusFilter.jsx`:
+
 ```javascript
 const filters = [
   { value: 'all', label: 'All', icon: AlertCircle },
   { value: 'critical', label: 'Critical Only', icon: AlertTriangle },
   // Add more filters
-];
+]
 ```
 
 ## 🧪 Development
@@ -252,6 +272,7 @@ const filters = [
 ### Common Issues
 
 **1. API Connection Errors**
+
 ```bash
 # Check if backend is running
 curl http://0.0.0.0:8000/alerts/
@@ -261,6 +282,7 @@ curl http://0.0.0.0:8000/alerts/
 ```
 
 **2. Build Errors**
+
 ```bash
 # Clear cache and reinstall
 rm -rf node_modules package-lock.json
@@ -269,12 +291,14 @@ npm install
 ```
 
 **3. Tailwind Not Working**
+
 ```bash
 # Ensure tailwind.config.js content paths are correct
 # Check that index.css has @tailwind directives
 ```
 
 **4. Environment Variables Not Loading**
+
 ```bash
 # Restart dev server after changing .env
 # Use VITE_ prefix for all env variables
@@ -283,15 +307,18 @@ npm install
 ## 📦 Dependencies
 
 ### Core
+
 - `react` - ^18.3.1
 - `react-dom` - ^18.3.1
 
 ### UI & Icons
+
 - `lucide-react` - ^0.263.1
 - `tailwindcss` - ^3.4.0
 
 ### Build Tools
+
 - `vite` - ^5.0.0
 - `@vitejs/plugin-react` - ^4.2.0
 
-----------
+---

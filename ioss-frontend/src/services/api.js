@@ -1,5 +1,6 @@
 // Runtime config (Docker/K8s) → Build-time env (local dev) → fallback
-const API_BASE_URL = window.APP_CONFIG?.API_BASE_URL || import.meta.env.VITE_API_BASE_URL || '';
+const API_BASE_URL =
+  window.APP_CONFIG?.API_BASE_URL || import.meta.env.VITE_API_BASE_URL || ''
 
 class ApiService {
   /**
@@ -11,31 +12,33 @@ class ApiService {
    * @returns {Promise<Object>} Response with items and next_token
    */
   async getAlerts(params = {}) {
-    const { limit = 10, status, next_token } = params;
-    
-    const queryParams = new URLSearchParams();
-    queryParams.append('limit', limit);
-    
+    const { limit = 10, status, next_token } = params
+
+    const queryParams = new URLSearchParams()
+    queryParams.append('limit', limit)
+
     if (status && status !== 'all') {
-      queryParams.append('status', status);
+      queryParams.append('status', status)
     }
-    
+
     if (next_token) {
-      queryParams.append('next_token', next_token);
+      queryParams.append('next_token', next_token)
     }
 
     try {
-      const response = await fetch(`${API_BASE_URL}/alerts/?${queryParams.toString()}`);
-      
+      const response = await fetch(
+        `${API_BASE_URL}/alerts/?${queryParams.toString()}`
+      )
+
       if (!response.ok) {
-        throw new Error(`API Error: ${response.status} ${response.statusText}`);
+        throw new Error(`API Error: ${response.status} ${response.statusText}`)
       }
-      
-      const data = await response.json();
-      return data;
+
+      const data = await response.json()
+      return data
     } catch (error) {
-      console.error('Error fetching alerts:', error);
-      throw error;
+      console.error('Error fetching alerts:', error)
+      throw error
     }
   }
 
@@ -46,17 +49,17 @@ class ApiService {
    */
   async getIncidentById(incidentId) {
     try {
-      const response = await fetch(`${API_BASE_URL}/alerts/${incidentId}`);
-      
+      const response = await fetch(`${API_BASE_URL}/alerts/${incidentId}`)
+
       if (!response.ok) {
-        throw new Error(`API Error: ${response.status} ${response.statusText}`);
+        throw new Error(`API Error: ${response.status} ${response.statusText}`)
       }
-      
-      const data = await response.json();
-      return data;
+
+      const data = await response.json()
+      return data
     } catch (error) {
-      console.error('Error fetching incident:', error);
-      throw error;
+      console.error('Error fetching incident:', error)
+      throw error
     }
   }
 
@@ -74,19 +77,19 @@ class ApiService {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ status }),
-      });
-      
+      })
+
       if (!response.ok) {
-        throw new Error(`API Error: ${response.status} ${response.statusText}`);
+        throw new Error(`API Error: ${response.status} ${response.statusText}`)
       }
-      
-      const data = await response.json();
-      return data;
+
+      const data = await response.json()
+      return data
     } catch (error) {
-      console.error('Error updating incident:', error);
-      throw error;
+      console.error('Error updating incident:', error)
+      throw error
     }
   }
 }
 
-export default new ApiService();
+export default new ApiService()
