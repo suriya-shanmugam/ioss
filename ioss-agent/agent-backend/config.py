@@ -1,0 +1,103 @@
+"""
+Configuration module for the IOSS Backend Agent.
+All configuration values are loaded from environment variables.
+"""
+import os
+from dataclasses import dataclass
+from typing import Optional
+
+
+@dataclass
+class GrafanaConfig:
+    """Grafana MCP Server configuration (optional)."""
+    mcp_url: Optional[str] = None
+    loki_datasource_uid: Optional[str] = None
+    prometheus_datasource_uid: Optional[str] = None
+
+
+@dataclass
+class KubernetesConfig:
+    """Kubernetes MCP Server configuration."""
+    mcp_url: Optional[str] = None
+
+
+@dataclass
+class ModelConfig:
+    """LLM Model configuration."""
+    supervisor_model: str
+    worker_model: str
+    temperature: float
+
+
+@dataclass
+class AppConfig:
+    """Main application configuration."""
+    grafana: GrafanaConfig
+    kubernetes: KubernetesConfig
+    model: ModelConfig
+    log_service_name: str
+    log_query_limit: int
+
+
+def load_config() -> AppConfig:
+    """
+    Load configuration from environment variables.
+
+    Required environment variables:
+        - GRAFANA_MCP_URL: URL for the Grafana MCP server SSE endpoint
+        - LOKI_DATASOURCE_UID: Datasource UID for Loki in Grafana
+        - KUBERNETES_MCP_URL: URL for the Kubernetes MCP server SSE endpoint
+        - PROMETHEUS_DATASOURCE_UID: Datasource UID for Prometheus in Grafana
+
+    Optional environment variables:
+        - SUPERVISOR_MODEL: Model name for supervisor (default: gemini-2.5-flash)
+        - WORKER_MODEL: Model name for workers (default: gemini-2.0-flash)
+        - KUBERNETES_MODEL: Model name for Kubernetes (default: gemini-2.5-flash)
+        - MODEL_TEMPERATURE: Temperature for LLM (default: 0)
+        - LOG_SERVICE_NAME: Service name to query logs for (default: sample-logger)
+        - LOG_QUERY_LIMIT: Default limit for log queries (default: 5)
+    """
+    grafana_url = os.getenv("GRAFANA_MCP_URL") or None
+    k8s_url = os.getenv("KUBERNETES_MCP_URL") or None
+    if not grafana_url and not k8s_url:
+        raise EnvironmentError(
+            "At least one MCP server URL is required. Set GRAFANA_MCP_URL and/or KUBERNETES_MCP_URL.\n"
+            "Example (Kubernetes only): export KUBERNETES_MCP_URL='http://127.0.0.1:8001/sse'"
+        )
+
+    grafana_config = GrafanaConfig(
+        mcp_url=grafana_url,
+        loki_datasource_uid=os.getenv("LOKI_DATASOURCE_UID") or None,
+        prometheus_datasource_uid=os.getenv("PROMETHEUS_DATASOURCE_UID") or None,
+    )
+
+    kubernetes_config = KubernetesConfig(
+        mcp_url=os.getenv("KUBERNETES_MCP_URL"),
+    )
+
+    model_config = ModelConfig(
+        supervisor_model=os.getenv("SUPERVISOR_MODEL", "gemini-3.1-flash-lite-preview"),
+        worker_model=os.getenv("WORKER_MODEL", "gemini-2.5-flash"),
+        temperature=float(os.getenv("MODEL_TEMPERATURE", "0")),
+    )
+
+    return AppConfig(
+        grafana=grafana_config,
+        kubernetes=kubernetes_config,
+        model=model_config,
+        log_service_name=os.getenv("LOG_SERVICE_NAME", "python-log-service"),
+        log_query_limit=int(os.getenv("LOG_QUERY_LIMIT", "5")),
+    )
+
+
+# Singleton config instance - loaded on import
+_config: Optional[AppConfig] = None
+
+
+def get_config() -> AppConfig:
+    """Get the application configuration (lazy-loaded singleton)."""
+    global _config
+    if _config is None:
+        _config = load_config()
+    return _config
+

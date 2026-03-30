@@ -1,0 +1,4 @@
+env/
+__pycache__/
+agent-backend/terraform.tfstate
+mcp_server/mcp-kubernetes/venv

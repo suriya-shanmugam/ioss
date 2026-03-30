@@ -1,0 +1,189 @@
+###############################################################################
+# IOSS Backend Agent - Kubernetes Deployment
+#
+# Prerequisites:
+#   - Grafana MCP Server deployed and accessible
+#   - Loki and Prometheus datasources configured in Grafana
+#   - Google API Key for Gemini models
+#
+# Build & Deploy:
+#   eval $(minikube docker-env)
+#   docker build -t ioss-agent:latest .
+#   kubectl apply -f k8s-deployment.yaml
+#
+# Access:
+#   minikube service ioss-agent --url
+###############################################################################
+
+---
+# ConfigMap for non-sensitive configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ioss-agent-config
+  namespace: default
+  labels:
+    app: ioss-agent
+data:
+  SUPERVISOR_MODEL: "gemini-3.0-flash"
+  WORKER_MODEL: "gemini-2.5-flash"
+  MODEL_TEMPERATURE: "0"
+  LOG_SERVICE_NAME: "payment-service"
+  LOG_QUERY_LIMIT: "10"
+  LOG_LEVEL: "INFO"
+
+---
+# Secret for sensitive configuration
+# Replace placeholder values with your actual credentials
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ioss-agent-secrets
+  namespace: default
+  labels:
+    app: ioss-agent
+type: Opaque
+stringData:
+  # Required: Your Google API Key for Gemini
+  GOOGLE_API_KEY: ""
+
+  # Required: Grafana MCP Server URL
+  # For Minikube: Use the NodePort URL (e.g., http://192.168.49.2:30080/sse)
+  # For in-cluster: Use service DNS (e.g., http://mcp-grafana.default.svc.cluster.local:8000/sse)
+  GRAFANA_MCP_URL: "http://mcp-grafana.default.svc.cluster.local:8000/sse"
+
+  # Required: Loki datasource UID from Grafana
+  LOKI_DATASOURCE_UID: "ef3dizthbw4xsf"
+
+  # Required: Prometheus datasource UID from Grafana
+  PROMETHEUS_DATASOURCE_UID: "df3dkkjd3cfeod"
+
+---
+# Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ioss-agent
+  namespace: default
+  labels:
+    app: ioss-agent
+    version: v1
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ioss-agent
+  template:
+    metadata:
+      labels:
+        app: ioss-agent
+        version: v1
+    spec:
+      containers:
+      - name: ioss-agent
+        image: ioss-agent:latest
+        imagePullPolicy: Never  # Use local image (Minikube)
+        ports:
+        - name: http
+          containerPort: 8000
+          protocol: TCP
+
+        # Environment from ConfigMap
+        envFrom:
+        - configMapRef:
+            name: ioss-agent-config
+
+        # Environment from Secret
+        env:
+        - name: GOOGLE_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: ioss-agent-secrets
+              key: GOOGLE_API_KEY
+        - name: GRAFANA_MCP_URL
+          valueFrom:
+            secretKeyRef:
+              name: ioss-agent-secrets
+              key: GRAFANA_MCP_URL
+        - name: LOKI_DATASOURCE_UID
+          valueFrom:
+            secretKeyRef:
+              name: ioss-agent-secrets
+              key: LOKI_DATASOURCE_UID
+        - name: PROMETHEUS_DATASOURCE_UID
+          valueFrom:
+            secretKeyRef:
+              name: ioss-agent-secrets
+              key: PROMETHEUS_DATASOURCE_UID
+
+        # Resource limits
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+
+        # Probes
+        livenessProbe:
+          httpGet:
+            path: /
+            port: http
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+
+---
+# Service (NodePort)
+apiVersion: v1
+kind: Service
+metadata:
+  name: ioss-agent
+  namespace: default
+  labels:
+    app: ioss-agent
+spec:
+  type: NodePort
+  selector:
+    app: ioss-agent
+  ports:
+  - name: http
+    port: 8000
+    targetPort: 8000
+    nodePort: 30088  # External port for accessing the agent
+    protocol: TCP
+
+---
+# Optional: HorizontalPodAutoscaler
+# Uncomment if you want auto-scaling based on CPU
+# apiVersion: autoscaling/v2
+# kind: HorizontalPodAutoscaler
+# metadata:
+#   name: ioss-agent-hpa
+#   namespace: default
+# spec:
+#   scaleTargetRef:
+#     apiVersion: apps/v1
+#     kind: Deployment
+#     name: ioss-agent
+#   minReplicas: 1
+#   maxReplicas: 3
+#   metrics:
+#   - type: Resource
+#     resource:
+#       name: cpu
+#       target:
+#         type: Utilization
+#         averageUtilization: 70
+
