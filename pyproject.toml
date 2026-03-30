@@ -1,0 +1,29 @@
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["k8s_outage_orchestrator", "ioss-backend"]
+exclude = [
+    ".git",
+    ".github",
+    ".venv",
+    "__pycache__",
+    "ioss-frontend",
+    "terraform",
+]
+
+[tool.ruff.lint]
+select = [
+    "E",
+    "F",
+    "I",
+]
+ignore = [
+    "E501",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"k8s_outage_orchestrator/test_*.py" = ["E402"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"

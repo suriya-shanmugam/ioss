@@ -1,0 +1,11 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.14.0
+    hooks:
+      - id: ruff-check
+        name: ruff-check-python
+        args: [--fix]
+        files: ^(k8s_outage_orchestrator|ioss-backend)/.*\.py$
+      - id: ruff-format
+        name: ruff-format-python
+        files: ^(k8s_outage_orchestrator|ioss-backend)/.*\.py$
