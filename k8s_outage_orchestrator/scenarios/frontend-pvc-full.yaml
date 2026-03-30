@@ -2,7 +2,7 @@ schema_version: "v1alpha1"
 name: "frontend-pvc-full"
 description: "Simulate a full PVC on the frontend deployment"
 outage_type: "resolvable"
-sla_seconds: 60
+sla_seconds: 15
 
 target:
   kind: "Deployment"

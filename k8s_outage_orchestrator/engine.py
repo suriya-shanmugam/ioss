@@ -109,6 +109,7 @@ class ScenarioEngine:
             "original_command": original_command,
             "original_resources": original_resources,
             "original_readiness_probe": original_readiness_probe,
+            "original_template_spec": baseline_dep.get("spec", {}).get("template", {}).get("spec", {}),
             "expected_replicas": baseline_dep.get("spec", {}).get("replicas", 1)
         }
         return SimulationStatus.INJECTING
@@ -319,17 +320,16 @@ class ScenarioEngine:
                             rs_name = rs.get("metadata", {}).get("name")
                             rs_containers = rs.get("spec", {}).get("template", {}).get("spec", {}).get("containers", [])
                             for c in rs_containers:
-                                if c.get("name") == target_container_name:
-                                    matches = True
-                                    for key, stuck_value in stuck_identifiers.items():
-                                        c_val = c.get(key)
-                                        if c_val != stuck_value:
-                                            matches = False
-                                            break
-                                    if matches:
-                                        await self._publish_event(SimulationStatus.CLEANING_UP, f"Executing: Deleting stuck ReplicaSet {rs_name}")
-                                        await self.k8s.delete_namespaced_replica_set(rs_name, self.undo_log["namespace"])
+                                matches = True
+                                for key, stuck_value in stuck_identifiers.items():
+                                    c_val = c.get(key)
+                                    if c_val != stuck_value:
+                                        matches = False
                                         break
+                                if matches:
+                                    await self._publish_event(SimulationStatus.CLEANING_UP, f"Executing: Deleting stuck ReplicaSet {rs_name}")
+                                    await self.k8s.delete_namespaced_replica_set(rs_name, self.undo_log["namespace"])
+                                    break
                 except Exception as e:
                     logger.error(f"Teardown failed: {e}")
 

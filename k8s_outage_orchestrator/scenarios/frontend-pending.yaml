@@ -2,7 +2,7 @@ schema_version: "v1alpha1"
 name: "frontend-resource-exhaustion"
 description: "Simulates a user requesting impossible container resources, hanging the deployment in Pending."
 outage_type: "resolvable"
-sla_seconds: 10
+sla_seconds: 15
 target:
   kind: "Deployment"
   name: "frontend"

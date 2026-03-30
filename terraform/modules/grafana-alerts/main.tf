@@ -96,10 +96,9 @@ resource "helm_release" "grafana_k8s_monitoring" {
             "pods=[*]",
             "deployments=[*]"
           ]
-
-          # Tell Alloy to keep these metrics
           metricsTuning = {
-            includeMetrics = ["kube_pod_labels", "kube_deployment_labels"]
+            useDefaultAllowList = false
+            includeMetrics      = ["(.+)"]
           }
         }
       }

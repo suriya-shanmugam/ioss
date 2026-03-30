@@ -189,7 +189,7 @@ resource "grafana_rule_group" "k8s_events" {
 resource "grafana_rule_group" "k8s_metrics" {
   name             = "K8s-Metrics"
   folder_uid       = grafana_folder.outage_orchestrator.uid
-  interval_seconds = 60
+  interval_seconds = 20
 
   rule {
     name           = "PVCFull"
