@@ -48,14 +48,38 @@ resource "grafana_rule_group" "k8s_events" {
     }
     data {
       relative_time_range {
-        from = 60
+        from = 0
+        to   = 0
+      }
+      ref_id         = "B"
+      datasource_uid = "__expr__"
+      model = jsonencode({
+        conditions    = [{ evaluator = { params = [0, 0], type = "gt" }, operator = { type = "and" }, query = { params = ["A"] }, reducer = { params = [], type = "last" }, type = "avg" }]
+        datasource    = { name = "Expression", type = "__expr__", uid = "__expr__" }
+        expression    = "A"
+        hide          = false
+        intervalMs    = 1000
+        maxDataPoints = 43200
+        reducer       = "last"
+        refId         = "B"
+        type          = "reduce"
+      })
+    }
+    data {
+      relative_time_range {
+        from = 0
         to   = 0
       }
       ref_id         = "C"
-      datasource_uid = "-100"
+      datasource_uid = "__expr__"
       model = jsonencode({
-        conditions = [{ evaluator = { params = [0], type = "gt" }, operator = { type = "and" }, query = { params = ["A"] }, reducer = { params = [], type = "last" } }]
-        type       = "classic_conditions"
+        datasource    = { name = "Expression", type = "__expr__", uid = "__expr__" }
+        expression    = "$B > 0"
+        hide          = false
+        intervalMs    = 1000
+        maxDataPoints = 43200
+        refId         = "C"
+        type          = "math"
       })
     }
   }
@@ -79,14 +103,38 @@ resource "grafana_rule_group" "k8s_events" {
     }
     data {
       relative_time_range {
-        from = 60
+        from = 0
+        to   = 0
+      }
+      ref_id         = "B"
+      datasource_uid = "__expr__"
+      model = jsonencode({
+        conditions    = [{ evaluator = { params = [0, 0], type = "gt" }, operator = { type = "and" }, query = { params = ["A"] }, reducer = { params = [], type = "last" }, type = "avg" }]
+        datasource    = { name = "Expression", type = "__expr__", uid = "__expr__" }
+        expression    = "A"
+        hide          = false
+        intervalMs    = 1000
+        maxDataPoints = 43200
+        reducer       = "last"
+        refId         = "B"
+        type          = "reduce"
+      })
+    }
+    data {
+      relative_time_range {
+        from = 0
         to   = 0
       }
       ref_id         = "C"
-      datasource_uid = "-100"
+      datasource_uid = "__expr__"
       model = jsonencode({
-        conditions = [{ evaluator = { params = [0], type = "gt" }, operator = { type = "and" }, query = { params = ["A"] }, reducer = { params = [], type = "last" } }]
-        type       = "classic_conditions"
+        datasource    = { name = "Expression", type = "__expr__", uid = "__expr__" }
+        expression    = "$B > 0"
+        hide          = false
+        intervalMs    = 1000
+        maxDataPoints = 43200
+        refId         = "C"
+        type          = "math"
       })
     }
   }
@@ -110,14 +158,38 @@ resource "grafana_rule_group" "k8s_events" {
     }
     data {
       relative_time_range {
-        from = 60
+        from = 0
+        to   = 0
+      }
+      ref_id         = "B"
+      datasource_uid = "__expr__"
+      model = jsonencode({
+        conditions    = [{ evaluator = { params = [0, 0], type = "gt" }, operator = { type = "and" }, query = { params = ["A"] }, reducer = { params = [], type = "last" }, type = "avg" }]
+        datasource    = { name = "Expression", type = "__expr__", uid = "__expr__" }
+        expression    = "A"
+        hide          = false
+        intervalMs    = 1000
+        maxDataPoints = 43200
+        reducer       = "last"
+        refId         = "B"
+        type          = "reduce"
+      })
+    }
+    data {
+      relative_time_range {
+        from = 0
         to   = 0
       }
       ref_id         = "C"
-      datasource_uid = "-100"
+      datasource_uid = "__expr__"
       model = jsonencode({
-        conditions = [{ evaluator = { params = [0], type = "gt" }, operator = { type = "and" }, query = { params = ["A"] }, reducer = { params = [], type = "last" } }]
-        type       = "classic_conditions"
+        datasource    = { name = "Expression", type = "__expr__", uid = "__expr__" }
+        expression    = "$B > 0"
+        hide          = false
+        intervalMs    = 1000
+        maxDataPoints = 43200
+        refId         = "C"
+        type          = "math"
       })
     }
   }
@@ -134,21 +206,45 @@ resource "grafana_rule_group" "k8s_events" {
         to   = 0
       }
       ref_id         = "A"
-      datasource_uid = "grafanacloud-logs"
+      datasource_uid = "grafanacloud-prom"
       model = jsonencode({
-        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\", namespace=\"online-boutique\"} |= \"FailedScheduling\" [20s])"
+        expr = "max by (namespace, pod) (max_over_time(kube_pod_status_unschedulable{namespace=\"online-boutique\"}[60s]))"
       })
     }
     data {
       relative_time_range {
-        from = 60
+        from = 0
+        to   = 0
+      }
+      ref_id         = "B"
+      datasource_uid = "__expr__"
+      model = jsonencode({
+        conditions    = [{ evaluator = { params = [0, 0], type = "gt" }, operator = { type = "and" }, query = { params = ["A"] }, reducer = { params = [], type = "last" }, type = "avg" }]
+        datasource    = { name = "Expression", type = "__expr__", uid = "__expr__" }
+        expression    = "A"
+        hide          = false
+        intervalMs    = 1000
+        maxDataPoints = 43200
+        reducer       = "last"
+        refId         = "B"
+        type          = "reduce"
+      })
+    }
+    data {
+      relative_time_range {
+        from = 0
         to   = 0
       }
       ref_id         = "C"
-      datasource_uid = "-100"
+      datasource_uid = "__expr__"
       model = jsonencode({
-        conditions = [{ evaluator = { params = [0], type = "gt" }, operator = { type = "and" }, query = { params = ["A"] }, reducer = { params = [], type = "last" } }]
-        type       = "classic_conditions"
+        datasource    = { name = "Expression", type = "__expr__", uid = "__expr__" }
+        expression    = "$B > 0"
+        hide          = false
+        intervalMs    = 1000
+        maxDataPoints = 43200
+        refId         = "C"
+        type          = "math"
       })
     }
   }
@@ -167,19 +263,43 @@ resource "grafana_rule_group" "k8s_events" {
       ref_id         = "A"
       datasource_uid = "grafanacloud-prom"
       model = jsonencode({
-        expr = "max_over_time((sum(kube_endpoint_address{namespace=\"online-boutique\", endpoint=\"frontend\", ready=\"false\"}) or on() vector(0))[60s:])"
+        expr = "sum by (namespace, endpoint) (max_over_time(kube_endpoint_address{namespace=\"online-boutique\", endpoint=\"frontend\", ready=\"false\"}[60s]))"
       })
     }
     data {
       relative_time_range {
-        from = 20
+        from = 0
+        to   = 0
+      }
+      ref_id         = "B"
+      datasource_uid = "__expr__"
+      model = jsonencode({
+        conditions    = [{ evaluator = { params = [0, 0], type = "gt" }, operator = { type = "and" }, query = { params = ["A"] }, reducer = { params = [], type = "last" }, type = "avg" }]
+        datasource    = { name = "Expression", type = "__expr__", uid = "__expr__" }
+        expression    = "A"
+        hide          = false
+        intervalMs    = 1000
+        maxDataPoints = 43200
+        reducer       = "last"
+        refId         = "B"
+        type          = "reduce"
+      })
+    }
+    data {
+      relative_time_range {
+        from = 0
         to   = 0
       }
       ref_id         = "C"
-      datasource_uid = "-100"
+      datasource_uid = "__expr__"
       model = jsonencode({
-        conditions = [{ evaluator = { params = [0], type = "gt" }, operator = { type = "and" }, query = { params = ["A"] }, reducer = { params = [], type = "last" } }]
-        type       = "classic_conditions"
+        datasource    = { name = "Expression", type = "__expr__", uid = "__expr__" }
+        expression    = "$B > 0"
+        hide          = false
+        intervalMs    = 1000
+        maxDataPoints = 43200
+        refId         = "C"
+        type          = "math"
       })
     }
   }
@@ -210,14 +330,38 @@ resource "grafana_rule_group" "k8s_metrics" {
     }
     data {
       relative_time_range {
-        from = 300
+        from = 0
+        to   = 0
+      }
+      ref_id         = "B"
+      datasource_uid = "__expr__"
+      model = jsonencode({
+        conditions    = [{ evaluator = { params = [0, 0], type = "gt" }, operator = { type = "and" }, query = { params = ["A"] }, reducer = { params = [], type = "last" }, type = "avg" }]
+        datasource    = { name = "Expression", type = "__expr__", uid = "__expr__" }
+        expression    = "A"
+        hide          = false
+        intervalMs    = 1000
+        maxDataPoints = 43200
+        reducer       = "last"
+        refId         = "B"
+        type          = "reduce"
+      })
+    }
+    data {
+      relative_time_range {
+        from = 0
         to   = 0
       }
       ref_id         = "C"
-      datasource_uid = "-100"
+      datasource_uid = "__expr__"
       model = jsonencode({
-        conditions = [{ evaluator = { params = [5000000], type = "lt" }, operator = { type = "and" }, query = { params = ["A"] }, reducer = { params = [], type = "last" } }]
-        type       = "classic_conditions"
+        datasource    = { name = "Expression", type = "__expr__", uid = "__expr__" }
+        expression    = "$B < 5000000"
+        hide          = false
+        intervalMs    = 1000
+        maxDataPoints = 43200
+        refId         = "C"
+        type          = "math"
       })
     }
   }
@@ -241,14 +385,38 @@ resource "grafana_rule_group" "k8s_metrics" {
     }
     data {
       relative_time_range {
-        from = 300
+        from = 0
+        to   = 0
+      }
+      ref_id         = "B"
+      datasource_uid = "__expr__"
+      model = jsonencode({
+        conditions    = [{ evaluator = { params = [0, 0], type = "gt" }, operator = { type = "and" }, query = { params = ["A"] }, reducer = { params = [], type = "last" }, type = "avg" }]
+        datasource    = { name = "Expression", type = "__expr__", uid = "__expr__" }
+        expression    = "A"
+        hide          = false
+        intervalMs    = 1000
+        maxDataPoints = 43200
+        reducer       = "last"
+        refId         = "B"
+        type          = "reduce"
+      })
+    }
+    data {
+      relative_time_range {
+        from = 0
         to   = 0
       }
       ref_id         = "C"
-      datasource_uid = "-100"
+      datasource_uid = "__expr__"
       model = jsonencode({
-        conditions = [{ evaluator = { params = [0], type = "gt" }, operator = { type = "and" }, query = { params = ["A"] }, reducer = { params = [], type = "last" } }]
-        type       = "classic_conditions"
+        datasource    = { name = "Expression", type = "__expr__", uid = "__expr__" }
+        expression    = "$B > 0"
+        hide          = false
+        intervalMs    = 1000
+        maxDataPoints = 43200
+        refId         = "C"
+        type          = "math"
       })
     }
   }

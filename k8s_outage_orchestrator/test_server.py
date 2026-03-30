@@ -1,7 +1,7 @@
 import httpx
 from httpx import ASGITransport
 import pytest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from server import app, engine
 
 @pytest.fixture(autouse=True)
@@ -46,7 +46,7 @@ def reset_engine():
         
     engine.k8s.wait_for_deployment_ready.side_effect = mocked_wait
     engine.grafana = AsyncMock()
-    engine.grafana.alert_name_for_fault.return_value = "PodCrashLoopBackOff"
+    engine.grafana.alert_name_for_fault = Mock(return_value="PodCrashLoopBackOff")
     engine.grafana.is_alert_firing.return_value = False
     engine.grafana.wait_for_alert_state.return_value = True
 
