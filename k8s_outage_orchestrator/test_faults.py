@@ -400,12 +400,24 @@ def test_hpa_max_replicas_reached_injector_patch():
 
 def test_hpa_max_replicas_reached_cleanup_patch():
     injector = HPAMaxReplicasReachedInjector()
-    patch = injector.get_cleanup_patch("web", {})
-    assert patch["spec"]["template"]["spec"]["containers"][0]["$patch"] == "delete"
+    original_state = {
+        "spec": {
+            "template": {
+                "spec": {
+                    "containers": [{"name": "server", "image": "frontend:stable"}],
+                    "volumes": [{"name": "tools", "emptyDir": {}}],
+                }
+            }
+        }
+    }
+    patch = injector.get_cleanup_patch("web", original_state)
+    assert patch["spec"]["template"]["spec"]["$patch"] == "replace"
+    assert patch["spec"]["template"]["spec"]["containers"] == [{"name": "server", "image": "frontend:stable"}]
+    assert patch["spec"]["template"]["spec"]["volumes"] == [{"name": "tools", "emptyDir": {}}]
 
 def test_hpa_max_replicas_reached_stuck_rs_identifiers():
     injector = HPAMaxReplicasReachedInjector()
-    assert injector.get_stuck_replicaset_identifiers({}) == {"image": "busybox:latest"}
+    assert injector.get_stuck_replicaset_identifiers({}) == {"name": "cpu-stress", "image": "busybox:latest"}
 
 @pytest.mark.asyncio
 async def test_hpa_max_replicas_reached_check_manifestation():

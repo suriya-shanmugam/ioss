@@ -2,7 +2,7 @@ schema_version: "v1alpha1"
 name: "frontend-endpoints-not-ready"
 description: "Simulates the frontend pod failing readiness checks (timeout) by injecting a sleep. The AI agent must increase the timeout to resolve this."
 outage_type: "resolvable"
-sla_seconds: 60
+sla_seconds: 15
 stability_seconds: 15
 target:
   kind: "Deployment"

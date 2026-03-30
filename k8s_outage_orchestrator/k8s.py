@@ -44,7 +44,12 @@ class K8sManager:
     async def patch_deployment(self, name: str, namespace: str, patch: dict):
         """Patch a deployment."""
         try:
-            await self.v1_apps.patch_namespaced_deployment(name, namespace, body=patch)
+            await self.v1_apps.patch_namespaced_deployment(
+                name,
+                namespace,
+                body=patch,
+                _content_type="application/strategic-merge-patch+json",
+            )
             logger.info(f"Patched deployment {name} in {namespace}")
         except ApiException as e:
             logger.error(f"Error patching deployment {name}: {e}")

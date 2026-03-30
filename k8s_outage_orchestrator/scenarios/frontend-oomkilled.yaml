@@ -2,7 +2,7 @@ schema_version: "v1alpha1"
 name: "frontend-oom-killed"
 description: "Simulates an OOMKilled container by replacing the workload command with a memory hog under a tight memory limit."
 outage_type: "resolvable"
-sla_seconds: 30
+sla_seconds: 15
 target:
   kind: "Deployment"
   name: "frontend"

@@ -442,23 +442,26 @@ class HPAMaxReplicasReachedInjector(FaultInjector):
         }
         
     def get_cleanup_patch(self, target_container_name: str, original_state: dict) -> dict:
+        original_template_spec = original_state.get("original_template_spec")
+        if original_template_spec is None:
+            original_template_spec = (
+                original_state.get("spec", {})
+                .get("template", {})
+                .get("spec", {})
+            )
         return {
             "spec": {
                 "template": {
                     "spec": {
-                        "containers": [
-                            {
-                                "name": "cpu-stress",
-                                "$patch": "delete"
-                            }
-                        ]
+                        "$patch": "replace",
+                        **original_template_spec,
                     }
                 }
             }
         }
         
     def get_stuck_replicaset_identifiers(self, parameters: Dict[str, Any]) -> dict | None:
-        return {"image": "busybox:latest"}
+        return {"name": "cpu-stress", "image": "busybox:latest"}
 
     async def check_manifestation(self, k8s_manager, target_name: str, namespace: str, parameters: Dict[str, Any]) -> bool:
         try:
