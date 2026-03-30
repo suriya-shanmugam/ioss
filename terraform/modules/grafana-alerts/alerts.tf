@@ -158,21 +158,21 @@ resource "grafana_rule_group" "k8s_events" {
     condition      = "C"
     no_data_state  = "OK"
     exec_err_state = "Alerting"
-    annotations    = { summary = "Pod readiness probes are failing" }
+    annotations    = { summary = "Frontend service has a not-ready endpoint for an extended period" }
     data {
       relative_time_range {
-        from = 60
+        from = 20
         to   = 0
       }
       ref_id         = "A"
-      datasource_uid = "grafanacloud-logs"
+      datasource_uid = "grafanacloud-prom"
       model = jsonencode({
-        expr = "count_over_time({job=\"integrations/kubernetes/eventhandler\", namespace=\"online-boutique\"} |= \"Readiness probe failed\" [20s])"
+        expr = "max_over_time((sum(kube_endpoint_address{namespace=\"online-boutique\", endpoint=\"frontend\", ready=\"false\"}) or on() vector(0))[20s:])"
       })
     }
     data {
       relative_time_range {
-        from = 60
+        from = 20
         to   = 0
       }
       ref_id         = "C"
