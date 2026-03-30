@@ -99,6 +99,40 @@ class ScenarioEngine:
                 f"Fault '{fault_type}' is not supported for deployment '{target_name}' because no HPA targets this deployment."
             )
 
+    def _build_alert_matchers(self, scen: ScenarioDef, capabilities: dict) -> dict:
+        target_name = scen.target.name
+        target_namespace = scen.target.namespace
+        target_container_name = capabilities.get("target_container_name") or scen.fault.parameters.get("container_name")
+        fault_type = scen.fault.type
+
+        matchers: dict = {"namespace": target_namespace}
+
+        if fault_type in {"CrashLoopBackOff", "OOMKilled", "ImagePullBackOff", "PendingResourceExhaustion"}:
+            matchers["pod_prefixes"] = [f"{target_name}-"]
+            if target_container_name:
+                matchers["exact_labels"] = {"container": target_container_name}
+            return matchers
+
+        if fault_type == "EndpointsNotReady":
+            service_names = capabilities.get("service_names", [])
+            if service_names:
+                matchers["label_in"] = {"endpoint": service_names}
+            return matchers
+
+        if fault_type == "PVCFull":
+            pvc_claim_names = [claim.get("claim_name") for claim in capabilities.get("target_container_pvc_claims", []) if claim.get("claim_name")]
+            if pvc_claim_names:
+                matchers["label_in"] = {"persistentvolumeclaim": pvc_claim_names}
+            return matchers
+
+        if fault_type == "HPAMaxReplicasReached":
+            hpa_names = capabilities.get("hpa_names", [])
+            if hpa_names:
+                matchers["label_in"] = {"horizontalpodautoscaler": hpa_names}
+            return matchers
+
+        return matchers
+
     async def _state_baseline_check(self) -> SimulationStatus:
         scen = self.current_scenario
         target_name = scen.target.name
@@ -107,9 +141,6 @@ class ScenarioEngine:
         
         await self._publish_event(SimulationStatus.BASELINE_CHECK, f"Checking baseline for {target_name} in {target_ns}...")
         await self._publish_event(SimulationStatus.BASELINE_CHECK, f"Checking Grafana preflight state for alert {alert_name}...")
-
-        if await self.grafana.is_alert_firing(alert_name):
-            raise Exception(f"Grafana alert '{alert_name}' is already firing before injection. Refusing to start from an unknown state.")
 
         baseline_dep = await self.k8s.get_deployment(target_name, target_ns)
         target_container_name = scen.fault.parameters.get("container_name")
@@ -120,6 +151,13 @@ class ScenarioEngine:
             deployment=baseline_dep,
         )
         self._validate_scenario_capabilities(scen, capabilities)
+        alert_matchers = self._build_alert_matchers(scen, capabilities)
+
+        if await self.grafana.is_alert_firing(alert_name, matchers=alert_matchers):
+            raise Exception(
+                f"Grafana alert '{alert_name}' is already firing for target '{target_name}' before injection. "
+                "Refusing to start from an unknown state."
+            )
 
         original_image = None
         for c in baseline_dep.get("spec", {}).get("template", {}).get("spec", {}).get("containers", []):
@@ -147,7 +185,8 @@ class ScenarioEngine:
             "original_resources": original_resources,
             "original_readiness_probe": original_readiness_probe,
             "original_template_spec": baseline_dep.get("spec", {}).get("template", {}).get("spec", {}),
-            "expected_replicas": baseline_dep.get("spec", {}).get("replicas", 1)
+            "expected_replicas": baseline_dep.get("spec", {}).get("replicas", 1),
+            "alert_matchers": alert_matchers,
         }
         return SimulationStatus.INJECTING
 
@@ -205,7 +244,8 @@ class ScenarioEngine:
                     alert_name=alert_name,
                     should_be_firing=True,
                     timeout_seconds=ALERT_FIRE_TIMEOUT_SECONDS,
-                    poll_interval_seconds=5
+                    poll_interval_seconds=5,
+                    matchers=self.undo_log.get("alert_matchers"),
                 )
                 if not alert_fired:
                     await self._publish_event(
@@ -379,7 +419,8 @@ class ScenarioEngine:
                 alert_name=alert_name,
                 should_be_firing=False,
                 timeout_seconds=ALERT_CLEAR_TIMEOUT_SECONDS,
-                poll_interval_seconds=5
+                poll_interval_seconds=5,
+                matchers=self.undo_log.get("alert_matchers"),
             )
             if not cleared:
                 raise Exception(

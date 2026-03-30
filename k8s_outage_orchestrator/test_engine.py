@@ -21,7 +21,7 @@ def sample_scenario():
 async def test_engine_happy_path(sample_scenario):
     engine = ScenarioEngine()
     engine.grafana = AsyncMock()
-    engine.grafana.alert_name_for_fault.return_value = "PodCrashLoopBackOff"
+    engine.grafana.alert_name_for_fault = Mock(return_value="PodCrashLoopBackOff")
     engine.grafana.is_alert_firing.return_value = False
     engine.grafana.wait_for_alert_state.return_value = True
     
@@ -95,7 +95,7 @@ async def test_engine_happy_path(sample_scenario):
 async def test_engine_sla_timeout(sample_scenario):
     engine = ScenarioEngine()
     engine.grafana = AsyncMock()
-    engine.grafana.alert_name_for_fault.return_value = "PodCrashLoopBackOff"
+    engine.grafana.alert_name_for_fault = Mock(return_value="PodCrashLoopBackOff")
     engine.grafana.is_alert_firing.return_value = False
     engine.grafana.wait_for_alert_state.return_value = True
     # Mock K8s
@@ -154,7 +154,7 @@ async def test_engine_invalid_fault_type(sample_scenario):
     sample_scenario.fault.type = "UnknownFault"
     engine = ScenarioEngine()
     engine.grafana = AsyncMock()
-    engine.grafana.alert_name_for_fault.return_value = "UnknownAlert"
+    engine.grafana.alert_name_for_fault = Mock(return_value="UnknownAlert")
     engine.grafana.is_alert_firing.return_value = False
     engine.grafana.wait_for_alert_state.return_value = True
     engine.k8s = AsyncMock()
@@ -237,7 +237,7 @@ async def test_engine_manifestation_timeout(sample_scenario):
 async def test_engine_allows_fault_when_tools_will_be_injected(sample_scenario):
     engine = ScenarioEngine()
     engine.grafana = AsyncMock()
-    engine.grafana.alert_name_for_fault.return_value = "PodCrashLoopBackOff"
+    engine.grafana.alert_name_for_fault = Mock(return_value="PodCrashLoopBackOff")
     engine.grafana.is_alert_firing.return_value = False
     engine.grafana.wait_for_alert_state.return_value = True
     engine.k8s = AsyncMock()
@@ -268,3 +268,92 @@ async def test_engine_allows_fault_when_tools_will_be_injected(sample_scenario):
     engine.k8s.patch_deployment.assert_called()
     assert engine.is_running is False
     assert engine.status == SimulationStatus.COMPLETED
+
+
+def test_build_alert_matchers_for_pod_state_fault():
+    engine = ScenarioEngine()
+    scenario = ScenarioDef(
+        schema_version="v1alpha1",
+        name="adservice-crashloop",
+        outage_type=OutageType.RESOLVABLE,
+        sla_seconds=15,
+        stability_seconds=0,
+        target=Target(kind="Deployment", name="adservice", namespace="online-boutique"),
+        fault=Fault(type="CrashLoopBackOff", parameters={"container_name": "server"}),
+    )
+
+    matchers = engine._build_alert_matchers(
+        scenario,
+        {
+            "target_container_name": "server",
+            "service_names": ["adservice"],
+            "hpa_names": [],
+            "target_container_pvc_claims": [],
+        },
+    )
+
+    assert matchers == {
+        "namespace": "online-boutique",
+        "pod_prefixes": ["adservice-"],
+        "exact_labels": {"container": "server"},
+    }
+
+
+@pytest.mark.asyncio
+async def test_engine_uses_targeted_alert_matchers(sample_scenario):
+    engine = ScenarioEngine()
+    engine.grafana = AsyncMock()
+    engine.grafana.alert_name_for_fault = Mock(return_value="PodCrashLoopBackOff")
+    engine.grafana.is_alert_firing.return_value = False
+    engine.grafana.wait_for_alert_state.return_value = True
+    engine.k8s = AsyncMock()
+    engine.k8s.get_deployment.return_value = {
+        "spec": {
+            "selector": {"matchLabels": {"app": "frontend"}},
+            "replicas": 1,
+            "template": {
+                "metadata": {"labels": {"app": "frontend"}},
+                "spec": {"containers": [{"name": "web", "image": "nginx:good"}]},
+            },
+        }
+    }
+    engine.k8s.inspect_deployment_capabilities.return_value = {
+        "container_names": ["web"],
+        "target_container_name": "web",
+        "target_container_found": True,
+        "service_names": ["frontend"],
+        "hpa_names": [],
+        "pvc_claims_by_container": {"web": []},
+        "target_container_pvc_claims": [],
+        "has_outage_tools": False,
+    }
+    engine.k8s.get_failing_pod_status.return_value = "Simulated Crash"
+    engine.k8s.wait_for_deployment_ready.return_value = True
+    engine.k8s.list_namespaced_replica_set.return_value = {"items": []}
+
+    await engine.start_simulation(sample_scenario)
+    await engine.background_task
+
+    expected_matchers = {
+        "namespace": "testing",
+        "pod_prefixes": ["frontend-"],
+        "exact_labels": {"container": "web"},
+    }
+    engine.grafana.is_alert_firing.assert_awaited_once_with(
+        "PodCrashLoopBackOff",
+        matchers=expected_matchers,
+    )
+    engine.grafana.wait_for_alert_state.assert_any_await(
+        alert_name="PodCrashLoopBackOff",
+        should_be_firing=True,
+        timeout_seconds=180,
+        poll_interval_seconds=5,
+        matchers=expected_matchers,
+    )
+    engine.grafana.wait_for_alert_state.assert_any_await(
+        alert_name="PodCrashLoopBackOff",
+        should_be_firing=False,
+        timeout_seconds=300,
+        poll_interval_seconds=5,
+        matchers=expected_matchers,
+    )

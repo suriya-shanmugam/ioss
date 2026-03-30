@@ -43,23 +43,58 @@ class GrafanaAlertMonitor:
             raise RuntimeError(f"No Grafana alert mapping defined for fault type '{fault_type}'.")
         return alert_name
 
-    async def is_alert_firing(self, alert_name: str) -> bool:
+    async def is_alert_firing(self, alert_name: str, matchers: dict | None = None) -> bool:
         alerts = await self._get_alertmanager_alerts()
         for alert in alerts:
-            labels = alert.get("labels", {})
-            status = alert.get("status", {})
-            if labels.get("alertname") == alert_name and status.get("state") in {"active", "unprocessed"}:
+            if self._alert_matches(alert, alert_name, matchers) and alert.get("status", {}).get("state") in {"active", "unprocessed"}:
                 return True
         return False
 
-    async def wait_for_alert_state(self, alert_name: str, should_be_firing: bool, timeout_seconds: int, poll_interval_seconds: int = 5) -> bool:
+    async def wait_for_alert_state(
+        self,
+        alert_name: str,
+        should_be_firing: bool,
+        timeout_seconds: int,
+        poll_interval_seconds: int = 5,
+        matchers: dict | None = None,
+    ) -> bool:
         deadline = asyncio.get_event_loop().time() + timeout_seconds
         while asyncio.get_event_loop().time() < deadline:
-            is_firing = await self.is_alert_firing(alert_name)
+            is_firing = await self.is_alert_firing(alert_name, matchers=matchers)
             if is_firing == should_be_firing:
                 return True
             await asyncio.sleep(poll_interval_seconds)
         return False
+
+    def _alert_matches(self, alert: dict, alert_name: str, matchers: dict | None = None) -> bool:
+        labels = alert.get("labels", {})
+        if labels.get("alertname") != alert_name:
+            return False
+        if not matchers:
+            return True
+
+        namespace = matchers.get("namespace")
+        if namespace and labels.get("namespace") != namespace:
+            return False
+
+        exact_labels = matchers.get("exact_labels", {})
+        for key, expected in exact_labels.items():
+            if labels.get(key) != expected:
+                return False
+
+        label_in = matchers.get("label_in", {})
+        for key, expected_values in label_in.items():
+            label_value = labels.get(key)
+            if label_value is None or label_value not in expected_values:
+                return False
+
+        pod_prefixes = matchers.get("pod_prefixes", [])
+        if pod_prefixes:
+            pod_name = labels.get("pod")
+            if not pod_name or not any(pod_name.startswith(prefix) for prefix in pod_prefixes):
+                return False
+
+        return True
 
     async def _get_rules(self) -> dict:
         self._require_initialized()
