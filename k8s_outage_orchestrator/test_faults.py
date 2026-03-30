@@ -36,8 +36,12 @@ def test_image_pull_back_off_cleanup():
 def test_crash_loop_back_off_injector_default():
     injector = CrashLoopBackOffInjector()
     patch = injector.get_injection_patch("web", {})
-    assert patch["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
-    assert patch["spec"]["template"]["spec"]["containers"][0]["command"] == ["/tools/busybox", "sh", "-c", "echo 'Crashing...'; sleep 2; exit 1"]
+    spec = patch["spec"]["template"]["spec"]
+    assert spec["containers"][0]["name"] == "web"
+    assert spec["containers"][0]["command"] == ["/tools/busybox", "sh", "-c", "echo 'Crashing...'; sleep 2; exit 1"]
+    assert {"name": "outage-tools", "mountPath": "/tools"} in spec["containers"][0]["volumeMounts"]
+    assert spec["initContainers"][0]["name"] == "install-tools"
+    assert spec["volumes"][0]["name"] == "outage-tools"
     
     stuck_ids = injector.get_stuck_replicaset_identifiers({})
     assert stuck_ids == {"command": ["/tools/busybox", "sh", "-c", "echo 'Crashing...'; sleep 2; exit 1"]}
@@ -46,21 +50,25 @@ def test_crash_loop_back_off_injector_custom():
     injector = CrashLoopBackOffInjector()
     custom_cmd = ["exit", "1"]
     patch = injector.get_injection_patch("api", {"crash_command": custom_cmd})
-    assert patch["spec"]["template"]["spec"]["containers"][0]["name"] == "api"
-    assert patch["spec"]["template"]["spec"]["containers"][0]["command"] == custom_cmd
+    spec = patch["spec"]["template"]["spec"]
+    assert spec["containers"][0]["name"] == "api"
+    assert spec["containers"][0]["command"] == custom_cmd
+    assert {"name": "outage-tools", "mountPath": "/tools"} in spec["containers"][0]["volumeMounts"]
 
     stuck_ids = injector.get_stuck_replicaset_identifiers({"crash_command": custom_cmd})
     assert stuck_ids == {"command": custom_cmd}
 
 def test_crash_loop_back_off_cleanup():
     injector = CrashLoopBackOffInjector()
-    cleanup = injector.get_cleanup_patch("web", {"original_command": ["python", "app.py"]})
+    cleanup = injector.get_cleanup_patch("web", {"original_template_spec": {"containers": [{"name": "web", "command": ["python", "app.py"]}]}})
+    assert cleanup["spec"]["template"]["spec"]["$patch"] == "replace"
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["command"] == ["python", "app.py"]
 
 def test_crash_loop_back_off_cleanup_no_command():
     injector = CrashLoopBackOffInjector()
-    cleanup = injector.get_cleanup_patch("web", {"original_command": None})
+    cleanup = injector.get_cleanup_patch("web", {"original_template_spec": {"containers": [{"name": "web", "command": None}]}})
+    assert cleanup["spec"]["template"]["spec"]["$patch"] == "replace"
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["command"] is None
 
@@ -100,14 +108,18 @@ def test_pending_resource_exhaustion_cleanup_none():
 def test_oomkilled_injector_default():
     injector = OOMKilledInjector()
     patch = injector.get_injection_patch("web", {})
-    assert patch["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
-    assert patch["spec"]["template"]["spec"]["containers"][0]["command"] == [
+    spec = patch["spec"]["template"]["spec"]
+    assert spec["containers"][0]["name"] == "web"
+    assert spec["containers"][0]["command"] == [
         "/tools/busybox",
         "awk",
         'BEGIN { chunk=sprintf("%1048576s"," "); gsub(/ /,"A",chunk); for (i=0; i<48; i++) blocks[i]=chunk; while (1) system("/tools/busybox sleep 3600"); }',
     ]
-    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["requests"]["memory"] == "32Mi"
-    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["memory"] == "32Mi"
+    assert {"name": "outage-tools", "mountPath": "/tools"} in spec["containers"][0]["volumeMounts"]
+    assert spec["initContainers"][0]["name"] == "install-tools"
+    assert spec["volumes"][0]["name"] == "outage-tools"
+    assert spec["containers"][0]["resources"]["requests"]["memory"] == "32Mi"
+    assert spec["containers"][0]["resources"]["limits"]["memory"] == "32Mi"
     
     stuck_ids = injector.get_stuck_replicaset_identifiers({})
     assert stuck_ids is None
@@ -115,32 +127,39 @@ def test_oomkilled_injector_default():
 def test_oomkilled_injector_custom():
     injector = OOMKilledInjector()
     patch = injector.get_injection_patch("web", {"memory_limit": "24Mi", "memory_allocate": "32Mi"})
-    assert patch["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
-    assert patch["spec"]["template"]["spec"]["containers"][0]["command"] == [
+    spec = patch["spec"]["template"]["spec"]
+    assert spec["containers"][0]["name"] == "web"
+    assert spec["containers"][0]["command"] == [
         "/tools/busybox",
         "awk",
         'BEGIN { chunk=sprintf("%1048576s"," "); gsub(/ /,"A",chunk); for (i=0; i<32; i++) blocks[i]=chunk; while (1) system("/tools/busybox sleep 3600"); }',
     ]
-    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["requests"]["memory"] == "24Mi"
-    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["memory"] == "24Mi"
+    assert spec["containers"][0]["resources"]["requests"]["memory"] == "24Mi"
+    assert spec["containers"][0]["resources"]["limits"]["memory"] == "24Mi"
 
 def test_oomkilled_injector_custom_command_override():
     injector = OOMKilledInjector()
     patch = injector.get_injection_patch("web", {"memory": "2Mi", "oom_command": ["custom", "hog"]})
-    assert patch["spec"]["template"]["spec"]["containers"][0]["command"] == ["custom", "hog"]
-    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["requests"]["memory"] == "2Mi"
-    assert patch["spec"]["template"]["spec"]["containers"][0]["resources"]["limits"]["memory"] == "2Mi"
+    spec = patch["spec"]["template"]["spec"]
+    assert spec["containers"][0]["command"] == ["custom", "hog"]
+    assert spec["containers"][0]["resources"]["requests"]["memory"] == "2Mi"
+    assert spec["containers"][0]["resources"]["limits"]["memory"] == "2Mi"
 
 def test_oomkilled_cleanup():
     injector = OOMKilledInjector()
-    cleanup = injector.get_cleanup_patch("web", {"original_command": ["python", "app.py"], "original_resources": {"limits": {"cpu": "1", "memory": "500Mi"}}})
+    cleanup = injector.get_cleanup_patch(
+        "web",
+        {"original_template_spec": {"containers": [{"name": "web", "command": ["python", "app.py"], "resources": {"limits": {"cpu": "1", "memory": "500Mi"}}}]}}
+    )
+    assert cleanup["spec"]["template"]["spec"]["$patch"] == "replace"
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["command"] == ["python", "app.py"]
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["resources"] == {"limits": {"cpu": "1", "memory": "500Mi"}}
 
 def test_oomkilled_cleanup_none():
     injector = OOMKilledInjector()
-    cleanup = injector.get_cleanup_patch("web", {"original_command": None, "original_resources": None})
+    cleanup = injector.get_cleanup_patch("web", {"original_template_spec": {"containers": [{"name": "web", "command": None, "resources": None}]}})
+    assert cleanup["spec"]["template"]["spec"]["$patch"] == "replace"
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["command"] is None
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["resources"] is None
@@ -318,11 +337,15 @@ def test_endpoints_not_ready_injector_patch():
         "timeout_seconds": 1
     })
     
-    probe = patch["spec"]["template"]["spec"]["containers"][0]["readinessProbe"]
+    spec = patch["spec"]["template"]["spec"]
+    probe = spec["containers"][0]["readinessProbe"]
     assert probe["httpGet"] is None
     assert probe["tcpSocket"] is None
     assert probe["exec"]["command"] == ["/tools/busybox", "sleep", "2"]
     assert probe["timeoutSeconds"] == 1
+    assert {"name": "outage-tools", "mountPath": "/tools"} in spec["containers"][0]["volumeMounts"]
+    assert spec["initContainers"][0]["name"] == "install-tools"
+    assert spec["volumes"][0]["name"] == "outage-tools"
 
 def test_endpoints_not_ready_cleanup_patch():
     injector = EndpointsNotReadyInjector()
@@ -334,17 +357,16 @@ def test_endpoints_not_ready_cleanup_patch():
         "timeoutSeconds": 1,
     }
     
-    patch = injector.get_cleanup_patch("web", {"original_readiness_probe": original_probe})
+    patch = injector.get_cleanup_patch("web", {"original_template_spec": {"containers": [{"name": "web", "readinessProbe": original_probe}]}})
     probe = patch["spec"]["template"]["spec"]["containers"][0]["readinessProbe"]
+    assert patch["spec"]["template"]["spec"]["$patch"] == "replace"
     assert probe["httpGet"] == original_probe["httpGet"]
     assert probe["initialDelaySeconds"] == 10
     assert probe["periodSeconds"] == 10
     assert probe["timeoutSeconds"] == 1
-    assert probe["exec"] is None
-    assert probe["tcpSocket"] is None
 
     # Test when there was no original probe
-    patch_none = injector.get_cleanup_patch("web", {"original_readiness_probe": None})
+    patch_none = injector.get_cleanup_patch("web", {"original_template_spec": {"containers": [{"name": "web", "readinessProbe": None}]}})
     assert patch_none["spec"]["template"]["spec"]["containers"][0]["readinessProbe"] is None
 
 @pytest.mark.asyncio

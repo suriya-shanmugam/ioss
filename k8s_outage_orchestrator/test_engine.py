@@ -1,6 +1,6 @@
 import pytest
 import asyncio
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from engine import ScenarioEngine
 from models import ScenarioDef, Target, Fault, OutageType, SimulationStatus
@@ -72,7 +72,7 @@ async def test_engine_happy_path(sample_scenario):
     # Assert Injection Patch
     expected_patch = {
         "spec": {
-            "template": {"spec": {"containers": [{"name": "web", "command": ["/tools/busybox", "sh", "-c", "echo 'Crashing...'; sleep 1; exit 1"]}]}}
+            "template": {"spec": {"containers": [{"name": "web", "command": ["/tools/busybox", "sh", "-c", "echo 'Crashing...'; sleep 1; exit 1"], "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "initContainers": [{"name": "install-tools", "image": "busybox:1.36.1-musl", "command": ["/bin/sh", "-c", "cp /bin/busybox /tools/busybox && chmod +x /tools/busybox"], "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "volumes": [{"name": "outage-tools", "emptyDir": {}}]}}
         }
     }
     engine.k8s.patch_deployment.assert_any_call("frontend", "testing", expected_patch)
@@ -80,7 +80,7 @@ async def test_engine_happy_path(sample_scenario):
     # Assert Cleanup Patch
     expected_cleanup_patch = {
         "spec": {
-            "template": {"spec": {"containers": [{"name": "web", "command": None}]}}
+            "template": {"spec": {"$patch": "replace", "containers": [{"name": "web", "image": "nginx:good", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "initContainers": [{"name": "install-tools", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "volumes": [{"name": "outage-tools"}]}}
         }
     }
     # During teardown, there's also the delay for replica set cleanup.
@@ -141,7 +141,7 @@ async def test_engine_sla_timeout(sample_scenario):
     # Ensure Teardown STILL HAPPENED despite the failure!
     expected_cleanup_patch = {
         "spec": {
-            "template": {"spec": {"containers": [{"name": "web", "command": None}]}}
+            "template": {"spec": {"$patch": "replace", "containers": [{"name": "web", "image": "nginx:good", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "initContainers": [{"name": "install-tools", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "volumes": [{"name": "outage-tools"}]}}
         }
     }
     try:
@@ -188,9 +188,9 @@ async def test_engine_invalid_fault_type(sample_scenario):
 async def test_engine_manifestation_timeout(sample_scenario):
     engine = ScenarioEngine()
     engine.grafana = AsyncMock()
-    engine.grafana.alert_name_for_fault.return_value = "PodCrashLoopBackOff"
+    engine.grafana.alert_name_for_fault = Mock(return_value="PodCrashLoopBackOff")
     engine.grafana.is_alert_firing.return_value = False
-    engine.grafana.wait_for_alert_state.return_value = True
+    engine.grafana.wait_for_alert_state.side_effect = [False, True]
     engine.k8s = AsyncMock()
     engine.k8s.get_deployment.return_value = {
         "spec": {
@@ -210,10 +210,10 @@ async def test_engine_manifestation_timeout(sample_scenario):
         "has_outage_tools": True,
     }
     
-    # Simulate manifestation wait timing out (engine treats False as failure)
-    engine.k8s.wait_for_fault_manifestation.return_value = False
+    # Simulate Kubernetes evidence appearing, but the corresponding alert never firing.
     engine.k8s.list_namespaced_replica_set.return_value = {"items": []}
-    engine.k8s.get_failing_pod_status.return_value = None
+    engine.k8s.get_failing_pod_status.return_value = "Simulated Crash"
+    engine.grafana.wait_for_alert_state.return_value = False
     
     await engine.start_simulation(sample_scenario)
     await engine.background_task
@@ -224,7 +224,7 @@ async def test_engine_manifestation_timeout(sample_scenario):
     # Teardown should still be called even if manifestation failed!
     expected_cleanup_patch = {
         "spec": {
-            "template": {"spec": {"containers": [{"name": "web", "command": None}]}}
+            "template": {"spec": {"$patch": "replace", "containers": [{"name": "web", "image": "nginx:good", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "initContainers": [{"name": "install-tools", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "volumes": [{"name": "outage-tools"}]}}
         }
     }
     try:
@@ -234,11 +234,12 @@ async def test_engine_manifestation_timeout(sample_scenario):
 
 
 @pytest.mark.asyncio
-async def test_engine_rejects_fault_without_required_tools(sample_scenario):
+async def test_engine_allows_fault_when_tools_will_be_injected(sample_scenario):
     engine = ScenarioEngine()
     engine.grafana = AsyncMock()
     engine.grafana.alert_name_for_fault.return_value = "PodCrashLoopBackOff"
     engine.grafana.is_alert_firing.return_value = False
+    engine.grafana.wait_for_alert_state.return_value = True
     engine.k8s = AsyncMock()
     engine.k8s.get_deployment.return_value = {
         "spec": {
@@ -257,10 +258,13 @@ async def test_engine_rejects_fault_without_required_tools(sample_scenario):
         "target_container_pvc_claims": [],
         "has_outage_tools": False,
     }
+    engine.k8s.get_failing_pod_status.return_value = "Simulated Crash"
+    engine.k8s.wait_for_deployment_ready.return_value = True
+    engine.k8s.list_namespaced_replica_set.return_value = {"items": []}
 
     await engine.start_simulation(sample_scenario)
     await engine.background_task
 
-    engine.k8s.patch_deployment.assert_not_called()
+    engine.k8s.patch_deployment.assert_called()
     assert engine.is_running is False
     assert engine.status == SimulationStatus.COMPLETED

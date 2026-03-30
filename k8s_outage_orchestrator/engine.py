@@ -78,11 +78,6 @@ class ScenarioEngine:
         if target_container_name and not capabilities.get("target_container_found"):
             raise Exception(f"Container '{target_container_name}' not found in deployment '{target_name}'")
 
-        if fault_type in {"CrashLoopBackOff", "OOMKilled", "EndpointsNotReady"} and not capabilities.get("has_outage_tools"):
-            raise Exception(
-                f"Fault '{fault_type}' is not supported for deployment '{target_name}' because it does not have the required /tools BusyBox helper."
-            )
-
         if fault_type == "EndpointsNotReady" and not capabilities.get("service_names"):
             raise Exception(
                 f"Fault '{fault_type}' is not supported for deployment '{target_name}' because no matching Service was found."

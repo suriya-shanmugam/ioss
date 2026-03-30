@@ -36,6 +36,51 @@ def _build_busybox_allocator_command(memory_allocate: Any) -> list[str]:
     )
     return ["/tools/busybox", "awk", awk_program]
 
+
+def _install_tools_init_container() -> dict:
+    return {
+        "name": "install-tools",
+        "image": "busybox:1.36.1-musl",
+        "command": ["/bin/sh", "-c", "cp /bin/busybox /tools/busybox && chmod +x /tools/busybox"],
+        "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}],
+    }
+
+
+def _with_outage_tools(spec_patch: dict, target_container_name: str) -> dict:
+    spec = spec_patch.setdefault("spec", {}).setdefault("template", {}).setdefault("spec", {})
+    containers = spec.setdefault("containers", [])
+
+    target_container = next((container for container in containers if container.get("name") == target_container_name), None)
+    if target_container is None:
+        raise ValueError(f"Outage-tools injection requires target container '{target_container_name}' to be present in the patch.")
+
+    target_volume_mounts = target_container.setdefault("volumeMounts", [])
+    if not any(mount.get("name") == "outage-tools" and mount.get("mountPath") == "/tools" for mount in target_volume_mounts):
+        target_volume_mounts.append({"name": "outage-tools", "mountPath": "/tools"})
+
+    volumes = spec.setdefault("volumes", [])
+    if not any(volume.get("name") == "outage-tools" for volume in volumes):
+        volumes.append({"name": "outage-tools", "emptyDir": {}})
+
+    init_containers = spec.setdefault("initContainers", [])
+    if not any(container.get("name") == "install-tools" for container in init_containers):
+        init_containers.append(_install_tools_init_container())
+
+    return spec_patch
+
+
+def _restore_original_template_spec(original_state: dict) -> dict:
+    return {
+        "spec": {
+            "template": {
+                "spec": {
+                    "$patch": "replace",
+                    **original_state.get("original_template_spec", {}),
+                }
+            }
+        }
+    }
+
 class FaultInjector:
     def get_injection_patch(self, target_container_name: str, parameters: Dict[str, Any]) -> dict:
         """Returns the deployment patch necessary to inject the fault."""
@@ -103,7 +148,7 @@ class CrashLoopBackOffInjector(FaultInjector):
     def get_injection_patch(self, target_container_name: str, parameters: Dict[str, Any]) -> dict:
         # Default is to echo and exit 1 every 2 seconds, forcing a constant crash loop
         crash_command = parameters.get("crash_command", ["/tools/busybox", "sh", "-c", "echo 'Crashing...'; sleep 2; exit 1"])
-        return {
+        return _with_outage_tools({
             "spec": {
                 "template": {
                     "spec": {
@@ -114,25 +159,10 @@ class CrashLoopBackOffInjector(FaultInjector):
                     }
                 }
             }
-        }
+        }, target_container_name)
         
     def get_cleanup_patch(self, target_container_name: str, original_state: dict) -> dict:
-        # Revert the command. If the original deployment didn't override the Dockerfile's command,
-        # it might be None or an empty list. We will pass this None explicitly which removes the override.
-        patch_container = {"name": target_container_name}
-        
-        # In Kubernetes patch JSON, to remove a field like `command`, you pass it as null (None in Python)
-        patch_container["command"] = original_state.get("original_command")
-        
-        return {
-            "spec": {
-                "template": {
-                    "spec": {
-                        "containers": [patch_container]
-                    }
-                }
-            }
-        }
+        return _restore_original_template_spec(original_state)
         
     def get_stuck_replicaset_identifiers(self, parameters: Dict[str, Any]) -> dict | None:
         crash_command = parameters.get("crash_command", ["/tools/busybox", "sh", "-c", "echo 'Crashing...'; sleep 2; exit 1"])
@@ -199,7 +229,7 @@ class OOMKilledInjector(FaultInjector):
             memory_allocate = f"{_bytes_to_mib_ceil(_parse_memory_to_bytes(memory_limit)) + 16}Mi"
 
         oom_command = parameters.get("oom_command", _build_busybox_allocator_command(memory_allocate))
-        return {
+        return _with_outage_tools({
             "spec": {
                 "template": {
                     "spec": {
@@ -218,22 +248,10 @@ class OOMKilledInjector(FaultInjector):
                     }
                 }
             }
-        }
+        }, target_container_name)
         
     def get_cleanup_patch(self, target_container_name: str, original_state: dict) -> dict:
-        return {
-            "spec": {
-                "template": {
-                    "spec": {
-                        "containers": [{
-                            "name": target_container_name, 
-                            "command": original_state.get("original_command"),
-                            "resources": original_state.get("original_resources")
-                        }]
-                    }
-                }
-            }
-        }
+        return _restore_original_template_spec(original_state)
         
     def get_stuck_replicaset_identifiers(self, parameters: Dict[str, Any]) -> dict | None:
         return None
@@ -353,7 +371,7 @@ class EndpointsNotReadyInjector(FaultInjector):
         if not command:
             raise ValueError("EndpointsNotReady fault requires an 'exec_command' parameter")
             
-        return {
+        return _with_outage_tools({
             "spec": {
                 "template": {
                     "spec": {
@@ -375,31 +393,10 @@ class EndpointsNotReadyInjector(FaultInjector):
                     }
                 }
             }
-        }
+        }, target_container_name)
         
     def get_cleanup_patch(self, target_container_name: str, original_state: dict) -> dict:
-        original_probe = original_state.get("original_readiness_probe")
-        if original_probe is None:
-            probe_patch = None
-        else:
-            # Strategic merge won't remove injected probe handlers unless we null them explicitly.
-            probe_patch = dict(original_probe)
-            probe_patch["exec"] = original_probe.get("exec")
-            probe_patch["httpGet"] = original_probe.get("httpGet")
-            probe_patch["tcpSocket"] = original_probe.get("tcpSocket")
-
-        return {
-            "spec": {
-                "template": {
-                    "spec": {
-                        "containers": [{
-                            "name": target_container_name, 
-                            "readinessProbe": probe_patch
-                        }]
-                    }
-                }
-            }
-        }
+        return _restore_original_template_spec(original_state)
         
     def get_stuck_replicaset_identifiers(self, parameters: Dict[str, Any]) -> dict | None:
         return None
