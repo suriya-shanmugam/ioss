@@ -1,17 +1,17 @@
-import React from 'react';
-import { AlertCircle, CheckCircle, Clock, AlertTriangle } from 'lucide-react';
+import React from 'react'
+import { AlertCircle, CheckCircle, Clock, AlertTriangle } from 'lucide-react'
 
 const StatusFilter = ({ activeFilter, onFilterChange }) => {
   const filters = [
     { value: 'all', label: 'All', icon: AlertCircle },
     { value: 'unresolved', label: 'Unresolved', icon: AlertTriangle },
     { value: 'inprogress', label: 'In Progress', icon: Clock },
-    { value: 'resolved', label: 'Resolved', icon: CheckCircle }
-  ];
+    { value: 'resolved', label: 'Resolved', icon: CheckCircle },
+  ]
 
   return (
     <div className="flex flex-wrap gap-2 mb-6">
-      {filters.map(({ value, label, icon: Icon }) => (
+      {filters.map(({ value, label, icon }) => (
         <button
           key={value}
           onClick={() => onFilterChange(value)}
@@ -21,12 +21,12 @@ const StatusFilter = ({ activeFilter, onFilterChange }) => {
               : 'bg-white text-gray-700 border border-gray-300 hover:bg-gray-50'
           }`}
         >
-          <Icon size={16} />
+          {React.createElement(icon, { size: 16 })}
           {label}
         </button>
       ))}
     </div>
-  );
-};
+  )
+}
 
-export default StatusFilter;
+export default StatusFilter

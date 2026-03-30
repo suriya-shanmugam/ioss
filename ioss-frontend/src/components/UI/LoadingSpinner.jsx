@@ -1,4 +1,4 @@
-import React from 'react';
+import React from 'react'
 
 const LoadingSpinner = () => {
   return (
@@ -8,7 +8,7 @@ const LoadingSpinner = () => {
         <p className="text-gray-600 font-medium">Loading incidents...</p>
       </div>
     </div>
-  );
-};
+  )
+}
 
-export default LoadingSpinner;
+export default LoadingSpinner

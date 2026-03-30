@@ -1,5 +1,5 @@
-import React from 'react';
-import { AlertTriangle } from 'lucide-react';
+import React from 'react'
+import { AlertTriangle } from 'lucide-react'
 
 const ErrorMessage = ({ message, onRetry }) => {
   return (
@@ -7,7 +7,9 @@ const ErrorMessage = ({ message, onRetry }) => {
       <div className="flex items-start gap-3">
         <AlertTriangle className="text-red-600 flex-shrink-0" size={24} />
         <div className="flex-1">
-          <h3 className="text-red-900 font-semibold mb-1">Error Loading Incidents</h3>
+          <h3 className="text-red-900 font-semibold mb-1">
+            Error Loading Incidents
+          </h3>
           <p className="text-red-700 text-sm mb-3">{message}</p>
           {onRetry && (
             <button
@@ -20,7 +22,7 @@ const ErrorMessage = ({ message, onRetry }) => {
         </div>
       </div>
     </div>
-  );
-};
+  )
+}
 
-export default ErrorMessage;
+export default ErrorMessage

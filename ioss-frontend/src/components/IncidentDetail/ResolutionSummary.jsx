@@ -1,8 +1,8 @@
-import React from 'react';
-import { FileText } from 'lucide-react';
+import React from 'react'
+import { FileText } from 'lucide-react'
 
 const ResolutionSummary = ({ summary }) => {
-  if (!summary) return null;
+  if (!summary) return null
 
   return (
     <section className="mb-4">
@@ -14,7 +14,7 @@ const ResolutionSummary = ({ summary }) => {
         <p className="text-gray-900">{summary}</p>
       </div>
     </section>
-  );
-};
+  )
+}
 
-export default ResolutionSummary;
+export default ResolutionSummary

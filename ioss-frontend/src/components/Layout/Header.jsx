@@ -1,5 +1,5 @@
-import React from 'react';
-import { AlertCircle } from 'lucide-react';
+import React from 'react'
+import { AlertCircle } from 'lucide-react'
 
 const Header = () => {
   return (
@@ -8,13 +8,17 @@ const Header = () => {
         <div className="flex items-center gap-3">
           <AlertCircle className="text-blue-600" size={32} />
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Incident Management</h1>
-            <p className="text-sm text-gray-500">Monitor and manage system incidents</p>
+            <h1 className="text-2xl font-bold text-gray-900">
+              Incident Management
+            </h1>
+            <p className="text-sm text-gray-500">
+              Monitor and manage system incidents
+            </p>
           </div>
         </div>
       </div>
     </header>
-  );
-};
+  )
+}
 
-export default Header;
+export default Header
