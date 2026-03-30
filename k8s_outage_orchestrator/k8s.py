@@ -131,6 +131,75 @@ class K8sManager:
         label_selector = self.deployment_label_selector(deployment)
         return await self.v1_core.list_namespaced_pod(namespace=namespace, label_selector=label_selector)
 
+    async def inspect_deployment_capabilities(
+        self,
+        name: str,
+        namespace: str,
+        target_container_name: str | None = None,
+        deployment: dict | None = None,
+    ) -> dict:
+        """Inspect a deployment and the related namespace resources used by scenario preflight."""
+        deployment = deployment or await self.get_deployment(name, namespace)
+        pod_spec = deployment.get("spec", {}).get("template", {}).get("spec", {})
+        template_labels = deployment.get("spec", {}).get("template", {}).get("metadata", {}).get("labels", {})
+        containers = pod_spec.get("containers", [])
+        init_containers = pod_spec.get("initContainers", [])
+        volumes = pod_spec.get("volumes", [])
+
+        if target_container_name:
+            target_container = next((c for c in containers if c.get("name") == target_container_name), None)
+        else:
+            target_container = containers[0] if len(containers) == 1 else None
+
+        volume_by_name = {volume.get("name"): volume for volume in volumes}
+        pvc_claims = {}
+        for container in containers:
+            claims = []
+            for mount in container.get("volumeMounts", []):
+                volume = volume_by_name.get(mount.get("name"), {})
+                claim_name = volume.get("persistentVolumeClaim", {}).get("claimName")
+                if claim_name:
+                    claims.append(
+                        {
+                            "volume_name": mount.get("name"),
+                            "mount_path": mount.get("mountPath"),
+                            "claim_name": claim_name,
+                        }
+                    )
+            pvc_claims[container.get("name")] = claims
+
+        services = await self.v1_core.list_namespaced_service(namespace=namespace)
+        matching_services = []
+        for service in services.items:
+            selector = service.spec.selector or {}
+            if selector and all(template_labels.get(key) == value for key, value in selector.items()):
+                matching_services.append(service.metadata.name)
+
+        hpas = await self.v2_autoscaling.list_namespaced_horizontal_pod_autoscaler(namespace=namespace)
+        matching_hpas = []
+        for hpa in hpas.items:
+            ref = hpa.spec.scale_target_ref
+            if ref and ref.kind == "Deployment" and ref.name == name:
+                matching_hpas.append(hpa.metadata.name)
+
+        target_mounts = {mount.get("mountPath") for mount in (target_container or {}).get("volumeMounts", [])}
+        install_tools_present = any(
+            init.get("name") == "install-tools" and any(mount.get("mountPath") == "/tools" for mount in init.get("volumeMounts", []))
+            for init in init_containers
+        )
+        outage_tools_volume_present = any(volume.get("name") == "outage-tools" for volume in volumes)
+
+        return {
+            "container_names": [container.get("name") for container in containers],
+            "target_container_name": target_container_name,
+            "target_container_found": target_container is not None,
+            "service_names": matching_services,
+            "hpa_names": matching_hpas,
+            "pvc_claims_by_container": pvc_claims,
+            "target_container_pvc_claims": pvc_claims.get(target_container_name, []) if target_container_name else [],
+            "has_outage_tools": install_tools_present and outage_tools_volume_present and "/tools" in target_mounts,
+        }
+
     async def get_failing_pod_status(self, name: str, namespace: str) -> str | None:
         """Fetch the pods for a deployment and return a formatted string if a pod is definitively failing."""
         try:

@@ -98,3 +98,92 @@ async def test_get_failing_pod_status_uses_deployment_selector():
 
     assert status == "Pod checkoutservice-123 is Unschedulable: Insufficient cpu"
     manager.list_deployment_pods.assert_awaited_once_with("checkoutservice", "online-boutique")
+
+
+@pytest.mark.asyncio
+async def test_inspect_deployment_capabilities_finds_services_hpas_pvcs_and_tools():
+    manager = K8sManager()
+    deployment = {
+        "metadata": {"name": "frontend"},
+        "spec": {
+            "selector": {"matchLabels": {"app": "frontend"}},
+            "template": {
+                "metadata": {"labels": {"app": "frontend"}},
+                "spec": {
+                    "containers": [
+                        {
+                            "name": "server",
+                            "image": "example/frontend:latest",
+                            "volumeMounts": [
+                                {"name": "frontend-data", "mountPath": "/mnt/data"},
+                                {"name": "outage-tools", "mountPath": "/tools"},
+                            ],
+                        }
+                    ],
+                    "initContainers": [
+                        {
+                            "name": "install-tools",
+                            "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}],
+                        }
+                    ],
+                    "volumes": [
+                        {"name": "frontend-data", "persistentVolumeClaim": {"claimName": "frontend-data"}},
+                        {"name": "outage-tools"},
+                    ],
+                },
+            },
+        },
+    }
+
+    manager.v1_core = SimpleNamespace(
+        list_namespaced_service=AsyncMock(
+            return_value=SimpleNamespace(
+                items=[
+                    SimpleNamespace(
+                        metadata=SimpleNamespace(name="frontend"),
+                        spec=SimpleNamespace(selector={"app": "frontend"}),
+                    ),
+                    SimpleNamespace(
+                        metadata=SimpleNamespace(name="other"),
+                        spec=SimpleNamespace(selector={"app": "other"}),
+                    ),
+                ]
+            )
+        )
+    )
+    manager.v2_autoscaling = SimpleNamespace(
+        list_namespaced_horizontal_pod_autoscaler=AsyncMock(
+            return_value=SimpleNamespace(
+                items=[
+                    SimpleNamespace(
+                        metadata=SimpleNamespace(name="frontend"),
+                        spec=SimpleNamespace(scale_target_ref=SimpleNamespace(kind="Deployment", name="frontend")),
+                    ),
+                    SimpleNamespace(
+                        metadata=SimpleNamespace(name="checkout"),
+                        spec=SimpleNamespace(scale_target_ref=SimpleNamespace(kind="Deployment", name="checkoutservice")),
+                    ),
+                ]
+            )
+        )
+    )
+
+    capabilities = await manager.inspect_deployment_capabilities(
+        "frontend",
+        "online-boutique",
+        target_container_name="server",
+        deployment=deployment,
+    )
+
+    assert capabilities["container_names"] == ["server"]
+    assert capabilities["target_container_found"] is True
+    assert capabilities["service_names"] == ["frontend"]
+    assert capabilities["hpa_names"] == ["frontend"]
+    assert capabilities["target_container_pvc_claims"] == [
+        {
+            "volume_name": "frontend-data",
+            "mount_path": "/mnt/data",
+            "claim_name": "frontend-data",
+        }
+    ]
+    assert capabilities["has_outage_tools"] is True

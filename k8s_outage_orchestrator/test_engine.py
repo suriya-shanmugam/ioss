@@ -30,8 +30,9 @@ async def test_engine_happy_path(sample_scenario):
     engine.k8s.get_deployment.return_value = {
         "metadata": {"generation": 1},
         "spec": {
+            "selector": {"matchLabels": {"app": "frontend"}},
             "replicas": 3,
-            "template": {"spec": {"containers": [{"name": "web", "image": "nginx:good"}]}}
+            "template": {"metadata": {"labels": {"app": "frontend"}}, "spec": {"containers": [{"name": "web", "image": "nginx:good", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "initContainers": [{"name": "install-tools", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "volumes": [{"name": "outage-tools"}]}}
         },
         "status": {
             "observedGeneration": 1,
@@ -39,6 +40,16 @@ async def test_engine_happy_path(sample_scenario):
             "replicas": 3,
             "availableReplicas": 3
         }
+    }
+    engine.k8s.inspect_deployment_capabilities.return_value = {
+        "container_names": ["web"],
+        "target_container_name": "web",
+        "target_container_found": True,
+        "service_names": ["frontend"],
+        "hpa_names": ["frontend"],
+        "pvc_claims_by_container": {"web": []},
+        "target_container_pvc_claims": [],
+        "has_outage_tools": True,
     }
     engine.k8s.wait_for_fault_manifestation.return_value = True # Simulate fault immediately manifesting
     engine.k8s.wait_for_deployment_ready.return_value = True # Simulate AI immediately fixing it
@@ -91,9 +102,20 @@ async def test_engine_sla_timeout(sample_scenario):
     engine.k8s = AsyncMock()
     engine.k8s.get_deployment.return_value = {
         "spec": {
+            "selector": {"matchLabels": {"app": "frontend"}},
             "replicas": 1,
-            "template": {"spec": {"containers": [{"name": "web", "image": "nginx:good"}]}}
+            "template": {"metadata": {"labels": {"app": "frontend"}}, "spec": {"containers": [{"name": "web", "image": "nginx:good", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "initContainers": [{"name": "install-tools", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "volumes": [{"name": "outage-tools"}]}}
         }
+    }
+    engine.k8s.inspect_deployment_capabilities.return_value = {
+        "container_names": ["web"],
+        "target_container_name": "web",
+        "target_container_found": True,
+        "service_names": ["frontend"],
+        "hpa_names": ["frontend"],
+        "pvc_claims_by_container": {"web": []},
+        "target_container_pvc_claims": [],
+        "has_outage_tools": True,
     }
     
     engine.k8s.wait_for_fault_manifestation.return_value = True
@@ -138,9 +160,20 @@ async def test_engine_invalid_fault_type(sample_scenario):
     engine.k8s = AsyncMock()
     engine.k8s.get_deployment.return_value = {
         "spec": {
+            "selector": {"matchLabels": {"app": "frontend"}},
             "replicas": 1,
-            "template": {"spec": {"containers": [{"name": "web", "image": "nginx:good"}]}}
+            "template": {"metadata": {"labels": {"app": "frontend"}}, "spec": {"containers": [{"name": "web", "image": "nginx:good", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "initContainers": [{"name": "install-tools", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "volumes": [{"name": "outage-tools"}]}}
         }
+    }
+    engine.k8s.inspect_deployment_capabilities.return_value = {
+        "container_names": ["web"],
+        "target_container_name": "web",
+        "target_container_found": True,
+        "service_names": ["frontend"],
+        "hpa_names": ["frontend"],
+        "pvc_claims_by_container": {"web": []},
+        "target_container_pvc_claims": [],
+        "has_outage_tools": True,
     }
     
     await engine.start_simulation(sample_scenario)
@@ -161,9 +194,20 @@ async def test_engine_manifestation_timeout(sample_scenario):
     engine.k8s = AsyncMock()
     engine.k8s.get_deployment.return_value = {
         "spec": {
+            "selector": {"matchLabels": {"app": "frontend"}},
             "replicas": 1,
-            "template": {"spec": {"containers": [{"name": "web", "image": "nginx:good"}]}}
+            "template": {"metadata": {"labels": {"app": "frontend"}}, "spec": {"containers": [{"name": "web", "image": "nginx:good", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "initContainers": [{"name": "install-tools", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "volumes": [{"name": "outage-tools"}]}}
         }
+    }
+    engine.k8s.inspect_deployment_capabilities.return_value = {
+        "container_names": ["web"],
+        "target_container_name": "web",
+        "target_container_found": True,
+        "service_names": ["frontend"],
+        "hpa_names": ["frontend"],
+        "pvc_claims_by_container": {"web": []},
+        "target_container_pvc_claims": [],
+        "has_outage_tools": True,
     }
     
     # Simulate manifestation wait timing out (engine treats False as failure)
@@ -187,3 +231,36 @@ async def test_engine_manifestation_timeout(sample_scenario):
         engine.k8s.patch_deployment.assert_any_call("frontend", "testing", expected_cleanup_patch)
     except AssertionError:
         pytest.fail(f"Could not find exact cleanup patch call among {engine.k8s.patch_deployment.call_args_list}")
+
+
+@pytest.mark.asyncio
+async def test_engine_rejects_fault_without_required_tools(sample_scenario):
+    engine = ScenarioEngine()
+    engine.grafana = AsyncMock()
+    engine.grafana.alert_name_for_fault.return_value = "PodCrashLoopBackOff"
+    engine.grafana.is_alert_firing.return_value = False
+    engine.k8s = AsyncMock()
+    engine.k8s.get_deployment.return_value = {
+        "spec": {
+            "selector": {"matchLabels": {"app": "cartservice"}},
+            "replicas": 1,
+            "template": {"metadata": {"labels": {"app": "cartservice"}}, "spec": {"containers": [{"name": "web", "image": "nginx:good"}]}}
+        }
+    }
+    engine.k8s.inspect_deployment_capabilities.return_value = {
+        "container_names": ["web"],
+        "target_container_name": "web",
+        "target_container_found": True,
+        "service_names": ["cartservice"],
+        "hpa_names": [],
+        "pvc_claims_by_container": {"web": []},
+        "target_container_pvc_claims": [],
+        "has_outage_tools": False,
+    }
+
+    await engine.start_simulation(sample_scenario)
+    await engine.background_task
+
+    engine.k8s.patch_deployment.assert_not_called()
+    assert engine.is_running is False
+    assert engine.status == SimulationStatus.COMPLETED

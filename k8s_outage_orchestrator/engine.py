@@ -67,6 +67,43 @@ class ScenarioEngine:
         await self._publish_event(SimulationStatus.PENDING, "Starting simulation state machine...")
         return SimulationStatus.BASELINE_CHECK
 
+    def _validate_scenario_capabilities(self, scen: ScenarioDef, capabilities: dict):
+        if scen.target.kind != "Deployment":
+            raise Exception(f"Unsupported target kind '{scen.target.kind}'. Only Deployment targets are currently supported.")
+
+        fault_type = scen.fault.type
+        target_name = scen.target.name
+        target_container_name = scen.fault.parameters.get("container_name")
+
+        if target_container_name and not capabilities.get("target_container_found"):
+            raise Exception(f"Container '{target_container_name}' not found in deployment '{target_name}'")
+
+        if fault_type in {"CrashLoopBackOff", "OOMKilled", "EndpointsNotReady"} and not capabilities.get("has_outage_tools"):
+            raise Exception(
+                f"Fault '{fault_type}' is not supported for deployment '{target_name}' because it does not have the required /tools BusyBox helper."
+            )
+
+        if fault_type == "EndpointsNotReady" and not capabilities.get("service_names"):
+            raise Exception(
+                f"Fault '{fault_type}' is not supported for deployment '{target_name}' because no matching Service was found."
+            )
+
+        if fault_type == "PVCFull":
+            pvc_claims = capabilities.get("target_container_pvc_claims", [])
+            requested_volume_name = scen.fault.parameters.get("volume_name")
+            if requested_volume_name:
+                pvc_claims = [claim for claim in pvc_claims if claim.get("volume_name") == requested_volume_name]
+            if not pvc_claims:
+                raise Exception(
+                    f"Fault '{fault_type}' is not supported for deployment '{target_name}' because target container "
+                    f"'{target_container_name}' does not mount the requested PVC volume."
+                )
+
+        if fault_type == "HPAMaxReplicasReached" and target_name not in capabilities.get("hpa_names", []):
+            raise Exception(
+                f"Fault '{fault_type}' is not supported for deployment '{target_name}' because no HPA targets this deployment."
+            )
+
     async def _state_baseline_check(self) -> SimulationStatus:
         scen = self.current_scenario
         target_name = scen.target.name
@@ -79,19 +116,21 @@ class ScenarioEngine:
         if await self.grafana.is_alert_firing(alert_name):
             raise Exception(f"Grafana alert '{alert_name}' is already firing before injection. Refusing to start from an unknown state.")
 
-        # Fetch current deployment
         baseline_dep = await self.k8s.get_deployment(target_name, target_ns)
-        
-        # Extract current image for the target container to save in Undo Log
         target_container_name = scen.fault.parameters.get("container_name")
+        capabilities = await self.k8s.inspect_deployment_capabilities(
+            target_name,
+            target_ns,
+            target_container_name=target_container_name,
+            deployment=baseline_dep,
+        )
+        self._validate_scenario_capabilities(scen, capabilities)
+
         original_image = None
         for c in baseline_dep.get("spec", {}).get("template", {}).get("spec", {}).get("containers", []):
             if c.get("name") == target_container_name:
                 original_image = c.get("image")
                 break
-                
-        if not original_image:
-            raise Exception(f"Container '{target_container_name}' not found in deployment '{target_name}'")
 
         # Extract current command and resources if they exist
         original_command = None

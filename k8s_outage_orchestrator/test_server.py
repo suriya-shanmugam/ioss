@@ -16,8 +16,9 @@ def reset_engine():
     engine.k8s.get_deployment.return_value = {
         "metadata": {"generation": 1},
         "spec": {
+            "selector": {"matchLabels": {"app": "test-app"}},
             "replicas": 1,
-            "template": {"spec": {"containers": [{"name": "web", "image": "nginx:good"}]}}
+            "template": {"metadata": {"labels": {"app": "test-app"}}, "spec": {"containers": [{"name": "web", "image": "nginx:good", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "initContainers": [{"name": "install-tools", "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}]}], "volumes": [{"name": "outage-tools"}]}}
         },
         "status": {
             "observedGeneration": 1,
@@ -25,6 +26,16 @@ def reset_engine():
             "updatedReplicas": 1,
             "availableReplicas": 1
         }
+    }
+    engine.k8s.inspect_deployment_capabilities.return_value = {
+        "container_names": ["web"],
+        "target_container_name": "web",
+        "target_container_found": True,
+        "service_names": ["test-app"],
+        "hpa_names": [],
+        "pvc_claims_by_container": {"web": []},
+        "target_container_pvc_claims": [],
+        "has_outage_tools": True,
     }
     engine.k8s.get_failing_pod_status.return_value = "Simulated Crash"
     engine.k8s.list_namespaced_replica_set.return_value = {"items": []}
