@@ -45,7 +45,7 @@ variable "prometheus_datasource_uid" {
 
 variable "supervisor_model" {
   type    = string
-  default = "gemini-3.0-flash"
+  default = "gemini-3.1-flash-lite-preview"
 }
 
 variable "worker_model" {
