@@ -1,4 +1,5 @@
 from grafana import GrafanaAlertMonitor
+from orchestrator_types import AlertMatcher
 
 
 def test_alert_matches_pod_state_alert_by_namespace_container_and_pod_prefix():
@@ -16,11 +17,11 @@ def test_alert_matches_pod_state_alert_by_namespace_container_and_pod_prefix():
     assert monitor._alert_matches(
         alert,
         "PodCrashLoopBackOff",
-        {
-            "namespace": "online-boutique",
-            "exact_labels": {"container": "server"},
-            "pod_prefixes": ["adservice-"],
-        },
+        AlertMatcher(
+            namespace="online-boutique",
+            exact_labels={"container": "server"},
+            pod_prefixes=["adservice-"],
+        ),
     )
 
 
@@ -39,11 +40,11 @@ def test_alert_does_not_match_wrong_workload_prefix():
     assert not monitor._alert_matches(
         alert,
         "PodCrashLoopBackOff",
-        {
-            "namespace": "online-boutique",
-            "exact_labels": {"container": "server"},
-            "pod_prefixes": ["adservice-"],
-        },
+        AlertMatcher(
+            namespace="online-boutique",
+            exact_labels={"container": "server"},
+            pod_prefixes=["adservice-"],
+        ),
     )
 
 
@@ -61,8 +62,8 @@ def test_alert_matches_exact_resource_label():
     assert monitor._alert_matches(
         alert,
         "HPAMaxReplicasReached",
-        {
-            "namespace": "online-boutique",
-            "label_in": {"horizontalpodautoscaler": ["frontend"]},
-        },
+        AlertMatcher(
+            namespace="online-boutique",
+            label_in={"horizontalpodautoscaler": ["frontend"]},
+        ),
     )

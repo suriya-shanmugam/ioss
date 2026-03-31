@@ -4,6 +4,8 @@ import httpx
 import pytest
 from httpx import ASGITransport
 
+from errors import CapabilityMismatchError
+from orchestrator_types import DeploymentCapabilities
 from server import app, engine
 
 
@@ -48,16 +50,14 @@ def reset_engine():
             "availableReplicas": 1,
         },
     }
-    engine.k8s.inspect_deployment_capabilities.return_value = {
-        "container_names": ["web"],
-        "target_container_name": "web",
-        "target_container_found": True,
-        "service_names": ["test-app"],
-        "hpa_names": [],
-        "pvc_claims_by_container": {"web": []},
-        "target_container_pvc_claims": [],
-        "has_outage_tools": True,
-    }
+    engine.k8s.inspect_deployment_capabilities.return_value = DeploymentCapabilities(
+        container_names=["web"],
+        target_container_name="web",
+        target_container_found=True,
+        service_names=["test-app"],
+        pvc_mounts_by_container={"web": []},
+        has_outage_tools=True,
+    )
     engine.k8s.get_failing_pod_status.return_value = "Simulated Crash"
     engine.k8s.list_namespaced_replica_set.return_value = {"items": []}
 
@@ -127,6 +127,23 @@ async def test_trigger_simulation_invalid_payload():
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as async_client:
         response = await async_client.post("/api/v1/simulations", json=invalid_dict)
         assert response.status_code == 422  # Unprocessable Entity from FastAPI Pydantic
+
+
+@pytest.mark.asyncio
+async def test_trigger_simulation_maps_orchestrator_error():
+    original = engine.start_simulation
+    try:
+        engine.start_simulation = AsyncMock(side_effect=CapabilityMismatchError("bad target"))
+
+        transport = ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as async_client:
+            response = await async_client.post(
+                "/api/v1/simulations", json=get_valid_scenario_dict()
+            )
+            assert response.status_code == 400
+            assert response.json()["detail"] == "bad target"
+    finally:
+        engine.start_simulation = original
 
 
 @pytest.mark.asyncio

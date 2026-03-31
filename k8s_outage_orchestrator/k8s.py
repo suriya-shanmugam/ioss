@@ -4,6 +4,8 @@ import logging
 from kubernetes_asyncio import client, config
 from kubernetes_asyncio.client.rest import ApiException
 
+from orchestrator_types import DeploymentCapabilities, PvcMount, ReadinessProbeType
+
 logger = logging.getLogger(__name__)
 
 
@@ -145,7 +147,7 @@ class K8sManager:
         namespace: str,
         target_container_name: str | None = None,
         deployment: dict | None = None,
-    ) -> dict:
+    ) -> DeploymentCapabilities:
         """Inspect a deployment and the related namespace resources used by scenario preflight."""
         deployment = deployment or await self.get_deployment(name, namespace)
         pod_spec = deployment.get("spec", {}).get("template", {}).get("spec", {})
@@ -173,17 +175,22 @@ class K8sManager:
                 claim_name = volume.get("persistentVolumeClaim", {}).get("claimName")
                 if claim_name:
                     claims.append(
-                        {
-                            "volume_name": mount.get("name"),
-                            "mount_path": mount.get("mountPath"),
-                            "claim_name": claim_name,
-                        }
+                        PvcMount(
+                            volume_name=mount.get("name"),
+                            mount_path=mount.get("mountPath"),
+                            claim_name=claim_name,
+                        )
                     )
             pvc_claims[container.get("name")] = claims
             readiness_probe = container.get("readinessProbe") or {}
             probe_type = None
-            for handler_type in ("httpGet", "grpc", "tcpSocket", "exec"):
-                if readiness_probe.get(handler_type) is not None:
+            for handler_type in (
+                ReadinessProbeType.HTTP_GET,
+                ReadinessProbeType.GRPC,
+                ReadinessProbeType.TCP_SOCKET,
+                ReadinessProbeType.EXEC,
+            ):
+                if readiness_probe.get(handler_type.value) is not None:
                     probe_type = handler_type
                     break
             readiness_probe_types[container.get("name")] = probe_type
@@ -218,26 +225,18 @@ class K8sManager:
             volume.get("name") == "outage-tools" for volume in volumes
         )
 
-        return {
-            "container_names": [container.get("name") for container in containers],
-            "target_container_name": target_container_name,
-            "target_container_found": target_container is not None,
-            "service_names": matching_services,
-            "hpa_names": matching_hpas,
-            "pvc_claims_by_container": pvc_claims,
-            "target_container_pvc_claims": pvc_claims.get(target_container_name, [])
-            if target_container_name
-            else [],
-            "readiness_probe_type_by_container": readiness_probe_types,
-            "target_container_readiness_probe_type": readiness_probe_types.get(
-                target_container_name
-            )
-            if target_container_name
-            else None,
-            "has_outage_tools": install_tools_present
+        return DeploymentCapabilities(
+            container_names=[container.get("name") for container in containers],
+            service_names=matching_services,
+            hpa_names=matching_hpas,
+            pvc_mounts_by_container=pvc_claims,
+            readiness_probe_type_by_container=readiness_probe_types,
+            has_outage_tools=install_tools_present
             and outage_tools_volume_present
             and "/tools" in target_mounts,
-        }
+            target_container_name=target_container_name,
+            target_container_found=target_container is not None,
+        )
 
     async def get_failing_pod_status(self, name: str, namespace: str) -> str | None:
         """Fetch the pods for a deployment and return a formatted string if a pod is definitively failing."""

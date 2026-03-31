@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from k8s import K8sManager
+from orchestrator_types import PvcMount, ReadinessProbeType
 
 
 @pytest.mark.asyncio
@@ -185,16 +186,16 @@ async def test_inspect_deployment_capabilities_finds_services_hpas_pvcs_and_tool
         deployment=deployment,
     )
 
-    assert capabilities["container_names"] == ["server"]
-    assert capabilities["target_container_found"] is True
-    assert capabilities["service_names"] == ["frontend"]
-    assert capabilities["hpa_names"] == ["frontend"]
-    assert capabilities["target_container_pvc_claims"] == [
-        {
-            "volume_name": "frontend-data",
-            "mount_path": "/mnt/data",
-            "claim_name": "frontend-data",
-        }
+    assert capabilities.container_names == ["server"]
+    assert capabilities.target_container_found is True
+    assert capabilities.service_names == ["frontend"]
+    assert capabilities.hpa_names == ["frontend"]
+    assert capabilities.target_container_pvc_mounts == [
+        PvcMount(
+            volume_name="frontend-data",
+            mount_path="/mnt/data",
+            claim_name="frontend-data",
+        )
     ]
-    assert capabilities["target_container_readiness_probe_type"] == "httpGet"
-    assert capabilities["has_outage_tools"] is True
+    assert capabilities.target_container_readiness_probe_type == ReadinessProbeType.HTTP_GET
+    assert capabilities.has_outage_tools is True
