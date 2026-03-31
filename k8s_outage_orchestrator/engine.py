@@ -11,7 +11,12 @@ from faults import FAULTS
 from grafana import GrafanaAlertMonitor
 from k8s import K8sManager
 from models import ScenarioDef, SimulationStatus
-from orchestrator_types import FaultType, ReadinessProbeType, TargetKind
+from orchestrator_types import (
+    DeploymentCapabilities,
+    FaultType,
+    ReadinessProbeType,
+    TargetKind,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -86,32 +91,38 @@ class ScenarioEngine:
         await self._publish_event(SimulationStatus.PENDING, "Starting simulation state machine...")
         return SimulationStatus.BASELINE_CHECK
 
-    def _resolve_target_container_name(self, scen: ScenarioDef, capabilities: dict) -> str | None:
+    def _resolve_target_container_name(
+        self, scen: ScenarioDef, capabilities: DeploymentCapabilities
+    ) -> str | None:
         requested_container_name = scen.fault.parameters.get("container_name")
         if requested_container_name:
             return requested_container_name
 
-        container_names = capabilities.get("container_names", [])
+        container_names = capabilities.container_names
         if len(container_names) == 1:
             return container_names[0]
 
         return None
 
-    def _resolve_fault_parameters(self, scen: ScenarioDef, capabilities: dict) -> dict:
+    def _resolve_fault_parameters(
+        self, scen: ScenarioDef, capabilities: DeploymentCapabilities
+    ) -> dict:
         parameters = dict(scen.fault.parameters)
 
         if scen.fault.type == FaultType.ENDPOINTS_NOT_READY and not parameters.get("exec_command"):
             parameters["exec_command"] = ["/tools/busybox", "sh", "-c", "exit 1"]
 
         if scen.fault.type == FaultType.PVC_FULL and not parameters.get("volume_name"):
-            pvc_claims = capabilities.get("target_container_pvc_claims", [])
+            pvc_claims = capabilities.target_container_pvc_mounts
             if len(pvc_claims) == 1:
-                parameters["volume_name"] = pvc_claims[0].get("volume_name")
-                parameters["mount_path"] = pvc_claims[0].get("mount_path")
+                parameters["volume_name"] = pvc_claims[0].volume_name
+                parameters["mount_path"] = pvc_claims[0].mount_path
 
         return parameters
 
-    def _validate_scenario_capabilities(self, scen: ScenarioDef, capabilities: dict):
+    def _validate_scenario_capabilities(
+        self, scen: ScenarioDef, capabilities: DeploymentCapabilities
+    ):
         if scen.target.kind != TargetKind.DEPLOYMENT:
             raise Exception(
                 f"Unsupported target kind '{scen.target.kind}'. Only Deployment targets are currently supported."
@@ -119,7 +130,7 @@ class ScenarioEngine:
 
         fault_type = scen.fault.type
         target_name = scen.target.name
-        target_container_name = capabilities.get("target_container_name")
+        target_container_name = capabilities.target_container_name
 
         if fault_type in GENERIC_FAULT_TYPES and target_name not in SUPPORTED_GENERIC_DEPLOYMENTS:
             raise Exception(
@@ -127,7 +138,7 @@ class ScenarioEngine:
                 "Supported generic targets are standard app deployments and exclude loadgenerator and redis-cart."
             )
 
-        if target_container_name and not capabilities.get("target_container_found"):
+        if target_container_name and not capabilities.target_container_found:
             raise Exception(
                 f"Container '{target_container_name}' not found in deployment '{target_name}'"
             )
@@ -138,13 +149,13 @@ class ScenarioEngine:
                 "single auto-resolvable container. Specify fault.parameters.container_name explicitly."
             )
 
-        if fault_type == FaultType.ENDPOINTS_NOT_READY and not capabilities.get("service_names"):
+        if fault_type == FaultType.ENDPOINTS_NOT_READY and not capabilities.service_names:
             raise Exception(
                 f"Fault '{fault_type}' is not supported for deployment '{target_name}' because no matching Service was found."
             )
 
         if fault_type == FaultType.ENDPOINTS_NOT_READY:
-            probe_type = capabilities.get("target_container_readiness_probe_type")
+            probe_type = capabilities.target_container_readiness_probe_type
             if probe_type != ReadinessProbeType.HTTP_GET:
                 raise Exception(
                     f"Fault '{fault_type}' is only supported for HTTP readiness probes; deployment "
@@ -152,13 +163,11 @@ class ScenarioEngine:
                 )
 
         if fault_type == FaultType.PVC_FULL:
-            pvc_claims = capabilities.get("target_container_pvc_claims", [])
+            pvc_claims = capabilities.target_container_pvc_mounts
             requested_volume_name = scen.fault.parameters.get("volume_name")
             if requested_volume_name:
                 pvc_claims = [
-                    claim
-                    for claim in pvc_claims
-                    if claim.get("volume_name") == requested_volume_name
+                    claim for claim in pvc_claims if claim.volume_name == requested_volume_name
                 ]
             elif len(pvc_claims) > 1:
                 raise Exception(
@@ -171,19 +180,22 @@ class ScenarioEngine:
                     f"'{target_container_name}' does not mount the requested PVC volume."
                 )
 
-        if fault_type == FaultType.HPA_MAX_REPLICAS_REACHED and target_name not in capabilities.get(
-            "hpa_names", []
+        if (
+            fault_type == FaultType.HPA_MAX_REPLICAS_REACHED
+            and target_name not in capabilities.hpa_names
         ):
             raise Exception(
                 f"Fault '{fault_type}' is not supported for deployment '{target_name}' because no HPA targets this deployment."
             )
 
-    def _build_alert_matchers(self, scen: ScenarioDef, capabilities: dict) -> dict:
+    def _build_alert_matchers(
+        self, scen: ScenarioDef, capabilities: DeploymentCapabilities
+    ) -> dict:
         target_name = scen.target.name
         target_namespace = scen.target.namespace
-        target_container_name = capabilities.get(
-            "target_container_name"
-        ) or scen.fault.parameters.get("container_name")
+        target_container_name = capabilities.target_container_name or scen.fault.parameters.get(
+            "container_name"
+        )
         fault_type = scen.fault.type
 
         matchers: dict = {"namespace": target_namespace}
@@ -200,23 +212,23 @@ class ScenarioEngine:
             return matchers
 
         if fault_type == FaultType.ENDPOINTS_NOT_READY:
-            service_names = capabilities.get("service_names", [])
+            service_names = capabilities.service_names
             if service_names:
                 matchers["label_in"] = {"endpoint": service_names}
             return matchers
 
         if fault_type == FaultType.PVC_FULL:
             pvc_claim_names = [
-                claim.get("claim_name")
-                for claim in capabilities.get("target_container_pvc_claims", [])
-                if claim.get("claim_name")
+                claim.claim_name
+                for claim in capabilities.target_container_pvc_mounts
+                if claim.claim_name
             ]
             if pvc_claim_names:
                 matchers["label_in"] = {"persistentvolumeclaim": pvc_claim_names}
             return matchers
 
         if fault_type == FaultType.HPA_MAX_REPLICAS_REACHED:
-            hpa_names = capabilities.get("hpa_names", [])
+            hpa_names = capabilities.hpa_names
             if hpa_names:
                 matchers["label_in"] = {"horizontalpodautoscaler": hpa_names}
             return matchers
@@ -247,16 +259,10 @@ class ScenarioEngine:
             deployment=baseline_dep,
         )
         resolved_container_name = self._resolve_target_container_name(scen, capabilities)
-        capabilities["target_container_name"] = resolved_container_name
-        capabilities["target_container_found"] = resolved_container_name in capabilities.get(
-            "container_names", []
+        capabilities.target_container_name = resolved_container_name
+        capabilities.target_container_found = (
+            resolved_container_name in capabilities.container_names
         )
-        capabilities["target_container_pvc_claims"] = capabilities.get(
-            "pvc_claims_by_container", {}
-        ).get(resolved_container_name, [])
-        capabilities["target_container_readiness_probe_type"] = capabilities.get(
-            "readiness_probe_type_by_container", {}
-        ).get(resolved_container_name)
         scen.fault.parameters = self._resolve_fault_parameters(scen, capabilities)
         self._validate_scenario_capabilities(scen, capabilities)
         alert_matchers = self._build_alert_matchers(scen, capabilities)

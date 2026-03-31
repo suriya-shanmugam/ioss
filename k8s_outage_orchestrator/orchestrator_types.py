@@ -1,3 +1,4 @@
+from dataclasses import dataclass, field
 from enum import Enum
 
 
@@ -20,3 +21,36 @@ class ReadinessProbeType(str, Enum):
     GRPC = "grpc"
     TCP_SOCKET = "tcpSocket"
     EXEC = "exec"
+
+
+@dataclass(frozen=True)
+class PvcMount:
+    volume_name: str
+    mount_path: str
+    claim_name: str
+
+
+@dataclass
+class DeploymentCapabilities:
+    container_names: list[str]
+    service_names: list[str] = field(default_factory=list)
+    hpa_names: list[str] = field(default_factory=list)
+    pvc_mounts_by_container: dict[str, list[PvcMount]] = field(default_factory=dict)
+    readiness_probe_type_by_container: dict[str, ReadinessProbeType | None] = field(
+        default_factory=dict
+    )
+    has_outage_tools: bool = False
+    target_container_name: str | None = None
+    target_container_found: bool = False
+
+    @property
+    def target_container_pvc_mounts(self) -> list[PvcMount]:
+        if not self.target_container_name:
+            return []
+        return self.pvc_mounts_by_container.get(self.target_container_name, [])
+
+    @property
+    def target_container_readiness_probe_type(self) -> ReadinessProbeType | None:
+        if not self.target_container_name:
+            return None
+        return self.readiness_probe_type_by_container.get(self.target_container_name)

@@ -5,7 +5,30 @@ import pytest
 
 from engine import ScenarioEngine
 from models import Fault, OutageType, ScenarioDef, SimulationStatus, Target
-from orchestrator_types import ReadinessProbeType
+from orchestrator_types import DeploymentCapabilities, PvcMount, ReadinessProbeType
+
+
+def make_capabilities(
+    *,
+    container_names,
+    service_names=None,
+    hpa_names=None,
+    pvc_mounts_by_container=None,
+    readiness_probe_type_by_container=None,
+    has_outage_tools=False,
+    target_container_name=None,
+    target_container_found=False,
+):
+    return DeploymentCapabilities(
+        container_names=list(container_names),
+        service_names=list(service_names or []),
+        hpa_names=list(hpa_names or []),
+        pvc_mounts_by_container=dict(pvc_mounts_by_container or {}),
+        readiness_probe_type_by_container=dict(readiness_probe_type_by_container or {}),
+        has_outage_tools=has_outage_tools,
+        target_container_name=target_container_name,
+        target_container_found=target_container_found,
+    )
 
 
 @pytest.fixture
@@ -74,16 +97,15 @@ async def test_engine_happy_path(sample_scenario):
             "availableReplicas": 3,
         },
     }
-    engine.k8s.inspect_deployment_capabilities.return_value = {
-        "container_names": ["web"],
-        "target_container_name": "web",
-        "target_container_found": True,
-        "service_names": ["frontend"],
-        "hpa_names": ["frontend"],
-        "pvc_claims_by_container": {"web": []},
-        "target_container_pvc_claims": [],
-        "has_outage_tools": True,
-    }
+    engine.k8s.inspect_deployment_capabilities.return_value = make_capabilities(
+        container_names=["web"],
+        target_container_name="web",
+        target_container_found=True,
+        service_names=["frontend"],
+        hpa_names=["frontend"],
+        pvc_mounts_by_container={"web": []},
+        has_outage_tools=True,
+    )
     engine.k8s.wait_for_fault_manifestation.return_value = (
         True  # Simulate fault immediately manifesting
     )
@@ -208,16 +230,15 @@ async def test_engine_sla_timeout(sample_scenario):
             },
         }
     }
-    engine.k8s.inspect_deployment_capabilities.return_value = {
-        "container_names": ["web"],
-        "target_container_name": "web",
-        "target_container_found": True,
-        "service_names": ["frontend"],
-        "hpa_names": ["frontend"],
-        "pvc_claims_by_container": {"web": []},
-        "target_container_pvc_claims": [],
-        "has_outage_tools": True,
-    }
+    engine.k8s.inspect_deployment_capabilities.return_value = make_capabilities(
+        container_names=["web"],
+        target_container_name="web",
+        target_container_found=True,
+        service_names=["frontend"],
+        hpa_names=["frontend"],
+        pvc_mounts_by_container={"web": []},
+        has_outage_tools=True,
+    )
 
     engine.k8s.wait_for_fault_manifestation.return_value = True
     engine.k8s.list_namespaced_replica_set.return_value = {"items": []}
@@ -307,16 +328,15 @@ async def test_engine_invalid_fault_type(sample_scenario):
             },
         }
     }
-    engine.k8s.inspect_deployment_capabilities.return_value = {
-        "container_names": ["web"],
-        "target_container_name": "web",
-        "target_container_found": True,
-        "service_names": ["frontend"],
-        "hpa_names": ["frontend"],
-        "pvc_claims_by_container": {"web": []},
-        "target_container_pvc_claims": [],
-        "has_outage_tools": True,
-    }
+    engine.k8s.inspect_deployment_capabilities.return_value = make_capabilities(
+        container_names=["web"],
+        target_container_name="web",
+        target_container_found=True,
+        service_names=["frontend"],
+        hpa_names=["frontend"],
+        pvc_mounts_by_container={"web": []},
+        has_outage_tools=True,
+    )
 
     await engine.start_simulation(sample_scenario)
     await engine.background_task
@@ -360,16 +380,15 @@ async def test_engine_manifestation_timeout(sample_scenario):
             },
         }
     }
-    engine.k8s.inspect_deployment_capabilities.return_value = {
-        "container_names": ["web"],
-        "target_container_name": "web",
-        "target_container_found": True,
-        "service_names": ["frontend"],
-        "hpa_names": ["frontend"],
-        "pvc_claims_by_container": {"web": []},
-        "target_container_pvc_claims": [],
-        "has_outage_tools": True,
-    }
+    engine.k8s.inspect_deployment_capabilities.return_value = make_capabilities(
+        container_names=["web"],
+        target_container_name="web",
+        target_container_found=True,
+        service_names=["frontend"],
+        hpa_names=["frontend"],
+        pvc_mounts_by_container={"web": []},
+        has_outage_tools=True,
+    )
 
     # Simulate Kubernetes evidence appearing, but the corresponding alert never firing.
     engine.k8s.list_namespaced_replica_set.return_value = {"items": []}
@@ -432,16 +451,13 @@ async def test_engine_allows_fault_when_tools_will_be_injected(sample_scenario):
             },
         }
     }
-    engine.k8s.inspect_deployment_capabilities.return_value = {
-        "container_names": ["web"],
-        "target_container_name": "web",
-        "target_container_found": True,
-        "service_names": ["cartservice"],
-        "hpa_names": [],
-        "pvc_claims_by_container": {"web": []},
-        "target_container_pvc_claims": [],
-        "has_outage_tools": False,
-    }
+    engine.k8s.inspect_deployment_capabilities.return_value = make_capabilities(
+        container_names=["web"],
+        target_container_name="web",
+        target_container_found=True,
+        service_names=["cartservice"],
+        pvc_mounts_by_container={"web": []},
+    )
     engine.k8s.get_failing_pod_status.return_value = "Simulated Crash"
     engine.k8s.wait_for_deployment_ready.return_value = True
     engine.k8s.list_namespaced_replica_set.return_value = {"items": []}
@@ -468,12 +484,12 @@ def test_build_alert_matchers_for_pod_state_fault():
 
     matchers = engine._build_alert_matchers(
         scenario,
-        {
-            "target_container_name": "server",
-            "service_names": ["adservice"],
-            "hpa_names": [],
-            "target_container_pvc_claims": [],
-        },
+        make_capabilities(
+            container_names=["server"],
+            target_container_name="server",
+            target_container_found=True,
+            service_names=["adservice"],
+        ),
     )
 
     assert matchers == {
@@ -501,16 +517,13 @@ async def test_engine_uses_targeted_alert_matchers(sample_scenario):
             },
         }
     }
-    engine.k8s.inspect_deployment_capabilities.return_value = {
-        "container_names": ["web"],
-        "target_container_name": "web",
-        "target_container_found": True,
-        "service_names": ["frontend"],
-        "hpa_names": [],
-        "pvc_claims_by_container": {"web": []},
-        "target_container_pvc_claims": [],
-        "has_outage_tools": False,
-    }
+    engine.k8s.inspect_deployment_capabilities.return_value = make_capabilities(
+        container_names=["web"],
+        target_container_name="web",
+        target_container_found=True,
+        service_names=["frontend"],
+        pvc_mounts_by_container={"web": []},
+    )
     engine.k8s.get_failing_pod_status.return_value = "Simulated Crash"
     engine.k8s.wait_for_deployment_ready.return_value = True
     engine.k8s.list_namespaced_replica_set.return_value = {"items": []}
@@ -580,18 +593,12 @@ async def test_engine_auto_resolves_single_container_for_generic_fault():
             },
         }
     }
-    engine.k8s.inspect_deployment_capabilities.return_value = {
-        "container_names": ["server"],
-        "target_container_name": None,
-        "target_container_found": False,
-        "service_names": ["adservice"],
-        "hpa_names": [],
-        "pvc_claims_by_container": {"server": []},
-        "target_container_pvc_claims": [],
-        "readiness_probe_type_by_container": {"server": ReadinessProbeType.HTTP_GET},
-        "target_container_readiness_probe_type": None,
-        "has_outage_tools": False,
-    }
+    engine.k8s.inspect_deployment_capabilities.return_value = make_capabilities(
+        container_names=["server"],
+        service_names=["adservice"],
+        pvc_mounts_by_container={"server": []},
+        readiness_probe_type_by_container={"server": ReadinessProbeType.HTTP_GET},
+    )
     engine.k8s.get_failing_pod_status.return_value = "Simulated Crash"
     engine.k8s.wait_for_deployment_ready.return_value = True
     engine.k8s.list_namespaced_replica_set.return_value = {"items": []}
@@ -641,18 +648,11 @@ async def test_engine_rejects_unsupported_generic_target():
             },
         }
     }
-    engine.k8s.inspect_deployment_capabilities.return_value = {
-        "container_names": ["main"],
-        "target_container_name": None,
-        "target_container_found": False,
-        "service_names": [],
-        "hpa_names": [],
-        "pvc_claims_by_container": {"main": []},
-        "target_container_pvc_claims": [],
-        "readiness_probe_type_by_container": {"main": None},
-        "target_container_readiness_probe_type": None,
-        "has_outage_tools": False,
-    }
+    engine.k8s.inspect_deployment_capabilities.return_value = make_capabilities(
+        container_names=["main"],
+        pvc_mounts_by_container={"main": []},
+        readiness_probe_type_by_container={"main": None},
+    )
 
     await engine.start_simulation(scenario)
     await engine.background_task
@@ -699,18 +699,11 @@ async def test_start_simulation_clears_stale_undo_log():
             },
         }
     }
-    engine.k8s.inspect_deployment_capabilities.return_value = {
-        "container_names": ["main"],
-        "target_container_name": None,
-        "target_container_found": False,
-        "service_names": [],
-        "hpa_names": [],
-        "pvc_claims_by_container": {"main": []},
-        "target_container_pvc_claims": [],
-        "readiness_probe_type_by_container": {"main": None},
-        "target_container_readiness_probe_type": None,
-        "has_outage_tools": False,
-    }
+    engine.k8s.inspect_deployment_capabilities.return_value = make_capabilities(
+        container_names=["main"],
+        pvc_mounts_by_container={"main": []},
+        readiness_probe_type_by_container={"main": None},
+    )
 
     await engine.start_simulation(scenario)
     await engine.background_task
@@ -752,18 +745,14 @@ async def test_engine_rejects_endpoints_not_ready_for_grpc_probe():
             },
         }
     }
-    engine.k8s.inspect_deployment_capabilities.return_value = {
-        "container_names": ["server"],
-        "target_container_name": "server",
-        "target_container_found": True,
-        "service_names": ["adservice"],
-        "hpa_names": [],
-        "pvc_claims_by_container": {"server": []},
-        "target_container_pvc_claims": [],
-        "readiness_probe_type_by_container": {"server": ReadinessProbeType.GRPC},
-        "target_container_readiness_probe_type": ReadinessProbeType.GRPC,
-        "has_outage_tools": False,
-    }
+    engine.k8s.inspect_deployment_capabilities.return_value = make_capabilities(
+        container_names=["server"],
+        target_container_name="server",
+        target_container_found=True,
+        service_names=["adservice"],
+        pvc_mounts_by_container={"server": []},
+        readiness_probe_type_by_container={"server": ReadinessProbeType.GRPC},
+    )
 
     await engine.start_simulation(scenario)
     await engine.background_task
@@ -799,18 +788,12 @@ async def test_engine_auto_sets_default_exec_command_for_generic_endpoints_not_r
             },
         }
     }
-    engine.k8s.inspect_deployment_capabilities.return_value = {
-        "container_names": ["server"],
-        "target_container_name": None,
-        "target_container_found": False,
-        "service_names": ["frontend"],
-        "hpa_names": [],
-        "pvc_claims_by_container": {"server": []},
-        "target_container_pvc_claims": [],
-        "readiness_probe_type_by_container": {"server": ReadinessProbeType.HTTP_GET},
-        "target_container_readiness_probe_type": None,
-        "has_outage_tools": False,
-    }
+    engine.k8s.inspect_deployment_capabilities.return_value = make_capabilities(
+        container_names=["server"],
+        service_names=["frontend"],
+        pvc_mounts_by_container={"server": []},
+        readiness_probe_type_by_container={"server": ReadinessProbeType.HTTP_GET},
+    )
     engine.k8s.wait_for_deployment_ready.return_value = True
     engine.k8s.list_namespaced_replica_set.return_value = {"items": []}
     with patch("engine.FAULTS") as faults:
@@ -861,26 +844,21 @@ async def test_engine_auto_resolves_single_pvc_for_pvc_full():
             },
         }
     }
-    engine.k8s.inspect_deployment_capabilities.return_value = {
-        "container_names": ["server"],
-        "target_container_name": None,
-        "target_container_found": False,
-        "service_names": ["frontend"],
-        "hpa_names": ["frontend"],
-        "pvc_claims_by_container": {
+    engine.k8s.inspect_deployment_capabilities.return_value = make_capabilities(
+        container_names=["server"],
+        service_names=["frontend"],
+        hpa_names=["frontend"],
+        pvc_mounts_by_container={
             "server": [
-                {
-                    "volume_name": "frontend-data",
-                    "mount_path": "/mnt/data",
-                    "claim_name": "frontend-data",
-                }
+                PvcMount(
+                    volume_name="frontend-data",
+                    mount_path="/mnt/data",
+                    claim_name="frontend-data",
+                )
             ]
         },
-        "target_container_pvc_claims": [],
-        "readiness_probe_type_by_container": {"server": ReadinessProbeType.HTTP_GET},
-        "target_container_readiness_probe_type": None,
-        "has_outage_tools": False,
-    }
+        readiness_probe_type_by_container={"server": ReadinessProbeType.HTTP_GET},
+    )
     engine.k8s.wait_for_deployment_ready.return_value = True
     engine.k8s.list_namespaced_replica_set.return_value = {"items": []}
     with patch("engine.FAULTS") as faults:

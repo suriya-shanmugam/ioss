@@ -4,6 +4,7 @@ import httpx
 import pytest
 from httpx import ASGITransport
 
+from orchestrator_types import DeploymentCapabilities
 from server import app, engine
 
 
@@ -48,16 +49,14 @@ def reset_engine():
             "availableReplicas": 1,
         },
     }
-    engine.k8s.inspect_deployment_capabilities.return_value = {
-        "container_names": ["web"],
-        "target_container_name": "web",
-        "target_container_found": True,
-        "service_names": ["test-app"],
-        "hpa_names": [],
-        "pvc_claims_by_container": {"web": []},
-        "target_container_pvc_claims": [],
-        "has_outage_tools": True,
-    }
+    engine.k8s.inspect_deployment_capabilities.return_value = DeploymentCapabilities(
+        container_names=["web"],
+        target_container_name="web",
+        target_container_found=True,
+        service_names=["test-app"],
+        pvc_mounts_by_container={"web": []},
+        has_outage_tools=True,
+    )
     engine.k8s.get_failing_pod_status.return_value = "Simulated Crash"
     engine.k8s.list_namespaced_replica_set.return_value = {"items": []}
 
