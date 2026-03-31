@@ -22,6 +22,7 @@ from orchestrator_types import (
     DeploymentCapabilities,
     FaultType,
     ReadinessProbeType,
+    ScenarioExecutionPlan,
     SimulationBaseline,
     TargetKind,
 )
@@ -65,6 +66,7 @@ class ScenarioEngine:
         # Kubernetes integration
         self.k8s = K8sManager()
         self.grafana = GrafanaAlertMonitor()
+        self.execution_plan: ScenarioExecutionPlan | None = None
         self.baseline: SimulationBaseline | None = None
 
     async def initialize(self):
@@ -89,6 +91,7 @@ class ScenarioEngine:
         self.current_simulation_id = str(uuid.uuid4())
         self.current_scenario = scenario
         self._event_queue = asyncio.Queue()
+        self.execution_plan = None
         self.baseline = None
 
         # Start the state machine in the background
@@ -265,6 +268,84 @@ class ScenarioEngine:
 
         return matchers
 
+    def _build_simulation_baseline(
+        self,
+        target_name: str,
+        target_ns: str,
+        baseline_dep: dict,
+        resolved_container_name: str | None,
+    ) -> SimulationBaseline:
+        original_image = None
+        original_command = None
+        original_resources = None
+        original_readiness_probe = None
+        for container in (
+            baseline_dep.get("spec", {}).get("template", {}).get("spec", {}).get("containers", [])
+        ):
+            if container.get("name") == resolved_container_name:
+                original_image = container.get("image")
+                original_command = container.get("command")
+                original_resources = container.get("resources")
+                original_readiness_probe = container.get("readinessProbe")
+                break
+
+        return SimulationBaseline(
+            name=target_name,
+            namespace=target_ns,
+            original_image=original_image,
+            original_command=original_command,
+            original_resources=original_resources,
+            original_readiness_probe=original_readiness_probe,
+            original_template_spec=baseline_dep.get("spec", {}).get("template", {}).get("spec", {}),
+            expected_replicas=baseline_dep.get("spec", {}).get("replicas", 1),
+            alert_matchers=AlertMatcher(),
+            resolved_target_container_name=resolved_container_name,
+        )
+
+    async def _prepare_execution_plan(
+        self, scen: ScenarioDef, baseline_dep: dict
+    ) -> ScenarioExecutionPlan:
+        target_name = scen.target.name
+        target_ns = scen.target.namespace
+        alert_name = self.grafana.alert_name_for_fault(scen.fault.type)
+        requested_container_name = scen.fault.parameters.container_name
+        capabilities = await self.k8s.inspect_deployment_capabilities(
+            target_name,
+            target_ns,
+            target_container_name=requested_container_name,
+            deployment=baseline_dep,
+        )
+        resolved_container_name = self._resolve_target_container_name(scen, capabilities)
+        capabilities.target_container_name = resolved_container_name
+        capabilities.target_container_found = (
+            resolved_container_name in capabilities.container_names
+        )
+        resolved_parameters = self._resolve_fault_parameters(scen, capabilities)
+        scen.fault.parameters = resolved_parameters
+        self._validate_scenario_capabilities(scen, capabilities)
+        alert_matchers = self._build_alert_matchers(scen, capabilities)
+        baseline = self._build_simulation_baseline(
+            target_name, target_ns, baseline_dep, resolved_container_name
+        )
+        baseline.alert_matchers = alert_matchers
+
+        return ScenarioExecutionPlan(
+            fault_type=scen.fault.type,
+            target_name=target_name,
+            target_namespace=target_ns,
+            target_container_name=resolved_container_name,
+            capabilities=capabilities,
+            parameters=resolved_parameters,
+            alert_name=alert_name,
+            alert_matchers=alert_matchers,
+            baseline=baseline,
+        )
+
+    def _require_execution_plan(self) -> ScenarioExecutionPlan:
+        if self.execution_plan is None:
+            raise RuntimeError("Simulation execution plan is not initialized.")
+        return self.execution_plan
+
     async def _state_baseline_check(self) -> SimulationStatus:
         scen = self.current_scenario
         target_name = scen.target.name
@@ -281,118 +362,66 @@ class ScenarioEngine:
         )
 
         baseline_dep = await self.k8s.get_deployment(target_name, target_ns)
-        requested_container_name = scen.fault.parameters.container_name
-        capabilities = await self.k8s.inspect_deployment_capabilities(
-            target_name,
-            target_ns,
-            target_container_name=requested_container_name,
-            deployment=baseline_dep,
-        )
-        resolved_container_name = self._resolve_target_container_name(scen, capabilities)
-        capabilities.target_container_name = resolved_container_name
-        capabilities.target_container_found = (
-            resolved_container_name in capabilities.container_names
-        )
-        scen.fault.parameters = self._resolve_fault_parameters(scen, capabilities)
-        self._validate_scenario_capabilities(scen, capabilities)
-        alert_matchers = self._build_alert_matchers(scen, capabilities)
+        plan = await self._prepare_execution_plan(scen, baseline_dep)
 
-        if await self.grafana.is_alert_firing(alert_name, matchers=alert_matchers):
+        if await self.grafana.is_alert_firing(alert_name, matchers=plan.alert_matchers):
             raise Exception(
                 f"Grafana alert '{alert_name}' is already firing for target '{target_name}' before injection. "
                 "Refusing to start from an unknown state."
             )
 
-        original_image = None
-        for c in (
-            baseline_dep.get("spec", {}).get("template", {}).get("spec", {}).get("containers", [])
-        ):
-            if c.get("name") == resolved_container_name:
-                original_image = c.get("image")
-                break
-
-        # Extract current command and resources if they exist
-        original_command = None
-        original_resources = None
-        original_readiness_probe = None
-        for c in (
-            baseline_dep.get("spec", {}).get("template", {}).get("spec", {}).get("containers", [])
-        ):
-            if c.get("name") == resolved_container_name:
-                original_command = c.get("command")
-                original_resources = c.get("resources")
-                original_readiness_probe = c.get("readinessProbe")
-                break
-
-        # Store in local memory for teardown
-        self.baseline = SimulationBaseline(
-            name=target_name,
-            namespace=target_ns,
-            original_image=original_image,
-            original_command=original_command,
-            original_resources=original_resources,
-            original_readiness_probe=original_readiness_probe,
-            original_template_spec=baseline_dep.get("spec", {}).get("template", {}).get("spec", {}),
-            expected_replicas=baseline_dep.get("spec", {}).get("replicas", 1),
-            alert_matchers=alert_matchers,
-            resolved_target_container_name=resolved_container_name,
-        )
+        self.execution_plan = plan
+        self.baseline = plan.baseline
         return SimulationStatus.INJECTING
 
     async def _state_injecting(self) -> SimulationStatus:
-        scen = self.current_scenario
-        target_name = scen.target.name
-        target_ns = scen.target.namespace
-        target_container_name = (
-            self.baseline.resolved_target_container_name if self.baseline else None
-        )
+        plan = self._require_execution_plan()
 
         await self._publish_event(
-            SimulationStatus.INJECTING, f"Injecting fault type {scen.fault.type}..."
+            SimulationStatus.INJECTING, f"Injecting fault type {plan.fault_type}..."
         )
 
-        injector = FAULTS.get(scen.fault.type)
+        injector = FAULTS.get(plan.fault_type)
         if not injector:
             await self._publish_event(
-                SimulationStatus.FAILED, f"Unsupported fault type {scen.fault.type}"
+                SimulationStatus.FAILED, f"Unsupported fault type {plan.fault_type}"
             )
             return SimulationStatus.FAILED
 
-        patch = injector.get_injection_patch(target_container_name, scen.fault.parameters)
+        patch = injector.get_injection_patch(plan.target_container_name, plan.parameters)
         if patch is None:
             await self._publish_event(
-                SimulationStatus.FAILED, f"Failed to generate patch for fault {scen.fault.type}"
+                SimulationStatus.FAILED, f"Failed to generate patch for fault {plan.fault_type}"
             )
             return SimulationStatus.FAILED
 
         await self._publish_event(
             SimulationStatus.INJECTING,
-            f"Executing: Patching deployment {target_name} via {scen.fault.type} injector",
+            f"Executing: Patching deployment {plan.target_name} via {plan.fault_type} injector",
         )
-        await self.k8s.patch_deployment(target_name, target_ns, patch)
+        await self.k8s.patch_deployment(plan.target_name, plan.target_namespace, patch)
 
         return SimulationStatus.WAITING
 
     async def _state_waiting_manifestation(self, cancel_event: asyncio.Event) -> SimulationStatus:
-        scen = self.current_scenario
-        target_name = scen.target.name
-        target_ns = scen.target.namespace
-        injector = FAULTS.get(scen.fault.type)
-        alert_name = self.grafana.alert_name_for_fault(scen.fault.type)
+        plan = self._require_execution_plan()
+        injector = FAULTS.get(plan.fault_type)
 
         await self._publish_event(
-            SimulationStatus.WAITING, f"Waiting for fault to manifest on {target_name}..."
+            SimulationStatus.WAITING, f"Waiting for fault to manifest on {plan.target_name}..."
         )
 
         # We'll allow up to 2 minutes for the fault to actually bring things down
         async def manifestation_wait_loop():
             while not cancel_event.is_set():
                 has_manifested = await injector.check_manifestation(
-                    self.k8s, target_name, target_ns, scen.fault.parameters
+                    self.k8s, plan.target_name, plan.target_namespace, plan.parameters
                 )
                 if has_manifested:
                     return "Custom injector check passed"
-                status = await self.k8s.get_failing_pod_status(target_name, target_ns)
+                status = await self.k8s.get_failing_pod_status(
+                    plan.target_name, plan.target_namespace
+                )
                 if status:
                     return status
                 await asyncio.sleep(2)
@@ -406,19 +435,20 @@ class ScenarioEngine:
                     SimulationStatus.WAITING, f"Evidence of fault: {evidence}"
                 )
                 await self._publish_event(
-                    SimulationStatus.WAITING, f"Waiting for Grafana alert {alert_name} to fire..."
+                    SimulationStatus.WAITING,
+                    f"Waiting for Grafana alert {plan.alert_name} to fire...",
                 )
                 alert_fired = await self.grafana.wait_for_alert_state(
-                    alert_name=alert_name,
+                    alert_name=plan.alert_name,
                     should_be_firing=True,
                     timeout_seconds=ALERT_FIRE_TIMEOUT_SECONDS,
                     poll_interval_seconds=5,
-                    matchers=self.baseline.alert_matchers if self.baseline else None,
+                    matchers=plan.alert_matchers,
                 )
                 if not alert_fired:
                     await self._publish_event(
                         SimulationStatus.FAILED,
-                        f"Fault manifested in Kubernetes, but Grafana alert '{alert_name}' did not fire within {ALERT_FIRE_TIMEOUT_SECONDS} seconds.",
+                        f"Fault manifested in Kubernetes, but Grafana alert '{plan.alert_name}' did not fire within {ALERT_FIRE_TIMEOUT_SECONDS} seconds.",
                     )
                     return SimulationStatus.FAILED
                 await self._publish_event(
@@ -440,9 +470,8 @@ class ScenarioEngine:
 
     async def _state_waiting_resolution(self, cancel_event: asyncio.Event) -> SimulationStatus:
         scen = self.current_scenario
-        target_name = scen.target.name
-        target_ns = scen.target.namespace
-        injector = FAULTS.get(scen.fault.type)
+        plan = self._require_execution_plan()
+        injector = FAULTS.get(plan.fault_type)
         timeout_seconds = scen.sla_seconds
 
         await self._publish_event(
@@ -463,7 +492,7 @@ class ScenarioEngine:
                 while not cancel_event.is_set():
                     # Try custom resolution first
                     is_resolved = await injector.check_resolution(
-                        self.k8s, target_name, target_ns, scen.fault.parameters
+                        self.k8s, plan.target_name, plan.target_namespace, plan.parameters
                     )
                     if is_resolved is True:
                         return True
@@ -477,9 +506,9 @@ class ScenarioEngine:
                         local_cancel = asyncio.Event()
                         watch_task = asyncio.create_task(
                             self.k8s.wait_for_deployment_ready(
-                                target_name,
-                                target_ns,
-                                self.baseline.expected_replicas,
+                                plan.target_name,
+                                plan.target_namespace,
+                                plan.baseline.expected_replicas,
                                 local_cancel,
                             )
                         )
@@ -513,8 +542,7 @@ class ScenarioEngine:
 
     async def _state_verifying_stability(self) -> SimulationStatus:
         scen = self.current_scenario
-        target_name = scen.target.name
-        target_ns = scen.target.namespace
+        plan = self._require_execution_plan()
         stability_duration = getattr(scen, "stability_seconds", 20)
 
         await self._publish_event(
@@ -525,7 +553,9 @@ class ScenarioEngine:
 
         while asyncio.get_event_loop().time() - stability_start < stability_duration:
             # 1. Check if a pod has explicitly failed
-            failing_status = await self.k8s.get_failing_pod_status(target_name, target_ns)
+            failing_status = await self.k8s.get_failing_pod_status(
+                plan.target_name, plan.target_namespace
+            )
             if failing_status:
                 await self._publish_event(
                     SimulationStatus.WAITING,
@@ -534,7 +564,7 @@ class ScenarioEngine:
                 return SimulationStatus.WAITING
 
             # 2. Check if deployment lost its 'Ready' status (e.g. paused rollout or unavailable replicas)
-            dep = await self.k8s.get_deployment(target_name, target_ns)
+            dep = await self.k8s.get_deployment(plan.target_name, plan.target_namespace)
             status = dep.get("status", {})
             if not (
                 status.get("observedGeneration", 0) >= dep.get("metadata", {}).get("generation", 0)
@@ -557,20 +587,15 @@ class ScenarioEngine:
 
     async def _state_cleanup(self, previous_state: SimulationStatus) -> SimulationStatus:
         self.is_cleaning_up = True
-        scen = self.current_scenario
-        target_container_name = (
-            self.baseline.resolved_target_container_name if self.baseline else None
-        )
-        alert_name = (
-            self.grafana.alert_name_for_fault(scen.fault.type) if scen and scen.fault else None
-        )
+        plan = self.execution_plan
+        alert_name = plan.alert_name if plan else None
 
         await self._publish_event(
             SimulationStatus.CLEANING_UP, "Restoring target back to baseline..."
         )
 
-        if self.baseline:
-            injector = FAULTS.get(scen.fault.type) if scen and scen.fault else None
+        if plan:
+            injector = FAULTS.get(plan.fault_type)
             if not injector:
                 await self._publish_event(
                     SimulationStatus.FAILED, "No injector found for teardown."
@@ -580,24 +605,26 @@ class ScenarioEngine:
                 if hasattr(injector, "pre_cleanup_action"):
                     await self._publish_event(
                         SimulationStatus.CLEANING_UP,
-                        f"Executing: Pre-cleanup actions for {scen.fault.type}",
+                        f"Executing: Pre-cleanup actions for {plan.fault_type}",
                     )
                     await injector.pre_cleanup_action(
                         self.k8s,
-                        self.baseline.name,
-                        self.baseline.namespace,
-                        scen.fault.parameters,
+                        plan.baseline.name,
+                        plan.baseline.namespace,
+                        plan.parameters,
                     )
 
-                cleanup_patch = injector.get_cleanup_patch(target_container_name, self.baseline)
+                cleanup_patch = injector.get_cleanup_patch(
+                    plan.target_container_name, plan.baseline
+                )
 
                 try:
                     await self._publish_event(
                         SimulationStatus.CLEANING_UP,
-                        f"Executing: Reverting deployment {self.baseline.name} via injector cleanup patch",
+                        f"Executing: Reverting deployment {plan.baseline.name} via injector cleanup patch",
                     )
                     await self.k8s.patch_deployment(
-                        self.baseline.name, self.baseline.namespace, cleanup_patch
+                        plan.baseline.name, plan.baseline.namespace, cleanup_patch
                     )
 
                     # Give the deployment controller a moment to process the patch
@@ -605,17 +632,15 @@ class ScenarioEngine:
                     await asyncio.sleep(2)
 
                     # Generic stuck replicaset cleanup
-                    stuck_identifiers = injector.get_stuck_replicaset_identifiers(
-                        scen.fault.parameters
-                    )
+                    stuck_identifiers = injector.get_stuck_replicaset_identifiers(plan.parameters)
                     if stuck_identifiers:
                         await self._publish_event(
                             SimulationStatus.CLEANING_UP,
                             f"Executing: Scanning for stuck ReplicaSets matching {stuck_identifiers}",
                         )
                         rs_list = await self.k8s.list_namespaced_replica_set(
-                            namespace=self.baseline.namespace,
-                            label_selector=f"app={self.baseline.name}",
+                            namespace=plan.baseline.namespace,
+                            label_selector=f"app={plan.baseline.name}",
                         )
                         for rs in rs_list.get("items", []):
                             rs_name = rs.get("metadata", {}).get("name")
@@ -638,7 +663,7 @@ class ScenarioEngine:
                                         f"Executing: Deleting stuck ReplicaSet {rs_name}",
                                     )
                                     await self.k8s.delete_namespaced_replica_set(
-                                        rs_name, self.baseline.namespace
+                                        rs_name, plan.baseline.namespace
                                     )
                                     break
                 except Exception as e:
@@ -653,7 +678,7 @@ class ScenarioEngine:
                 should_be_firing=False,
                 timeout_seconds=ALERT_CLEAR_TIMEOUT_SECONDS,
                 poll_interval_seconds=5,
-                matchers=self.baseline.alert_matchers if self.baseline else None,
+                matchers=plan.alert_matchers if plan else None,
             )
             if not cleared:
                 raise Exception(

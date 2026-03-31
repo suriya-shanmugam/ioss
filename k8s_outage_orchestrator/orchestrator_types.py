@@ -77,3 +77,16 @@ class AlertMatcher:
     exact_labels: dict[str, str] = field(default_factory=dict)
     label_in: dict[str, list[str]] = field(default_factory=dict)
     pod_prefixes: list[str] = field(default_factory=list)
+
+
+@dataclass
+class ScenarioExecutionPlan:
+    fault_type: FaultType
+    target_name: str
+    target_namespace: str
+    target_container_name: str | None
+    capabilities: DeploymentCapabilities
+    parameters: Any
+    alert_name: str
+    alert_matchers: AlertMatcher
+    baseline: SimulationBaseline
