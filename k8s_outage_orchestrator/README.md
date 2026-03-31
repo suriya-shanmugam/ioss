@@ -48,16 +48,19 @@ Current scenario layout:
 
 - Generic deployment scenarios:
   - [generic-crashloop.yaml](./scenarios/generic-crashloop.yaml)
+  - [generic-endpoints-not-ready.yaml](./scenarios/generic-endpoints-not-ready.yaml)
   - [generic-oomkilled.yaml](./scenarios/generic-oomkilled.yaml)
   - [generic-imagepull.yaml](./scenarios/generic-imagepull.yaml)
   - [generic-pending.yaml](./scenarios/generic-pending.yaml)
-- Frontend-specific scenarios that depend on frontend-only resources:
-  - [frontend-endpoints-not-ready.yaml](./scenarios/frontend-endpoints-not-ready.yaml)
-  - [frontend-hpa-max-replicas.yaml](./scenarios/frontend-hpa-max-replicas.yaml)
-  - [frontend-pvc-full.yaml](./scenarios/frontend-pvc-full.yaml)
+  - [generic-pvc-full.yaml](./scenarios/generic-pvc-full.yaml)
+  - [generic-hpa-max-replicas.yaml](./scenarios/generic-hpa-max-replicas.yaml)
 
-The generic scenario files are intended for supported single-container app deployments in `online-boutique`. Override `target.name` at runtime to choose the deployment.
+The generic scenario files are intended for supported app deployments in `online-boutique`. Override `target.name` at runtime to choose the deployment.
 The generic files intentionally omit `target.name`; the client must supply it.
+Some generic scenarios are still capability-gated:
+- `generic-endpoints-not-ready.yaml` requires an HTTP readiness probe and a matching Service.
+- `generic-pvc-full.yaml` requires a target container that mounts a PVC-backed volume.
+- `generic-hpa-max-replicas.yaml` requires an HPA targeting the selected deployment.
 
 ## Generic Validation Workflow
 

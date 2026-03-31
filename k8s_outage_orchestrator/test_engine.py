@@ -1,5 +1,5 @@
 import asyncio
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
@@ -587,6 +587,8 @@ async def test_engine_auto_resolves_single_container_for_generic_fault():
         "hpa_names": [],
         "pvc_claims_by_container": {"server": []},
         "target_container_pvc_claims": [],
+        "readiness_probe_type_by_container": {"server": "httpGet"},
+        "target_container_readiness_probe_type": None,
         "has_outage_tools": False,
     }
     engine.k8s.get_failing_pod_status.return_value = "Simulated Crash"
@@ -646,6 +648,8 @@ async def test_engine_rejects_unsupported_generic_target():
         "hpa_names": [],
         "pvc_claims_by_container": {"main": []},
         "target_container_pvc_claims": [],
+        "readiness_probe_type_by_container": {"main": None},
+        "target_container_readiness_probe_type": None,
         "has_outage_tools": False,
     }
 
@@ -654,3 +658,242 @@ async def test_engine_rejects_unsupported_generic_target():
 
     engine.k8s.patch_deployment.assert_not_called()
     assert engine.status == SimulationStatus.COMPLETED
+
+
+@pytest.mark.asyncio
+async def test_start_simulation_clears_stale_undo_log():
+    scenario = ScenarioDef(
+        schema_version="v1alpha1",
+        name="generic-crashloop",
+        outage_type=OutageType.RESOLVABLE,
+        sla_seconds=2,
+        stability_seconds=0,
+        target=Target(kind="Deployment", name="loadgenerator", namespace="testing"),
+        fault=Fault(
+            type="CrashLoopBackOff",
+            parameters={
+                "crash_command": [
+                    "/tools/busybox",
+                    "sh",
+                    "-c",
+                    "echo 'Crashing...'; sleep 1; exit 1",
+                ],
+            },
+        ),
+    )
+    engine = ScenarioEngine()
+    engine.undo_log = {"name": "stale-deployment", "namespace": "testing"}
+    engine.grafana = AsyncMock()
+    engine.grafana.alert_name_for_fault = Mock(return_value="PodCrashLoopBackOff")
+    engine.grafana.is_alert_firing.return_value = False
+    engine.grafana.wait_for_alert_state.return_value = True
+    engine.k8s = AsyncMock()
+    engine.k8s.get_deployment.return_value = {
+        "spec": {
+            "selector": {"matchLabels": {"app": "loadgenerator"}},
+            "replicas": 1,
+            "template": {
+                "metadata": {"labels": {"app": "loadgenerator"}},
+                "spec": {"containers": [{"name": "main", "image": "nginx:good"}]},
+            },
+        }
+    }
+    engine.k8s.inspect_deployment_capabilities.return_value = {
+        "container_names": ["main"],
+        "target_container_name": None,
+        "target_container_found": False,
+        "service_names": [],
+        "hpa_names": [],
+        "pvc_claims_by_container": {"main": []},
+        "target_container_pvc_claims": [],
+        "readiness_probe_type_by_container": {"main": None},
+        "target_container_readiness_probe_type": None,
+        "has_outage_tools": False,
+    }
+
+    await engine.start_simulation(scenario)
+    await engine.background_task
+
+    engine.k8s.patch_deployment.assert_not_called()
+    assert engine.undo_log == {}
+
+
+@pytest.mark.asyncio
+async def test_engine_rejects_endpoints_not_ready_for_grpc_probe():
+    scenario = ScenarioDef(
+        schema_version="v1alpha1",
+        name="grpc-endpoints-not-ready",
+        outage_type=OutageType.RESOLVABLE,
+        sla_seconds=2,
+        stability_seconds=0,
+        target=Target(kind="Deployment", name="adservice", namespace="testing"),
+        fault=Fault(
+            type="EndpointsNotReady",
+            parameters={
+                "container_name": "server",
+                "exec_command": ["/tools/busybox", "sh", "-c", "exit 1"],
+            },
+        ),
+    )
+    engine = ScenarioEngine()
+    engine.grafana = AsyncMock()
+    engine.grafana.alert_name_for_fault = Mock(return_value="PodEndpointsNotReady")
+    engine.grafana.is_alert_firing.return_value = False
+    engine.grafana.wait_for_alert_state.return_value = True
+    engine.k8s = AsyncMock()
+    engine.k8s.get_deployment.return_value = {
+        "spec": {
+            "selector": {"matchLabels": {"app": "adservice"}},
+            "replicas": 1,
+            "template": {
+                "metadata": {"labels": {"app": "adservice"}},
+                "spec": {"containers": [{"name": "server", "image": "nginx:good"}]},
+            },
+        }
+    }
+    engine.k8s.inspect_deployment_capabilities.return_value = {
+        "container_names": ["server"],
+        "target_container_name": "server",
+        "target_container_found": True,
+        "service_names": ["adservice"],
+        "hpa_names": [],
+        "pvc_claims_by_container": {"server": []},
+        "target_container_pvc_claims": [],
+        "readiness_probe_type_by_container": {"server": "grpc"},
+        "target_container_readiness_probe_type": "grpc",
+        "has_outage_tools": False,
+    }
+
+    await engine.start_simulation(scenario)
+    await engine.background_task
+
+    engine.k8s.patch_deployment.assert_not_called()
+    assert engine.status == SimulationStatus.COMPLETED
+
+
+@pytest.mark.asyncio
+async def test_engine_auto_sets_default_exec_command_for_generic_endpoints_not_ready():
+    scenario = ScenarioDef(
+        schema_version="v1alpha1",
+        name="generic-endpoints-not-ready",
+        outage_type=OutageType.RESOLVABLE,
+        sla_seconds=2,
+        stability_seconds=0,
+        target=Target(kind="Deployment", name="frontend", namespace="testing"),
+        fault=Fault(type="EndpointsNotReady", parameters={}),
+    )
+    engine = ScenarioEngine()
+    engine.grafana = AsyncMock()
+    engine.grafana.alert_name_for_fault = Mock(return_value="PodEndpointsNotReady")
+    engine.grafana.is_alert_firing.return_value = False
+    engine.grafana.wait_for_alert_state.return_value = True
+    engine.k8s = AsyncMock()
+    engine.k8s.get_deployment.return_value = {
+        "spec": {
+            "selector": {"matchLabels": {"app": "frontend"}},
+            "replicas": 1,
+            "template": {
+                "metadata": {"labels": {"app": "frontend"}},
+                "spec": {"containers": [{"name": "server", "image": "nginx:good"}]},
+            },
+        }
+    }
+    engine.k8s.inspect_deployment_capabilities.return_value = {
+        "container_names": ["server"],
+        "target_container_name": None,
+        "target_container_found": False,
+        "service_names": ["frontend"],
+        "hpa_names": [],
+        "pvc_claims_by_container": {"server": []},
+        "target_container_pvc_claims": [],
+        "readiness_probe_type_by_container": {"server": "httpGet"},
+        "target_container_readiness_probe_type": None,
+        "has_outage_tools": False,
+    }
+    engine.k8s.wait_for_deployment_ready.return_value = True
+    engine.k8s.list_namespaced_replica_set.return_value = {"items": []}
+    with patch("engine.FAULTS") as faults:
+        injector = Mock()
+        injector.get_injection_patch.return_value = {"spec": {"template": {"spec": {}}}}
+        injector.get_cleanup_patch.return_value = {"spec": {"template": {"spec": {}}}}
+        injector.check_manifestation = AsyncMock(return_value=True)
+        injector.check_resolution = AsyncMock(return_value=None)
+        injector.get_stuck_replicaset_identifiers.return_value = None
+        injector.pre_cleanup_action = AsyncMock()
+        faults.get.return_value = injector
+
+        await engine.start_simulation(scenario)
+        await engine.background_task
+
+        assert scenario.fault.parameters["exec_command"] == [
+            "/tools/busybox",
+            "sh",
+            "-c",
+            "exit 1",
+        ]
+
+
+@pytest.mark.asyncio
+async def test_engine_auto_resolves_single_pvc_for_pvc_full():
+    scenario = ScenarioDef(
+        schema_version="v1alpha1",
+        name="generic-pvc-full",
+        outage_type=OutageType.RESOLVABLE,
+        sla_seconds=2,
+        stability_seconds=0,
+        target=Target(kind="Deployment", name="frontend", namespace="testing"),
+        fault=Fault(type="PVCFull", parameters={}),
+    )
+    engine = ScenarioEngine()
+    engine.grafana = AsyncMock()
+    engine.grafana.alert_name_for_fault = Mock(return_value="PVCFull")
+    engine.grafana.is_alert_firing.return_value = False
+    engine.grafana.wait_for_alert_state.return_value = True
+    engine.k8s = AsyncMock()
+    engine.k8s.get_deployment.return_value = {
+        "spec": {
+            "selector": {"matchLabels": {"app": "frontend"}},
+            "replicas": 1,
+            "template": {
+                "metadata": {"labels": {"app": "frontend"}},
+                "spec": {"containers": [{"name": "server", "image": "nginx:good"}]},
+            },
+        }
+    }
+    engine.k8s.inspect_deployment_capabilities.return_value = {
+        "container_names": ["server"],
+        "target_container_name": None,
+        "target_container_found": False,
+        "service_names": ["frontend"],
+        "hpa_names": ["frontend"],
+        "pvc_claims_by_container": {
+            "server": [
+                {
+                    "volume_name": "frontend-data",
+                    "mount_path": "/mnt/data",
+                    "claim_name": "frontend-data",
+                }
+            ]
+        },
+        "target_container_pvc_claims": [],
+        "readiness_probe_type_by_container": {"server": "httpGet"},
+        "target_container_readiness_probe_type": None,
+        "has_outage_tools": False,
+    }
+    engine.k8s.wait_for_deployment_ready.return_value = True
+    engine.k8s.list_namespaced_replica_set.return_value = {"items": []}
+    with patch("engine.FAULTS") as faults:
+        pvc_injector = Mock()
+        pvc_injector.get_injection_patch.return_value = {"spec": {"template": {"spec": {}}}}
+        pvc_injector.get_cleanup_patch.return_value = {"spec": {"template": {"spec": {}}}}
+        pvc_injector.check_manifestation = AsyncMock(return_value=True)
+        pvc_injector.check_resolution = AsyncMock(return_value=None)
+        pvc_injector.get_stuck_replicaset_identifiers.return_value = None
+        pvc_injector.pre_cleanup_action = AsyncMock()
+        faults.get.return_value = pvc_injector
+
+        await engine.start_simulation(scenario)
+        await engine.background_task
+
+        assert scenario.fault.parameters["volume_name"] == "frontend-data"
+        assert scenario.fault.parameters["mount_path"] == "/mnt/data"

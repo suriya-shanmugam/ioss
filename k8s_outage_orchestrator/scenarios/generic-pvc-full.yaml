@@ -1,0 +1,13 @@
+schema_version: "v1alpha1"
+name: "generic-pvc-full"
+description: "Simulate a full PVC on a supported workload that mounts exactly one PVC-backed volume."
+outage_type: "resolvable"
+sla_seconds: 15
+
+target:
+  kind: "Deployment"
+  namespace: "online-boutique"
+
+fault:
+  type: "PVCFull"
+  parameters: {}
