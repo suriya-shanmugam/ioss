@@ -98,3 +98,52 @@ variable "ghcr_token" {
   sensitive   = true
   default     = "" # Set in terraform.tfvars if GHCR auth is required
 }
+
+variable "google_api_key" {
+  description = "Google API key for Gemini (ioss-agent)"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "loki_datasource_uid" {
+  description = "Grafana Loki datasource UID for the agent"
+  type        = string
+  default     = ""
+}
+
+variable "prometheus_datasource_uid" {
+  description = "Grafana Prometheus datasource UID for the agent"
+  type        = string
+  default     = ""
+}
+
+variable "ioss_agent_grafana_mcp_url" {
+  description = "Optional Grafana MCP SSE URL for the agent. Default (null): in-cluster Helm service URL."
+  type        = string
+  nullable    = true
+  default     = null
+
+  validation {
+    condition     = var.ioss_agent_grafana_mcp_url == null || length(var.ioss_agent_grafana_mcp_url) > 0
+    error_message = "Use null for the default URL; empty string is not allowed."
+  }
+}
+
+variable "ioss_agent_kubernetes_mcp_url" {
+  description = "Optional Kubernetes MCP SSE URL for the agent. Default (null): in-cluster kubernetes-mcp-server URL."
+  type        = string
+  nullable    = true
+  default     = null
+
+  validation {
+    condition     = var.ioss_agent_kubernetes_mcp_url == null || length(var.ioss_agent_kubernetes_mcp_url) > 0
+    error_message = "Use null for the default URL; empty string is not allowed."
+  }
+}
+
+variable "ioss_agent_create_public_ingress" {
+  description = "Expose ioss-agent on its own internet-facing ALB (separate from main IOSS ingress)"
+  type        = bool
+  default     = false
+}

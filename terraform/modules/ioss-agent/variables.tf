@@ -1,0 +1,74 @@
+variable "namespace" {
+  description = "Kubernetes namespace for the agent"
+  type        = string
+  default     = "default"
+}
+
+variable "agent_source_path" {
+  description = "Path to ioss-agent/agent-backend (contains Dockerfile)"
+  type        = string
+}
+
+variable "replicas" {
+  type    = number
+  default = 1
+}
+
+variable "create_public_ingress" {
+  description = "When true, create an ALB Ingress (separate ALB from main IOSS app unless you merge rules manually)"
+  type        = bool
+  default     = false
+}
+
+variable "grafana_mcp_url" {
+  description = "Grafana MCP SSE URL (Loki/Prometheus tools)"
+  type        = string
+}
+
+variable "kubernetes_mcp_url" {
+  description = "Kubernetes MCP SSE URL (cluster inspection tools)"
+  type        = string
+}
+
+variable "google_api_key" {
+  type      = string
+  sensitive = true
+}
+
+variable "loki_datasource_uid" {
+  type = string
+}
+
+variable "prometheus_datasource_uid" {
+  type = string
+}
+
+variable "supervisor_model" {
+  type    = string
+  default = "gemini-3.0-flash"
+}
+
+variable "worker_model" {
+  type    = string
+  default = "gemini-2.5-flash"
+}
+
+variable "log_service_name" {
+  type    = string
+  default = "payment-service"
+}
+
+variable "log_query_limit" {
+  type    = string
+  default = "10"
+}
+
+variable "log_level" {
+  type    = string
+  default = "INFO"
+}
+
+variable "model_temperature" {
+  type    = string
+  default = "0"
+}

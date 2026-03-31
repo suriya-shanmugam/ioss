@@ -18,3 +18,13 @@ output "ioss_public_url" {
   description = "Public URL for the IOSS Frontend"
   value       = module.ioss.frontend_public_url
 }
+
+output "ioss_agent_internal_url" {
+  description = "Cluster-internal URL for the IOSS agent API"
+  value       = module.ioss_agent.internal_base_url
+}
+
+output "ioss_agent_public_url" {
+  description = "Public URL when ioss_agent_create_public_ingress is true"
+  value       = module.ioss_agent.public_url
+}

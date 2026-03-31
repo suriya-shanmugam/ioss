@@ -273,7 +273,7 @@ resource "kubernetes_deployment" "backend" {
         service_account_name = kubernetes_service_account.backend.metadata[0].name
         container {
           name  = "backend"
-          image = docker_image.backend.repo_digest
+          image = docker_registry_image.backend_push.name
           port {
             container_port = 9005
           }
@@ -348,7 +348,7 @@ resource "kubernetes_deployment" "frontend" {
       spec {
         container {
           name  = "frontend"
-          image = docker_image.frontend.repo_digest
+          image = docker_registry_image.frontend_push.name
           port {
             container_port = 80
           }

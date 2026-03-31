@@ -3,6 +3,7 @@
 #
 # Prerequisites:
 #   - Grafana MCP Server deployed and accessible
+#   - Kubernetes MCP Server deployed and accessible
 #   - Loki and Prometheus datasources configured in Grafana
 #   - Google API Key for Gemini models
 #
@@ -51,6 +52,9 @@ stringData:
   # For Minikube: Use the NodePort URL (e.g., http://192.168.49.2:30080/sse)
   # For in-cluster: Use service DNS (e.g., http://mcp-grafana.default.svc.cluster.local:8000/sse)
   GRAFANA_MCP_URL: "http://mcp-grafana.default.svc.cluster.local:8000/sse"
+
+  # Required: Kubernetes MCP Server URL (SSE)
+  KUBERNETES_MCP_URL: "http://kubernetes-mcp-server.default.svc.cluster.local:8080/sse"
 
   # Required: Loki datasource UID from Grafana
   LOKI_DATASOURCE_UID: "ef3dizthbw4xsf"
@@ -115,6 +119,11 @@ spec:
             secretKeyRef:
               name: ioss-agent-secrets
               key: PROMETHEUS_DATASOURCE_UID
+        - name: KUBERNETES_MCP_URL
+          valueFrom:
+            secretKeyRef:
+              name: ioss-agent-secrets
+              key: KUBERNETES_MCP_URL
 
         # Resource limits
         resources:

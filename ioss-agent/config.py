@@ -9,7 +9,7 @@ from typing import Optional
 
 @dataclass
 class GrafanaConfig:
-    """Grafana MCP Server configuration (optional)."""
+    """Grafana MCP Server configuration (logs/metrics tools)."""
     mcp_url: Optional[str] = None
     loki_datasource_uid: Optional[str] = None
     prometheus_datasource_uid: Optional[str] = None
@@ -45,8 +45,8 @@ def load_config() -> AppConfig:
 
     Required environment variables:
         - GRAFANA_MCP_URL: URL for the Grafana MCP server SSE endpoint
-        - LOKI_DATASOURCE_UID: Datasource UID for Loki in Grafana
         - KUBERNETES_MCP_URL: URL for the Kubernetes MCP server SSE endpoint
+        - LOKI_DATASOURCE_UID: Datasource UID for Loki in Grafana
         - PROMETHEUS_DATASOURCE_UID: Datasource UID for Prometheus in Grafana
 
     Optional environment variables:
@@ -59,10 +59,12 @@ def load_config() -> AppConfig:
     """
     grafana_url = os.getenv("GRAFANA_MCP_URL") or None
     k8s_url = os.getenv("KUBERNETES_MCP_URL") or None
-    if not grafana_url and not k8s_url:
+    if not grafana_url or not k8s_url:
         raise EnvironmentError(
-            "At least one MCP server URL is required. Set GRAFANA_MCP_URL and/or KUBERNETES_MCP_URL.\n"
-            "Example (Kubernetes only): export KUBERNETES_MCP_URL='http://127.0.0.1:8001/sse'"
+            "Both GRAFANA_MCP_URL and KUBERNETES_MCP_URL are required (Grafana MCP for Loki/Prometheus tools; "
+            "Kubernetes MCP for cluster tools). Example:\n"
+            "  export GRAFANA_MCP_URL='http://my-release-grafana-mcp.default.svc.cluster.local:8000/sse'\n"
+            "  export KUBERNETES_MCP_URL='http://kubernetes-mcp-server.default.svc.cluster.local:8080/sse'"
         )
 
     grafana_config = GrafanaConfig(
