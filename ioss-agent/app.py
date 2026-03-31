@@ -58,7 +58,7 @@ async def _connect_single_server(name: str, url: str) -> list:
 
 
 async def connect_to_mcp() -> list:
-    """Connect to Grafana and optionally Kubernetes MCP servers. Uses tools from any server that connects successfully."""
+    """Connect to Grafana MCP and Kubernetes MCP. Config requires both URLs; startup fails if either is missing."""
     config = get_config()
     all_tools = []
     errors = []

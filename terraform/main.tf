@@ -193,3 +193,33 @@ module "kubernetes_mcp" {
     kubernetes = kubernetes
   }
 }
+
+# -----------------------------------------------------------------------------
+# IOSS AGENT (ECR + Deployment)
+# -----------------------------------------------------------------------------
+locals {
+  ioss_agent_grafana_mcp_url_effective    = var.ioss_agent_grafana_mcp_url != null ? var.ioss_agent_grafana_mcp_url : "http://${module.grafana_mcp.release_name}-grafana-mcp.${module.grafana_mcp.namespace}.svc.cluster.local:8000/sse"
+  ioss_agent_kubernetes_mcp_url_effective = var.ioss_agent_kubernetes_mcp_url != null ? var.ioss_agent_kubernetes_mcp_url : "http://kubernetes-mcp-server.${module.kubernetes_mcp.namespace}.svc.cluster.local:8080/sse"
+}
+
+module "ioss_agent" {
+  source = "./modules/ioss-agent"
+
+  namespace = "default"
+
+  agent_source_path = "${path.module}/../ioss-agent/agent-backend"
+
+  grafana_mcp_url           = local.ioss_agent_grafana_mcp_url_effective
+  kubernetes_mcp_url        = local.ioss_agent_kubernetes_mcp_url_effective
+  google_api_key            = var.google_api_key
+  loki_datasource_uid       = var.loki_datasource_uid
+  prometheus_datasource_uid = var.prometheus_datasource_uid
+
+  create_public_ingress = var.ioss_agent_create_public_ingress
+
+  depends_on = [
+    module.ioss,
+    module.grafana_mcp,
+    module.kubernetes_mcp,
+  ]
+}
