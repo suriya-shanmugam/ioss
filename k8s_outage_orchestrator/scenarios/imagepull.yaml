@@ -1,5 +1,5 @@
 schema_version: "v1alpha1"
-name: "generic-imagepull"
+name: "imagepull"
 description: "Simulate an ImagePullBackOff on a supported single-container app deployment in online-boutique."
 outage_type: "resolvable"
 sla_seconds: 15

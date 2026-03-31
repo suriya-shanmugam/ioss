@@ -1,5 +1,5 @@
 schema_version: "v1alpha1"
-name: "generic-oom-killed"
+name: "oom-killed"
 description: "Simulate an OOMKilled container on a supported single-container app deployment in online-boutique."
 outage_type: "resolvable"
 sla_seconds: 15

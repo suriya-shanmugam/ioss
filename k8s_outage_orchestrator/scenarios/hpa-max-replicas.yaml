@@ -1,5 +1,5 @@
 schema_version: "v1alpha1"
-name: "generic-hpa-max-replicas"
+name: "hpa-max-replicas"
 description: "Simulate an HPA max-replicas condition on a workload that has an HPA targeting it."
 outage_type: "resolvable"
 sla_seconds: 15

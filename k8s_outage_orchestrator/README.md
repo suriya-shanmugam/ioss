@@ -47,20 +47,20 @@ Scenario definitions live in [scenarios/](./scenarios). Each scenario file speci
 Current scenario layout:
 
 - Generic deployment scenarios:
-  - [generic-crashloop.yaml](./scenarios/generic-crashloop.yaml)
-  - [generic-endpoints-not-ready.yaml](./scenarios/generic-endpoints-not-ready.yaml)
-  - [generic-oomkilled.yaml](./scenarios/generic-oomkilled.yaml)
-  - [generic-imagepull.yaml](./scenarios/generic-imagepull.yaml)
-  - [generic-pending.yaml](./scenarios/generic-pending.yaml)
-  - [generic-pvc-full.yaml](./scenarios/generic-pvc-full.yaml)
-  - [generic-hpa-max-replicas.yaml](./scenarios/generic-hpa-max-replicas.yaml)
+  - [crashloop.yaml](./scenarios/crashloop.yaml)
+  - [endpoints-not-ready.yaml](./scenarios/endpoints-not-ready.yaml)
+  - [oomkilled.yaml](./scenarios/oomkilled.yaml)
+  - [imagepull.yaml](./scenarios/imagepull.yaml)
+  - [pending.yaml](./scenarios/pending.yaml)
+  - [pvc-full.yaml](./scenarios/pvc-full.yaml)
+  - [hpa-max-replicas.yaml](./scenarios/hpa-max-replicas.yaml)
 
 The generic scenario files are intended for supported app deployments in `online-boutique`. Override `target.name` at runtime to choose the deployment.
 The generic files intentionally omit `target.name`; the client must supply it.
-Some generic scenarios are still capability-gated:
-- `generic-endpoints-not-ready.yaml` requires an HTTP readiness probe and a matching Service.
-- `generic-pvc-full.yaml` requires a target container that mounts a PVC-backed volume.
-- `generic-hpa-max-replicas.yaml` requires an HPA targeting the selected deployment.
+Some scenarios are still capability-gated:
+- `endpoints-not-ready.yaml` requires an HTTP readiness probe and a matching Service.
+- `pvc-full.yaml` requires a target container that mounts a PVC-backed volume.
+- `hpa-max-replicas.yaml` requires an HPA targeting the selected deployment.
 
 ## Generic Validation Workflow
 
@@ -123,7 +123,7 @@ Example generic run against `cartservice`:
 
 ```bash
 cd /home/bjacklyn/ioss/k8s_outage_orchestrator
-.venv/bin/python cli.py scenarios/generic-crashloop.yaml target.name=cartservice
+.venv/bin/python cli.py scenarios/crashloop.yaml target.name=cartservice
 ```
 
 The CLI should stream state transitions like:

@@ -546,7 +546,7 @@ async def test_engine_uses_targeted_alert_matchers(sample_scenario):
 async def test_engine_auto_resolves_single_container_for_generic_fault():
     scenario = ScenarioDef(
         schema_version="v1alpha1",
-        name="generic-crashloop",
+        name="crashloop",
         outage_type=OutageType.RESOLVABLE,
         sla_seconds=2,
         stability_seconds=0,
@@ -607,7 +607,7 @@ async def test_engine_auto_resolves_single_container_for_generic_fault():
 async def test_engine_rejects_unsupported_generic_target():
     scenario = ScenarioDef(
         schema_version="v1alpha1",
-        name="generic-crashloop-loadgenerator",
+        name="crashloop-loadgenerator",
         outage_type=OutageType.RESOLVABLE,
         sla_seconds=2,
         stability_seconds=0,
@@ -664,7 +664,7 @@ async def test_engine_rejects_unsupported_generic_target():
 async def test_start_simulation_clears_stale_undo_log():
     scenario = ScenarioDef(
         schema_version="v1alpha1",
-        name="generic-crashloop",
+        name="crashloop",
         outage_type=OutageType.RESOLVABLE,
         sla_seconds=2,
         stability_seconds=0,
@@ -775,7 +775,7 @@ async def test_engine_rejects_endpoints_not_ready_for_grpc_probe():
 async def test_engine_auto_sets_default_exec_command_for_generic_endpoints_not_ready():
     scenario = ScenarioDef(
         schema_version="v1alpha1",
-        name="generic-endpoints-not-ready",
+        name="endpoints-not-ready",
         outage_type=OutageType.RESOLVABLE,
         sla_seconds=2,
         stability_seconds=0,
@@ -837,7 +837,7 @@ async def test_engine_auto_sets_default_exec_command_for_generic_endpoints_not_r
 async def test_engine_auto_resolves_single_pvc_for_pvc_full():
     scenario = ScenarioDef(
         schema_version="v1alpha1",
-        name="generic-pvc-full",
+        name="pvc-full",
         outage_type=OutageType.RESOLVABLE,
         sla_seconds=2,
         stability_seconds=0,

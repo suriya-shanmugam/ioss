@@ -1,5 +1,5 @@
 schema_version: "v1alpha1"
-name: "generic-endpoints-not-ready"
+name: "endpoints-not-ready"
 description: "Simulate a workload staying not-ready on a supported deployment that uses an HTTP readiness probe."
 outage_type: "resolvable"
 sla_seconds: 15
