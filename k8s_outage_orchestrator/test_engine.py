@@ -5,7 +5,12 @@ import pytest
 
 from engine import ScenarioEngine
 from models import Fault, OutageType, ScenarioDef, SimulationStatus, Target
-from orchestrator_types import DeploymentCapabilities, PvcMount, ReadinessProbeType
+from orchestrator_types import (
+    DeploymentCapabilities,
+    PvcMount,
+    ReadinessProbeType,
+    SimulationBaseline,
+)
 
 
 def make_capabilities(
@@ -606,7 +611,7 @@ async def test_engine_auto_resolves_single_container_for_generic_fault():
     await engine.start_simulation(scenario)
     await engine.background_task
 
-    assert engine.undo_log["resolved_target_container_name"] == "server"
+    assert engine.baseline.resolved_target_container_name == "server"
     patch_args = engine.k8s.patch_deployment.call_args_list[0].args
     assert patch_args[2]["spec"]["template"]["spec"]["containers"][0]["name"] == "server"
 
@@ -662,7 +667,7 @@ async def test_engine_rejects_unsupported_generic_target():
 
 
 @pytest.mark.asyncio
-async def test_start_simulation_clears_stale_undo_log():
+async def test_start_simulation_clears_stale_baseline():
     scenario = ScenarioDef(
         schema_version="v1alpha1",
         name="crashloop",
@@ -683,7 +688,18 @@ async def test_start_simulation_clears_stale_undo_log():
         ),
     )
     engine = ScenarioEngine()
-    engine.undo_log = {"name": "stale-deployment", "namespace": "testing"}
+    engine.baseline = SimulationBaseline(
+        name="stale-deployment",
+        namespace="testing",
+        original_image=None,
+        original_command=None,
+        original_resources=None,
+        original_readiness_probe=None,
+        original_template_spec={},
+        expected_replicas=1,
+        alert_matchers={},
+        resolved_target_container_name=None,
+    )
     engine.grafana = AsyncMock()
     engine.grafana.alert_name_for_fault = Mock(return_value="PodCrashLoopBackOff")
     engine.grafana.is_alert_firing.return_value = False
@@ -709,7 +725,7 @@ async def test_start_simulation_clears_stale_undo_log():
     await engine.background_task
 
     engine.k8s.patch_deployment.assert_not_called()
-    assert engine.undo_log == {}
+    assert engine.baseline is None
 
 
 @pytest.mark.asyncio

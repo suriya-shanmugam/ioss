@@ -1,7 +1,7 @@
 import math
 from typing import Any, Dict
 
-from orchestrator_types import FaultType
+from orchestrator_types import FaultType, SimulationBaseline
 
 
 def _parse_memory_to_bytes(value: Any) -> int:
@@ -79,13 +79,13 @@ def _with_outage_tools(spec_patch: dict, target_container_name: str) -> dict:
     return spec_patch
 
 
-def _restore_original_template_spec(original_state: dict) -> dict:
+def _restore_original_template_spec(original_state: SimulationBaseline) -> dict:
     return {
         "spec": {
             "template": {
                 "spec": {
                     "$patch": "replace",
-                    **original_state.get("original_template_spec", {}),
+                    **original_state.original_template_spec,
                 }
             }
         }
@@ -97,7 +97,9 @@ class FaultInjector:
         """Returns the deployment patch necessary to inject the fault."""
         raise NotImplementedError
 
-    def get_cleanup_patch(self, target_container_name: str, original_state: dict) -> dict:
+    def get_cleanup_patch(
+        self, target_container_name: str, original_state: SimulationBaseline
+    ) -> dict:
         """Returns the deployment patch necessary to revert the fault."""
         raise NotImplementedError
 
@@ -140,7 +142,9 @@ class ImagePullBackOffInjector(FaultInjector):
             }
         }
 
-    def get_cleanup_patch(self, target_container_name: str, original_state: dict) -> dict:
+    def get_cleanup_patch(
+        self, target_container_name: str, original_state: SimulationBaseline
+    ) -> dict:
         return {
             "spec": {
                 "template": {
@@ -148,7 +152,7 @@ class ImagePullBackOffInjector(FaultInjector):
                         "containers": [
                             {
                                 "name": target_container_name,
-                                "image": original_state["original_image"],
+                                "image": original_state.original_image,
                             }
                         ]
                     }
@@ -182,7 +186,9 @@ class CrashLoopBackOffInjector(FaultInjector):
             target_container_name,
         )
 
-    def get_cleanup_patch(self, target_container_name: str, original_state: dict) -> dict:
+    def get_cleanup_patch(
+        self, target_container_name: str, original_state: SimulationBaseline
+    ) -> dict:
         return _restore_original_template_spec(original_state)
 
     def get_stuck_replicaset_identifiers(self, parameters: Dict[str, Any]) -> dict | None:
@@ -217,7 +223,9 @@ class PendingResourceExhaustionInjector(FaultInjector):
             }
         }
 
-    def get_cleanup_patch(self, target_container_name: str, original_state: dict) -> dict:
+    def get_cleanup_patch(
+        self, target_container_name: str, original_state: SimulationBaseline
+    ) -> dict:
         return {
             "spec": {
                 "template": {
@@ -225,7 +233,7 @@ class PendingResourceExhaustionInjector(FaultInjector):
                         "containers": [
                             {
                                 "name": target_container_name,
-                                "resources": original_state.get("original_resources"),
+                                "resources": original_state.original_resources,
                             }
                         ]
                     }
@@ -274,7 +282,9 @@ class OOMKilledInjector(FaultInjector):
             target_container_name,
         )
 
-    def get_cleanup_patch(self, target_container_name: str, original_state: dict) -> dict:
+    def get_cleanup_patch(
+        self, target_container_name: str, original_state: SimulationBaseline
+    ) -> dict:
         return _restore_original_template_spec(original_state)
 
     def get_stuck_replicaset_identifiers(self, parameters: Dict[str, Any]) -> dict | None:
@@ -311,7 +321,9 @@ class PVCFullInjector(FaultInjector):
             }
         }
 
-    def get_cleanup_patch(self, target_container_name: str, original_state: dict) -> dict:
+    def get_cleanup_patch(
+        self, target_container_name: str, original_state: SimulationBaseline
+    ) -> dict:
         # To remove the sidecar, we must provide the patch to remove it.
         # In Kubernetes patch JSON (Strategic Merge Patch), we can remove an item from a list by prefixing the name with $patch: delete
         # However, the Python client's default patch merge can be tricky with lists.
@@ -459,12 +471,10 @@ class HPAMaxReplicasReachedInjector(FaultInjector):
             }
         }
 
-    def get_cleanup_patch(self, target_container_name: str, original_state: dict) -> dict:
-        original_template_spec = original_state.get("original_template_spec")
-        if original_template_spec is None:
-            original_template_spec = (
-                original_state.get("spec", {}).get("template", {}).get("spec", {})
-            )
+    def get_cleanup_patch(
+        self, target_container_name: str, original_state: SimulationBaseline
+    ) -> dict:
+        original_template_spec = original_state.original_template_spec
         return {
             "spec": {
                 "template": {

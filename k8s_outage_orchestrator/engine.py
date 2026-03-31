@@ -15,6 +15,7 @@ from orchestrator_types import (
     DeploymentCapabilities,
     FaultType,
     ReadinessProbeType,
+    SimulationBaseline,
     TargetKind,
 )
 
@@ -57,7 +58,7 @@ class ScenarioEngine:
         # Kubernetes integration
         self.k8s = K8sManager()
         self.grafana = GrafanaAlertMonitor()
-        self.undo_log = {}  # In-memory teardown log for simplicity
+        self.baseline: SimulationBaseline | None = None
 
     async def initialize(self):
         await self.k8s.initialize()
@@ -81,7 +82,7 @@ class ScenarioEngine:
         self.current_simulation_id = str(uuid.uuid4())
         self.current_scenario = scenario
         self._event_queue = asyncio.Queue()
-        self.undo_log = {}
+        self.baseline = None
 
         # Start the state machine in the background
         self.background_task = asyncio.create_task(self._run_state_machine())
@@ -295,27 +296,27 @@ class ScenarioEngine:
                 break
 
         # Store in local memory for teardown
-        self.undo_log = {
-            "name": target_name,
-            "namespace": target_ns,
-            "original_image": original_image,
-            "original_command": original_command,
-            "original_resources": original_resources,
-            "original_readiness_probe": original_readiness_probe,
-            "original_template_spec": baseline_dep.get("spec", {})
-            .get("template", {})
-            .get("spec", {}),
-            "expected_replicas": baseline_dep.get("spec", {}).get("replicas", 1),
-            "alert_matchers": alert_matchers,
-            "resolved_target_container_name": resolved_container_name,
-        }
+        self.baseline = SimulationBaseline(
+            name=target_name,
+            namespace=target_ns,
+            original_image=original_image,
+            original_command=original_command,
+            original_resources=original_resources,
+            original_readiness_probe=original_readiness_probe,
+            original_template_spec=baseline_dep.get("spec", {}).get("template", {}).get("spec", {}),
+            expected_replicas=baseline_dep.get("spec", {}).get("replicas", 1),
+            alert_matchers=alert_matchers,
+            resolved_target_container_name=resolved_container_name,
+        )
         return SimulationStatus.INJECTING
 
     async def _state_injecting(self) -> SimulationStatus:
         scen = self.current_scenario
         target_name = scen.target.name
         target_ns = scen.target.namespace
-        target_container_name = self.undo_log.get("resolved_target_container_name")
+        target_container_name = (
+            self.baseline.resolved_target_container_name if self.baseline else None
+        )
 
         await self._publish_event(
             SimulationStatus.INJECTING, f"Injecting fault type {scen.fault.type}..."
@@ -383,7 +384,7 @@ class ScenarioEngine:
                     should_be_firing=True,
                     timeout_seconds=ALERT_FIRE_TIMEOUT_SECONDS,
                     poll_interval_seconds=5,
-                    matchers=self.undo_log.get("alert_matchers"),
+                    matchers=self.baseline.alert_matchers if self.baseline else None,
                 )
                 if not alert_fired:
                     await self._publish_event(
@@ -449,7 +450,7 @@ class ScenarioEngine:
                             self.k8s.wait_for_deployment_ready(
                                 target_name,
                                 target_ns,
-                                self.undo_log["expected_replicas"],
+                                self.baseline.expected_replicas,
                                 local_cancel,
                             )
                         )
@@ -528,7 +529,9 @@ class ScenarioEngine:
     async def _state_cleanup(self, previous_state: SimulationStatus) -> SimulationStatus:
         self.is_cleaning_up = True
         scen = self.current_scenario
-        target_container_name = self.undo_log.get("resolved_target_container_name")
+        target_container_name = (
+            self.baseline.resolved_target_container_name if self.baseline else None
+        )
         alert_name = (
             self.grafana.alert_name_for_fault(scen.fault.type) if scen and scen.fault else None
         )
@@ -537,7 +540,7 @@ class ScenarioEngine:
             SimulationStatus.CLEANING_UP, "Restoring target back to baseline..."
         )
 
-        if self.undo_log:
+        if self.baseline:
             injector = FAULTS.get(scen.fault.type) if scen and scen.fault else None
             if not injector:
                 await self._publish_event(
@@ -552,20 +555,20 @@ class ScenarioEngine:
                     )
                     await injector.pre_cleanup_action(
                         self.k8s,
-                        self.undo_log["name"],
-                        self.undo_log["namespace"],
+                        self.baseline.name,
+                        self.baseline.namespace,
                         scen.fault.parameters,
                     )
 
-                cleanup_patch = injector.get_cleanup_patch(target_container_name, self.undo_log)
+                cleanup_patch = injector.get_cleanup_patch(target_container_name, self.baseline)
 
                 try:
                     await self._publish_event(
                         SimulationStatus.CLEANING_UP,
-                        f"Executing: Reverting deployment {self.undo_log['name']} via injector cleanup patch",
+                        f"Executing: Reverting deployment {self.baseline.name} via injector cleanup patch",
                     )
                     await self.k8s.patch_deployment(
-                        self.undo_log["name"], self.undo_log["namespace"], cleanup_patch
+                        self.baseline.name, self.baseline.namespace, cleanup_patch
                     )
 
                     # Give the deployment controller a moment to process the patch
@@ -582,8 +585,8 @@ class ScenarioEngine:
                             f"Executing: Scanning for stuck ReplicaSets matching {stuck_identifiers}",
                         )
                         rs_list = await self.k8s.list_namespaced_replica_set(
-                            namespace=self.undo_log["namespace"],
-                            label_selector=f"app={self.undo_log['name']}",
+                            namespace=self.baseline.namespace,
+                            label_selector=f"app={self.baseline.name}",
                         )
                         for rs in rs_list.get("items", []):
                             rs_name = rs.get("metadata", {}).get("name")
@@ -606,7 +609,7 @@ class ScenarioEngine:
                                         f"Executing: Deleting stuck ReplicaSet {rs_name}",
                                     )
                                     await self.k8s.delete_namespaced_replica_set(
-                                        rs_name, self.undo_log["namespace"]
+                                        rs_name, self.baseline.namespace
                                     )
                                     break
                 except Exception as e:
@@ -621,7 +624,7 @@ class ScenarioEngine:
                 should_be_firing=False,
                 timeout_seconds=ALERT_CLEAR_TIMEOUT_SECONDS,
                 poll_interval_seconds=5,
-                matchers=self.undo_log.get("alert_matchers"),
+                matchers=self.baseline.alert_matchers if self.baseline else None,
             )
             if not cleared:
                 raise Exception(

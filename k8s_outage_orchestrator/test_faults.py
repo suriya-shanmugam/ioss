@@ -8,7 +8,24 @@ from faults import (
     OOMKilledInjector,
     PendingResourceExhaustionInjector,
 )
-from orchestrator_types import FaultType
+from orchestrator_types import FaultType, SimulationBaseline
+
+
+def make_baseline(**overrides):
+    defaults = dict(
+        name="frontend",
+        namespace="online-boutique",
+        original_image=None,
+        original_command=None,
+        original_resources=None,
+        original_readiness_probe=None,
+        original_template_spec={},
+        expected_replicas=1,
+        alert_matchers={},
+        resolved_target_container_name="web",
+    )
+    defaults.update(overrides)
+    return SimulationBaseline(**defaults)
 
 
 def test_fault_injector_base_not_implemented():
@@ -42,7 +59,7 @@ def test_image_pull_back_off_injector_custom():
 
 def test_image_pull_back_off_cleanup():
     injector = ImagePullBackOffInjector()
-    cleanup = injector.get_cleanup_patch("web", {"original_image": "nginx:good"})
+    cleanup = injector.get_cleanup_patch("web", make_baseline(original_image="nginx:good"))
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["image"] == "nginx:good"
 
@@ -85,11 +102,11 @@ def test_crash_loop_back_off_cleanup():
     injector = CrashLoopBackOffInjector()
     cleanup = injector.get_cleanup_patch(
         "web",
-        {
-            "original_template_spec": {
+        make_baseline(
+            original_template_spec={
                 "containers": [{"name": "web", "command": ["python", "app.py"]}]
             }
-        },
+        ),
     )
     assert cleanup["spec"]["template"]["spec"]["$patch"] == "replace"
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
@@ -99,7 +116,8 @@ def test_crash_loop_back_off_cleanup():
 def test_crash_loop_back_off_cleanup_no_command():
     injector = CrashLoopBackOffInjector()
     cleanup = injector.get_cleanup_patch(
-        "web", {"original_template_spec": {"containers": [{"name": "web", "command": None}]}}
+        "web",
+        make_baseline(original_template_spec={"containers": [{"name": "web", "command": None}]}),
     )
     assert cleanup["spec"]["template"]["spec"]["$patch"] == "replace"
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
@@ -149,7 +167,7 @@ def test_pending_resource_exhaustion_injector_custom():
 def test_pending_resource_exhaustion_cleanup():
     injector = PendingResourceExhaustionInjector()
     cleanup = injector.get_cleanup_patch(
-        "web", {"original_resources": {"limits": {"cpu": "1", "memory": "500Mi"}}}
+        "web", make_baseline(original_resources={"limits": {"cpu": "1", "memory": "500Mi"}})
     )
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["resources"] == {
@@ -159,7 +177,7 @@ def test_pending_resource_exhaustion_cleanup():
 
 def test_pending_resource_exhaustion_cleanup_none():
     injector = PendingResourceExhaustionInjector()
-    cleanup = injector.get_cleanup_patch("web", {"original_resources": None})
+    cleanup = injector.get_cleanup_patch("web", make_baseline(original_resources=None))
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["resources"] is None
 
@@ -211,8 +229,8 @@ def test_oomkilled_cleanup():
     injector = OOMKilledInjector()
     cleanup = injector.get_cleanup_patch(
         "web",
-        {
-            "original_template_spec": {
+        make_baseline(
+            original_template_spec={
                 "containers": [
                     {
                         "name": "web",
@@ -221,7 +239,7 @@ def test_oomkilled_cleanup():
                     }
                 ]
             }
-        },
+        ),
     )
     assert cleanup["spec"]["template"]["spec"]["$patch"] == "replace"
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
@@ -235,11 +253,11 @@ def test_oomkilled_cleanup_none():
     injector = OOMKilledInjector()
     cleanup = injector.get_cleanup_patch(
         "web",
-        {
-            "original_template_spec": {
+        make_baseline(
+            original_template_spec={
                 "containers": [{"name": "web", "command": None, "resources": None}]
             }
-        },
+        ),
     )
     assert cleanup["spec"]["template"]["spec"]["$patch"] == "replace"
     assert cleanup["spec"]["template"]["spec"]["containers"][0]["name"] == "web"
@@ -248,17 +266,17 @@ def test_oomkilled_cleanup_none():
 
 
 def test_faults_registry():
-    assert "ImagePullBackOff" in FAULTS
+    assert FaultType.IMAGE_PULL_BACK_OFF in FAULTS
     assert isinstance(FAULTS[FaultType.IMAGE_PULL_BACK_OFF], ImagePullBackOffInjector)
-    assert "CrashLoopBackOff" in FAULTS
+    assert FaultType.CRASH_LOOP_BACK_OFF in FAULTS
     assert isinstance(FAULTS[FaultType.CRASH_LOOP_BACK_OFF], CrashLoopBackOffInjector)
-    assert "PendingResourceExhaustion" in FAULTS
+    assert FaultType.PENDING_RESOURCE_EXHAUSTION in FAULTS
     assert isinstance(
         FAULTS[FaultType.PENDING_RESOURCE_EXHAUSTION], PendingResourceExhaustionInjector
     )
-    assert "OOMKilled" in FAULTS
+    assert FaultType.OOM_KILLED in FAULTS
     assert isinstance(FAULTS[FaultType.OOM_KILLED], OOMKilledInjector)
-    assert "PVCFull" in FAULTS
+    assert FaultType.PVC_FULL in FAULTS
     assert isinstance(FAULTS[FaultType.PVC_FULL], PVCFullInjector)
 
 
@@ -507,11 +525,11 @@ def test_endpoints_not_ready_cleanup_patch():
 
     patch = injector.get_cleanup_patch(
         "web",
-        {
-            "original_template_spec": {
+        make_baseline(
+            original_template_spec={
                 "containers": [{"name": "web", "readinessProbe": original_probe}]
             }
-        },
+        ),
     )
     probe = patch["spec"]["template"]["spec"]["containers"][0]["readinessProbe"]
     assert patch["spec"]["template"]["spec"]["$patch"] == "replace"
@@ -522,7 +540,10 @@ def test_endpoints_not_ready_cleanup_patch():
 
     # Test when there was no original probe
     patch_none = injector.get_cleanup_patch(
-        "web", {"original_template_spec": {"containers": [{"name": "web", "readinessProbe": None}]}}
+        "web",
+        make_baseline(
+            original_template_spec={"containers": [{"name": "web", "readinessProbe": None}]}
+        ),
     )
     assert patch_none["spec"]["template"]["spec"]["containers"][0]["readinessProbe"] is None
 
@@ -596,16 +617,12 @@ def test_hpa_max_replicas_reached_injector_patch():
 
 def test_hpa_max_replicas_reached_cleanup_patch():
     injector = HPAMaxReplicasReachedInjector()
-    original_state = {
-        "spec": {
-            "template": {
-                "spec": {
-                    "containers": [{"name": "server", "image": "frontend:stable"}],
-                    "volumes": [{"name": "tools", "emptyDir": {}}],
-                }
-            }
+    original_state = make_baseline(
+        original_template_spec={
+            "containers": [{"name": "server", "image": "frontend:stable"}],
+            "volumes": [{"name": "tools", "emptyDir": {}}],
         }
-    }
+    )
     patch = injector.get_cleanup_patch("web", original_state)
     assert patch["spec"]["template"]["spec"]["$patch"] == "replace"
     assert patch["spec"]["template"]["spec"]["containers"] == [

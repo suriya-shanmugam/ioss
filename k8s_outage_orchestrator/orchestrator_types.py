@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from enum import Enum
+from typing import Any
 
 
 class TargetKind(str, Enum):
@@ -54,3 +55,17 @@ class DeploymentCapabilities:
         if not self.target_container_name:
             return None
         return self.readiness_probe_type_by_container.get(self.target_container_name)
+
+
+@dataclass
+class SimulationBaseline:
+    name: str
+    namespace: str
+    original_image: str | None
+    original_command: list[str] | None
+    original_resources: dict[str, Any] | None
+    original_readiness_probe: dict[str, Any] | None
+    original_template_spec: dict[str, Any]
+    expected_replicas: int
+    alert_matchers: dict[str, Any]
+    resolved_target_container_name: str | None
