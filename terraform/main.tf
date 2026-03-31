@@ -207,7 +207,7 @@ module "ioss_agent" {
 
   namespace = "default"
 
-  agent_source_path = "${path.module}/../ioss-agent/agent-backend"
+  agent_source_path = "${path.module}/../ioss-agent"
 
   grafana_mcp_url           = local.ioss_agent_grafana_mcp_url_effective
   kubernetes_mcp_url        = local.ioss_agent_kubernetes_mcp_url_effective

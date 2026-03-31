@@ -391,33 +391,58 @@ Instructions:
     step_count = 0
 
     api_logger.info("Executing graph...")
-    async for output in static_graph.astream(inputs):
-        step_count += 1
-        api_logger.info(f"  Step {step_count}: {list(output.keys())}")
+    try:
+        async for output in static_graph.astream(inputs):
+            step_count += 1
+            api_logger.info(f"  Step {step_count}: {list(output.keys())}")
 
-        for node_name, value in output.items():
-            # Capture tool results from the state
-            if value.get("tool_results"):
-                tool_res = value["tool_results"]
-                if tool_res.get("log"):
-                    log_tool_results.extend(tool_res["log"])
-                    api_logger.info(f"    Captured {len(tool_res['log'])} log tool results")
-                if tool_res.get("metric"):
-                    metric_tool_results.extend(tool_res["metric"])
-                    api_logger.info(f"    Captured {len(tool_res['metric'])} metric tool results")
+            for node_name, value in output.items():
+                # Capture tool results from the state
+                if value.get("tool_results"):
+                    tool_res = value["tool_results"]
+                    if tool_res.get("log"):
+                        log_tool_results.extend(tool_res["log"])
+                        api_logger.info(f"    Captured {len(tool_res['log'])} log tool results")
+                    if tool_res.get("metric"):
+                        metric_tool_results.extend(tool_res["metric"])
+                        api_logger.info(f"    Captured {len(tool_res['metric'])} metric tool results")
 
-            # Capture agent analysis (description)
-            if value.get("messages"):
-                for msg in value["messages"]:
-                    if isinstance(msg, AIMessage) and msg.content:
-                        content = msg.content
-                        if not getattr(msg, 'tool_calls', None):
-                            if "LogAgent" in node_name:
-                                log_analysis = content
-                            elif "MetricsAgent" in node_name:
-                                metric_analysis = content
-                            elif node_name == "Supervisor":
-                                final_summary = content
+                # Capture agent analysis (description)
+                if value.get("messages"):
+                    for msg in value["messages"]:
+                        if isinstance(msg, AIMessage) and msg.content:
+                            content = msg.content
+                            if not getattr(msg, 'tool_calls', None):
+                                if "LogAgent" in node_name:
+                                    log_analysis = content
+                                elif "MetricsAgent" in node_name:
+                                    metric_analysis = content
+                                elif node_name == "Supervisor":
+                                    final_summary = content
+    except Exception as e:
+        err = str(e)
+        api_logger.error(f"Graph execution failed: {err}")
+        if "pod" in err.lower() and "not found" in err.lower():
+            return {
+                "insights": [{
+                    "type": "error",
+                    "key": "Kubernetes object changed during analysis",
+                    "value": "Pod referenced by alert no longer exists",
+                    "result": err,
+                    "description": "The alert referenced a pod name that no longer existed at query time (likely recreated during rollout/recovery). Retry using deployment-level selectors or refresh current pods before querying pod-specific details."
+                }],
+                "resolution_summary": "Alert reached the agent, but analysis hit a stale pod reference because the pod was replaced. Re-run analysis with current pods or use deployment-level queries."
+            }
+        return {
+            "insights": [{
+                "type": "error",
+                "key": "Agent analysis execution failed",
+                "value": "Workflow execution error",
+                "result": err,
+                "description": "The agent workflow failed while executing tool calls."
+            }],
+            "resolution_summary": f"Agent execution failed: {err}"
+        }
 
     # Build insights array
     insights = []

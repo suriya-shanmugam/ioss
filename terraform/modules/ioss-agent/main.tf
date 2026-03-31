@@ -133,7 +133,7 @@ resource "kubernetes_deployment" "ioss_agent" {
           name  = "ioss-agent"
           image = docker_registry_image.agent_push.name
 
-          image_pull_policy = "IfNotPresent"
+          image_pull_policy = "Always"
 
           port {
             name           = "http"
