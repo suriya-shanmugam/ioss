@@ -1,16 +1,14 @@
 schema_version: "v1alpha1"
-name: "frontend-imagepull"
-description: "Simulate an ImagePullBackOff on the frontend deployment"
+name: "generic-imagepull"
+description: "Simulate an ImagePullBackOff on a supported single-container app deployment in online-boutique."
 outage_type: "resolvable"
 sla_seconds: 15
 
 target:
   kind: "Deployment"
-  name: "frontend"
   namespace: "online-boutique"
 
 fault:
   type: "ImagePullBackOff"
   parameters:
-    container_name: "server"
     invalid_image: "nginx:invalid"

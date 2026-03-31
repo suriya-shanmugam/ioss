@@ -5,6 +5,9 @@ import logging
 import httpx
 import typer
 import yaml
+from pydantic import ValidationError
+
+from models import ScenarioDef
 
 app = typer.Typer(help="CLI to trigger Outage Orchestrator scenarios.")
 
@@ -90,6 +93,20 @@ def trigger(
                 current = current[k]
             current[keys[-1]] = value
             logger.info(f"Overrode '{key_path}' = {value}")
+
+    if not scenario_data.get("target", {}).get("name"):
+        logger.error(
+            "Scenario target.name is required. Provide it in the scenario data or via a CLI override such as "
+            "target.name=cartservice."
+        )
+        raise typer.Exit(1)
+
+    try:
+        scenario = ScenarioDef.model_validate(scenario_data)
+        scenario_data = scenario.model_dump(mode="json")
+    except ValidationError as e:
+        logger.error(f"Scenario validation failed: {e}")
+        raise typer.Exit(1)
 
     api_url = f"http://{host}/api/v1/simulations"
 

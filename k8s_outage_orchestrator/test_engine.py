@@ -540,3 +540,117 @@ async def test_engine_uses_targeted_alert_matchers(sample_scenario):
         poll_interval_seconds=5,
         matchers=expected_matchers,
     )
+
+
+@pytest.mark.asyncio
+async def test_engine_auto_resolves_single_container_for_generic_fault():
+    scenario = ScenarioDef(
+        schema_version="v1alpha1",
+        name="generic-crashloop",
+        outage_type=OutageType.RESOLVABLE,
+        sla_seconds=2,
+        stability_seconds=0,
+        target=Target(kind="Deployment", name="adservice", namespace="testing"),
+        fault=Fault(
+            type="CrashLoopBackOff",
+            parameters={
+                "crash_command": [
+                    "/tools/busybox",
+                    "sh",
+                    "-c",
+                    "echo 'Crashing...'; sleep 1; exit 1",
+                ],
+            },
+        ),
+    )
+    engine = ScenarioEngine()
+    engine.grafana = AsyncMock()
+    engine.grafana.alert_name_for_fault = Mock(return_value="PodCrashLoopBackOff")
+    engine.grafana.is_alert_firing.return_value = False
+    engine.grafana.wait_for_alert_state.return_value = True
+    engine.k8s = AsyncMock()
+    engine.k8s.get_deployment.return_value = {
+        "spec": {
+            "selector": {"matchLabels": {"app": "adservice"}},
+            "replicas": 1,
+            "template": {
+                "metadata": {"labels": {"app": "adservice"}},
+                "spec": {"containers": [{"name": "server", "image": "nginx:good"}]},
+            },
+        }
+    }
+    engine.k8s.inspect_deployment_capabilities.return_value = {
+        "container_names": ["server"],
+        "target_container_name": None,
+        "target_container_found": False,
+        "service_names": ["adservice"],
+        "hpa_names": [],
+        "pvc_claims_by_container": {"server": []},
+        "target_container_pvc_claims": [],
+        "has_outage_tools": False,
+    }
+    engine.k8s.get_failing_pod_status.return_value = "Simulated Crash"
+    engine.k8s.wait_for_deployment_ready.return_value = True
+    engine.k8s.list_namespaced_replica_set.return_value = {"items": []}
+
+    await engine.start_simulation(scenario)
+    await engine.background_task
+
+    assert engine.undo_log["resolved_target_container_name"] == "server"
+    patch_args = engine.k8s.patch_deployment.call_args_list[0].args
+    assert patch_args[2]["spec"]["template"]["spec"]["containers"][0]["name"] == "server"
+
+
+@pytest.mark.asyncio
+async def test_engine_rejects_unsupported_generic_target():
+    scenario = ScenarioDef(
+        schema_version="v1alpha1",
+        name="generic-crashloop-loadgenerator",
+        outage_type=OutageType.RESOLVABLE,
+        sla_seconds=2,
+        stability_seconds=0,
+        target=Target(kind="Deployment", name="loadgenerator", namespace="testing"),
+        fault=Fault(
+            type="CrashLoopBackOff",
+            parameters={
+                "crash_command": [
+                    "/tools/busybox",
+                    "sh",
+                    "-c",
+                    "echo 'Crashing...'; sleep 1; exit 1",
+                ],
+            },
+        ),
+    )
+    engine = ScenarioEngine()
+    engine.grafana = AsyncMock()
+    engine.grafana.alert_name_for_fault = Mock(return_value="PodCrashLoopBackOff")
+    engine.grafana.is_alert_firing.return_value = False
+    engine.grafana.wait_for_alert_state.return_value = True
+    engine.k8s = AsyncMock()
+    engine.k8s.get_deployment.return_value = {
+        "spec": {
+            "selector": {"matchLabels": {"app": "loadgenerator"}},
+            "replicas": 1,
+            "template": {
+                "metadata": {"labels": {"app": "loadgenerator"}},
+                "spec": {"containers": [{"name": "main", "image": "nginx:good"}]},
+            },
+        }
+    }
+    engine.k8s.inspect_deployment_capabilities.return_value = {
+        "container_names": ["main"],
+        "target_container_name": None,
+        "target_container_found": False,
+        "service_names": [],
+        "hpa_names": [],
+        "pvc_claims_by_container": {"main": []},
+        "target_container_pvc_claims": [],
+        "has_outage_tools": False,
+    }
+
+    await engine.start_simulation(scenario)
+    await engine.background_task
+
+    engine.k8s.patch_deployment.assert_not_called()
+    assert engine.status == SimulationStatus.COMPLETED
