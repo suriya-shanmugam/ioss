@@ -1,15 +1,15 @@
 schema_version: "v1alpha1"
-name: "frontend-oom-killed"
-description: "Simulates an OOMKilled container by replacing the workload command with a memory hog under a tight memory limit."
+name: "generic-oom-killed"
+description: "Simulate an OOMKilled container on a supported single-container app deployment in online-boutique."
 outage_type: "resolvable"
 sla_seconds: 15
+
 target:
   kind: "Deployment"
-  name: "frontend"
   namespace: "online-boutique"
+
 fault:
   type: "OOMKilled"
   parameters:
-    container_name: "server"
     memory_limit: "32Mi"
     memory_allocate: "48Mi"

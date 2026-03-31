@@ -44,6 +44,21 @@ Scenario definitions live in [scenarios/](./scenarios). Each scenario file speci
 - Fault-specific parameters.
 - The SLA timeout used before automatic cleanup starts.
 
+Current scenario layout:
+
+- Generic deployment scenarios:
+  - [generic-crashloop.yaml](./scenarios/generic-crashloop.yaml)
+  - [generic-oomkilled.yaml](./scenarios/generic-oomkilled.yaml)
+  - [generic-imagepull.yaml](./scenarios/generic-imagepull.yaml)
+  - [generic-pending.yaml](./scenarios/generic-pending.yaml)
+- Frontend-specific scenarios that depend on frontend-only resources:
+  - [frontend-endpoints-not-ready.yaml](./scenarios/frontend-endpoints-not-ready.yaml)
+  - [frontend-hpa-max-replicas.yaml](./scenarios/frontend-hpa-max-replicas.yaml)
+  - [frontend-pvc-full.yaml](./scenarios/frontend-pvc-full.yaml)
+
+The generic scenario files are intended for supported single-container app deployments in `online-boutique`. Override `target.name` at runtime to choose the deployment.
+The generic files intentionally omit `target.name`; the client must supply it.
+
 ## Generic Validation Workflow
 
 ### 1. Capture Baseline
@@ -99,6 +114,13 @@ In a third terminal, run the CLI with the scenario file:
 ```bash
 cd /home/bjacklyn/ioss/k8s_outage_orchestrator
 .venv/bin/python cli.py scenarios/<scenario-file>.yaml
+```
+
+Example generic run against `cartservice`:
+
+```bash
+cd /home/bjacklyn/ioss/k8s_outage_orchestrator
+.venv/bin/python cli.py scenarios/generic-crashloop.yaml target.name=cartservice
 ```
 
 The CLI should stream state transitions like:

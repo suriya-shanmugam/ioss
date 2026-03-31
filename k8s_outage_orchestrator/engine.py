@@ -16,6 +16,24 @@ logger = logging.getLogger(__name__)
 
 ALERT_FIRE_TIMEOUT_SECONDS = 180
 ALERT_CLEAR_TIMEOUT_SECONDS = 300
+GENERIC_FAULT_TYPES = {
+    "CrashLoopBackOff",
+    "OOMKilled",
+    "ImagePullBackOff",
+    "PendingResourceExhaustion",
+}
+SUPPORTED_GENERIC_DEPLOYMENTS = {
+    "adservice",
+    "cartservice",
+    "checkoutservice",
+    "currencyservice",
+    "emailservice",
+    "frontend",
+    "paymentservice",
+    "productcatalogservice",
+    "recommendationservice",
+    "shippingservice",
+}
 
 
 class ScenarioEngine:
@@ -65,6 +83,17 @@ class ScenarioEngine:
         await self._publish_event(SimulationStatus.PENDING, "Starting simulation state machine...")
         return SimulationStatus.BASELINE_CHECK
 
+    def _resolve_target_container_name(self, scen: ScenarioDef, capabilities: dict) -> str | None:
+        requested_container_name = scen.fault.parameters.get("container_name")
+        if requested_container_name:
+            return requested_container_name
+
+        container_names = capabilities.get("container_names", [])
+        if len(container_names) == 1:
+            return container_names[0]
+
+        return None
+
     def _validate_scenario_capabilities(self, scen: ScenarioDef, capabilities: dict):
         if scen.target.kind != "Deployment":
             raise Exception(
@@ -73,11 +102,23 @@ class ScenarioEngine:
 
         fault_type = scen.fault.type
         target_name = scen.target.name
-        target_container_name = scen.fault.parameters.get("container_name")
+        target_container_name = capabilities.get("target_container_name")
+
+        if fault_type in GENERIC_FAULT_TYPES and target_name not in SUPPORTED_GENERIC_DEPLOYMENTS:
+            raise Exception(
+                f"Fault '{fault_type}' is not supported for deployment '{target_name}' in Phase 5. "
+                "Supported generic targets are standard app deployments and exclude loadgenerator and redis-cart."
+            )
 
         if target_container_name and not capabilities.get("target_container_found"):
             raise Exception(
                 f"Container '{target_container_name}' not found in deployment '{target_name}'"
+            )
+
+        if fault_type in GENERIC_FAULT_TYPES and not target_container_name:
+            raise Exception(
+                f"Fault '{fault_type}' requires a target container, but deployment '{target_name}' does not have a "
+                "single auto-resolvable container. Specify fault.parameters.container_name explicitly."
             )
 
         if fault_type == "EndpointsNotReady" and not capabilities.get("service_names"):
@@ -168,13 +209,21 @@ class ScenarioEngine:
         )
 
         baseline_dep = await self.k8s.get_deployment(target_name, target_ns)
-        target_container_name = scen.fault.parameters.get("container_name")
+        requested_container_name = scen.fault.parameters.get("container_name")
         capabilities = await self.k8s.inspect_deployment_capabilities(
             target_name,
             target_ns,
-            target_container_name=target_container_name,
+            target_container_name=requested_container_name,
             deployment=baseline_dep,
         )
+        resolved_container_name = self._resolve_target_container_name(scen, capabilities)
+        capabilities["target_container_name"] = resolved_container_name
+        capabilities["target_container_found"] = resolved_container_name in capabilities.get(
+            "container_names", []
+        )
+        capabilities["target_container_pvc_claims"] = capabilities.get(
+            "pvc_claims_by_container", {}
+        ).get(resolved_container_name, [])
         self._validate_scenario_capabilities(scen, capabilities)
         alert_matchers = self._build_alert_matchers(scen, capabilities)
 
@@ -188,7 +237,7 @@ class ScenarioEngine:
         for c in (
             baseline_dep.get("spec", {}).get("template", {}).get("spec", {}).get("containers", [])
         ):
-            if c.get("name") == target_container_name:
+            if c.get("name") == resolved_container_name:
                 original_image = c.get("image")
                 break
 
@@ -199,7 +248,7 @@ class ScenarioEngine:
         for c in (
             baseline_dep.get("spec", {}).get("template", {}).get("spec", {}).get("containers", [])
         ):
-            if c.get("name") == target_container_name:
+            if c.get("name") == resolved_container_name:
                 original_command = c.get("command")
                 original_resources = c.get("resources")
                 original_readiness_probe = c.get("readinessProbe")
@@ -218,6 +267,7 @@ class ScenarioEngine:
             .get("spec", {}),
             "expected_replicas": baseline_dep.get("spec", {}).get("replicas", 1),
             "alert_matchers": alert_matchers,
+            "resolved_target_container_name": resolved_container_name,
         }
         return SimulationStatus.INJECTING
 
@@ -225,7 +275,7 @@ class ScenarioEngine:
         scen = self.current_scenario
         target_name = scen.target.name
         target_ns = scen.target.namespace
-        target_container_name = scen.fault.parameters.get("container_name")
+        target_container_name = self.undo_log.get("resolved_target_container_name")
 
         await self._publish_event(
             SimulationStatus.INJECTING, f"Injecting fault type {scen.fault.type}..."
@@ -438,9 +488,7 @@ class ScenarioEngine:
     async def _state_cleanup(self, previous_state: SimulationStatus) -> SimulationStatus:
         self.is_cleaning_up = True
         scen = self.current_scenario
-        target_container_name = (
-            scen.fault.parameters.get("container_name") if scen and scen.fault else None
-        )
+        target_container_name = self.undo_log.get("resolved_target_container_name")
         alert_name = (
             self.grafana.alert_name_for_fault(scen.fault.type) if scen and scen.fault else None
         )
