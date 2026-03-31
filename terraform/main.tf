@@ -170,3 +170,26 @@ module "online_boutique" {
     module.grafana_mcp
   ]
 }
+
+# -----------------------------------------------------------------------------
+# DEPLOY KUBERNETES MCP
+# -----------------------------------------------------------------------------
+module "kubernetes_mcp" {
+  source = "./modules/kubernetes-mcp"
+
+  namespace           = "default"
+  read_only           = true
+  disable_destructive = true
+  toolsets            = ["core", "config"]
+  ghcr_username       = var.ghcr_username
+  ghcr_token          = var.ghcr_token
+
+  depends_on = [
+    module.eks
+  ]
+
+  providers = {
+    helm       = helm
+    kubernetes = kubernetes
+  }
+}

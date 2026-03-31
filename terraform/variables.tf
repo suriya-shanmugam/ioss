@@ -85,3 +85,16 @@ variable "grafana_fleet_management_url" {
   type        = string
   default     = ""
 }
+
+variable "ghcr_username" {
+  description = "GitHub username for pulling OCI charts from GHCR"
+  type        = string
+  default     = "" # Set in terraform.tfvars if GHCR auth is required
+}
+
+variable "ghcr_token" {
+  description = "GitHub token with read:packages scope for GHCR"
+  type        = string
+  sensitive   = true
+  default     = "" # Set in terraform.tfvars if GHCR auth is required
+}
