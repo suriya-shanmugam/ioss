@@ -4,6 +4,8 @@ import logging
 from kubernetes_asyncio import client, config
 from kubernetes_asyncio.client.rest import ApiException
 
+from orchestrator_types import ReadinessProbeType
+
 logger = logging.getLogger(__name__)
 
 
@@ -182,8 +184,13 @@ class K8sManager:
             pvc_claims[container.get("name")] = claims
             readiness_probe = container.get("readinessProbe") or {}
             probe_type = None
-            for handler_type in ("httpGet", "grpc", "tcpSocket", "exec"):
-                if readiness_probe.get(handler_type) is not None:
+            for handler_type in (
+                ReadinessProbeType.HTTP_GET,
+                ReadinessProbeType.GRPC,
+                ReadinessProbeType.TCP_SOCKET,
+                ReadinessProbeType.EXEC,
+            ):
+                if readiness_probe.get(handler_type.value) is not None:
                     probe_type = handler_type
                     break
             readiness_probe_types[container.get("name")] = probe_type

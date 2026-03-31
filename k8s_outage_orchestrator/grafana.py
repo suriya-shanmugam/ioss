@@ -4,14 +4,16 @@ from pathlib import Path
 
 import httpx
 
+from orchestrator_types import FaultType
+
 ALERT_NAME_BY_FAULT_TYPE = {
-    "CrashLoopBackOff": "PodCrashLoopBackOff",
-    "OOMKilled": "PodOOMKilled",
-    "ImagePullBackOff": "PodImagePullBackOff",
-    "PendingResourceExhaustion": "PodFailedScheduling",
-    "EndpointsNotReady": "PodEndpointsNotReady",
-    "PVCFull": "PVCFull",
-    "HPAMaxReplicasReached": "HPAMaxReplicasReached",
+    FaultType.CRASH_LOOP_BACK_OFF: "PodCrashLoopBackOff",
+    FaultType.OOM_KILLED: "PodOOMKilled",
+    FaultType.IMAGE_PULL_BACK_OFF: "PodImagePullBackOff",
+    FaultType.PENDING_RESOURCE_EXHAUSTION: "PodFailedScheduling",
+    FaultType.ENDPOINTS_NOT_READY: "PodEndpointsNotReady",
+    FaultType.PVC_FULL: "PVCFull",
+    FaultType.HPA_MAX_REPLICAS_REACHED: "HPAMaxReplicasReached",
 }
 
 
@@ -40,7 +42,7 @@ class GrafanaAlertMonitor:
                 "Grafana credentials are missing. Set GRAFANA_MCP_URL and GRAFANA_MCP_API_KEY or populate terraform/terraform.tfvars."
             )
 
-    def alert_name_for_fault(self, fault_type: str) -> str:
+    def alert_name_for_fault(self, fault_type: FaultType) -> str:
         alert_name = ALERT_NAME_BY_FAULT_TYPE.get(fault_type)
         if not alert_name:
             raise RuntimeError(f"No Grafana alert mapping defined for fault type '{fault_type}'.")

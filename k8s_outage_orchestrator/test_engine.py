@@ -5,6 +5,7 @@ import pytest
 
 from engine import ScenarioEngine
 from models import Fault, OutageType, ScenarioDef, SimulationStatus, Target
+from orchestrator_types import ReadinessProbeType
 
 
 @pytest.fixture
@@ -587,7 +588,7 @@ async def test_engine_auto_resolves_single_container_for_generic_fault():
         "hpa_names": [],
         "pvc_claims_by_container": {"server": []},
         "target_container_pvc_claims": [],
-        "readiness_probe_type_by_container": {"server": "httpGet"},
+        "readiness_probe_type_by_container": {"server": ReadinessProbeType.HTTP_GET},
         "target_container_readiness_probe_type": None,
         "has_outage_tools": False,
     }
@@ -759,8 +760,8 @@ async def test_engine_rejects_endpoints_not_ready_for_grpc_probe():
         "hpa_names": [],
         "pvc_claims_by_container": {"server": []},
         "target_container_pvc_claims": [],
-        "readiness_probe_type_by_container": {"server": "grpc"},
-        "target_container_readiness_probe_type": "grpc",
+        "readiness_probe_type_by_container": {"server": ReadinessProbeType.GRPC},
+        "target_container_readiness_probe_type": ReadinessProbeType.GRPC,
         "has_outage_tools": False,
     }
 
@@ -806,7 +807,7 @@ async def test_engine_auto_sets_default_exec_command_for_generic_endpoints_not_r
         "hpa_names": [],
         "pvc_claims_by_container": {"server": []},
         "target_container_pvc_claims": [],
-        "readiness_probe_type_by_container": {"server": "httpGet"},
+        "readiness_probe_type_by_container": {"server": ReadinessProbeType.HTTP_GET},
         "target_container_readiness_probe_type": None,
         "has_outage_tools": False,
     }
@@ -876,7 +877,7 @@ async def test_engine_auto_resolves_single_pvc_for_pvc_full():
             ]
         },
         "target_container_pvc_claims": [],
-        "readiness_probe_type_by_container": {"server": "httpGet"},
+        "readiness_probe_type_by_container": {"server": ReadinessProbeType.HTTP_GET},
         "target_container_readiness_probe_type": None,
         "has_outage_tools": False,
     }

@@ -8,6 +8,7 @@ from faults import (
     OOMKilledInjector,
     PendingResourceExhaustionInjector,
 )
+from orchestrator_types import FaultType
 
 
 def test_fault_injector_base_not_implemented():
@@ -248,15 +249,17 @@ def test_oomkilled_cleanup_none():
 
 def test_faults_registry():
     assert "ImagePullBackOff" in FAULTS
-    assert isinstance(FAULTS["ImagePullBackOff"], ImagePullBackOffInjector)
+    assert isinstance(FAULTS[FaultType.IMAGE_PULL_BACK_OFF], ImagePullBackOffInjector)
     assert "CrashLoopBackOff" in FAULTS
-    assert isinstance(FAULTS["CrashLoopBackOff"], CrashLoopBackOffInjector)
+    assert isinstance(FAULTS[FaultType.CRASH_LOOP_BACK_OFF], CrashLoopBackOffInjector)
     assert "PendingResourceExhaustion" in FAULTS
-    assert isinstance(FAULTS["PendingResourceExhaustion"], PendingResourceExhaustionInjector)
+    assert isinstance(
+        FAULTS[FaultType.PENDING_RESOURCE_EXHAUSTION], PendingResourceExhaustionInjector
+    )
     assert "OOMKilled" in FAULTS
-    assert isinstance(FAULTS["OOMKilled"], OOMKilledInjector)
+    assert isinstance(FAULTS[FaultType.OOM_KILLED], OOMKilledInjector)
     assert "PVCFull" in FAULTS
-    assert isinstance(FAULTS["PVCFull"], PVCFullInjector)
+    assert isinstance(FAULTS[FaultType.PVC_FULL], PVCFullInjector)
 
 
 from faults import PVCFullInjector

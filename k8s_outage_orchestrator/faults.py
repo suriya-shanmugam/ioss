@@ -1,6 +1,8 @@
 import math
 from typing import Any, Dict
 
+from orchestrator_types import FaultType
+
 
 def _parse_memory_to_bytes(value: Any) -> int:
     if isinstance(value, int):
@@ -510,11 +512,11 @@ class HPAMaxReplicasReachedInjector(FaultInjector):
 
 
 FAULTS = {
-    "ImagePullBackOff": ImagePullBackOffInjector(),
-    "CrashLoopBackOff": CrashLoopBackOffInjector(),
-    "PendingResourceExhaustion": PendingResourceExhaustionInjector(),
-    "OOMKilled": OOMKilledInjector(),
-    "PVCFull": PVCFullInjector(),
-    "EndpointsNotReady": EndpointsNotReadyInjector(),
-    "HPAMaxReplicasReached": HPAMaxReplicasReachedInjector(),
+    FaultType.IMAGE_PULL_BACK_OFF: ImagePullBackOffInjector(),
+    FaultType.CRASH_LOOP_BACK_OFF: CrashLoopBackOffInjector(),
+    FaultType.PENDING_RESOURCE_EXHAUSTION: PendingResourceExhaustionInjector(),
+    FaultType.OOM_KILLED: OOMKilledInjector(),
+    FaultType.PVC_FULL: PVCFullInjector(),
+    FaultType.ENDPOINTS_NOT_READY: EndpointsNotReadyInjector(),
+    FaultType.HPA_MAX_REPLICAS_REACHED: HPAMaxReplicasReachedInjector(),
 }

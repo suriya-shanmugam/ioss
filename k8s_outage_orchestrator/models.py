@@ -3,6 +3,8 @@ from typing import Any, Dict, Optional
 
 from pydantic import BaseModel, Field
 
+from orchestrator_types import FaultType, TargetKind
+
 
 class OutageType(str, Enum):
     RESOLVABLE = "resolvable"
@@ -10,13 +12,13 @@ class OutageType(str, Enum):
 
 
 class Target(BaseModel):
-    kind: str
+    kind: TargetKind
     name: str
     namespace: str = "default"
 
 
 class Fault(BaseModel):
-    type: str
+    type: FaultType
     parameters: Dict[str, Any] = Field(default_factory=dict)
 
 

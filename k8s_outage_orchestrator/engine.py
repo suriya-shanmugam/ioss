@@ -11,17 +11,18 @@ from faults import FAULTS
 from grafana import GrafanaAlertMonitor
 from k8s import K8sManager
 from models import ScenarioDef, SimulationStatus
+from orchestrator_types import FaultType, ReadinessProbeType, TargetKind
 
 logger = logging.getLogger(__name__)
 
 ALERT_FIRE_TIMEOUT_SECONDS = 180
 ALERT_CLEAR_TIMEOUT_SECONDS = 300
 GENERIC_FAULT_TYPES = {
-    "CrashLoopBackOff",
-    "OOMKilled",
-    "ImagePullBackOff",
-    "PendingResourceExhaustion",
-    "EndpointsNotReady",
+    FaultType.CRASH_LOOP_BACK_OFF,
+    FaultType.OOM_KILLED,
+    FaultType.IMAGE_PULL_BACK_OFF,
+    FaultType.PENDING_RESOURCE_EXHAUSTION,
+    FaultType.ENDPOINTS_NOT_READY,
 }
 SUPPORTED_GENERIC_DEPLOYMENTS = {
     "adservice",
@@ -99,10 +100,10 @@ class ScenarioEngine:
     def _resolve_fault_parameters(self, scen: ScenarioDef, capabilities: dict) -> dict:
         parameters = dict(scen.fault.parameters)
 
-        if scen.fault.type == "EndpointsNotReady" and not parameters.get("exec_command"):
+        if scen.fault.type == FaultType.ENDPOINTS_NOT_READY and not parameters.get("exec_command"):
             parameters["exec_command"] = ["/tools/busybox", "sh", "-c", "exit 1"]
 
-        if scen.fault.type == "PVCFull" and not parameters.get("volume_name"):
+        if scen.fault.type == FaultType.PVC_FULL and not parameters.get("volume_name"):
             pvc_claims = capabilities.get("target_container_pvc_claims", [])
             if len(pvc_claims) == 1:
                 parameters["volume_name"] = pvc_claims[0].get("volume_name")
@@ -111,7 +112,7 @@ class ScenarioEngine:
         return parameters
 
     def _validate_scenario_capabilities(self, scen: ScenarioDef, capabilities: dict):
-        if scen.target.kind != "Deployment":
+        if scen.target.kind != TargetKind.DEPLOYMENT:
             raise Exception(
                 f"Unsupported target kind '{scen.target.kind}'. Only Deployment targets are currently supported."
             )
@@ -137,20 +138,20 @@ class ScenarioEngine:
                 "single auto-resolvable container. Specify fault.parameters.container_name explicitly."
             )
 
-        if fault_type == "EndpointsNotReady" and not capabilities.get("service_names"):
+        if fault_type == FaultType.ENDPOINTS_NOT_READY and not capabilities.get("service_names"):
             raise Exception(
                 f"Fault '{fault_type}' is not supported for deployment '{target_name}' because no matching Service was found."
             )
 
-        if fault_type == "EndpointsNotReady":
+        if fault_type == FaultType.ENDPOINTS_NOT_READY:
             probe_type = capabilities.get("target_container_readiness_probe_type")
-            if probe_type != "httpGet":
+            if probe_type != ReadinessProbeType.HTTP_GET:
                 raise Exception(
                     f"Fault '{fault_type}' is only supported for HTTP readiness probes; deployment "
-                    f"'{target_name}' uses {probe_type or 'no readiness probe'}."
+                    f"'{target_name}' uses {probe_type.value if probe_type else 'no readiness probe'}."
                 )
 
-        if fault_type == "PVCFull":
+        if fault_type == FaultType.PVC_FULL:
             pvc_claims = capabilities.get("target_container_pvc_claims", [])
             requested_volume_name = scen.fault.parameters.get("volume_name")
             if requested_volume_name:
@@ -170,7 +171,7 @@ class ScenarioEngine:
                     f"'{target_container_name}' does not mount the requested PVC volume."
                 )
 
-        if fault_type == "HPAMaxReplicasReached" and target_name not in capabilities.get(
+        if fault_type == FaultType.HPA_MAX_REPLICAS_REACHED and target_name not in capabilities.get(
             "hpa_names", []
         ):
             raise Exception(
@@ -188,23 +189,23 @@ class ScenarioEngine:
         matchers: dict = {"namespace": target_namespace}
 
         if fault_type in {
-            "CrashLoopBackOff",
-            "OOMKilled",
-            "ImagePullBackOff",
-            "PendingResourceExhaustion",
+            FaultType.CRASH_LOOP_BACK_OFF,
+            FaultType.OOM_KILLED,
+            FaultType.IMAGE_PULL_BACK_OFF,
+            FaultType.PENDING_RESOURCE_EXHAUSTION,
         }:
             matchers["pod_prefixes"] = [f"{target_name}-"]
             if target_container_name:
                 matchers["exact_labels"] = {"container": target_container_name}
             return matchers
 
-        if fault_type == "EndpointsNotReady":
+        if fault_type == FaultType.ENDPOINTS_NOT_READY:
             service_names = capabilities.get("service_names", [])
             if service_names:
                 matchers["label_in"] = {"endpoint": service_names}
             return matchers
 
-        if fault_type == "PVCFull":
+        if fault_type == FaultType.PVC_FULL:
             pvc_claim_names = [
                 claim.get("claim_name")
                 for claim in capabilities.get("target_container_pvc_claims", [])
@@ -214,7 +215,7 @@ class ScenarioEngine:
                 matchers["label_in"] = {"persistentvolumeclaim": pvc_claim_names}
             return matchers
 
-        if fault_type == "HPAMaxReplicasReached":
+        if fault_type == FaultType.HPA_MAX_REPLICAS_REACHED:
             hpa_names = capabilities.get("hpa_names", [])
             if hpa_names:
                 matchers["label_in"] = {"horizontalpodautoscaler": hpa_names}

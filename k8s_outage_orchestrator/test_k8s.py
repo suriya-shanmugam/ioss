@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from k8s import K8sManager
+from orchestrator_types import ReadinessProbeType
 
 
 @pytest.mark.asyncio
@@ -196,5 +197,5 @@ async def test_inspect_deployment_capabilities_finds_services_hpas_pvcs_and_tool
             "claim_name": "frontend-data",
         }
     ]
-    assert capabilities["target_container_readiness_probe_type"] == "httpGet"
+    assert capabilities["target_container_readiness_probe_type"] == ReadinessProbeType.HTTP_GET
     assert capabilities["has_outage_tools"] is True
