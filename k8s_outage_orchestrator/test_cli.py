@@ -20,7 +20,7 @@ def test_cli_trigger_without_overrides(mock_stream, mock_post, mock_file, mock_y
         "outage_type": "resolvable",
         "sla_seconds": 60,
         "target": {"kind": "Deployment", "name": "test-app", "namespace": "default"},
-        "fault": {"type": "ImagePullBackOff", "parameters": {"image": "old"}},
+        "fault": {"type": "ImagePullBackOff", "parameters": {"invalid_image": "old"}},
     }
 
     # Mock HTTP responses
@@ -50,26 +50,26 @@ def test_cli_trigger_with_overrides(mock_stream, mock_post, mock_file, mock_yaml
         "outage_type": "resolvable",
         "sla_seconds": 60,
         "target": {"kind": "Deployment", "name": "test-app", "namespace": "default"},
-        "fault": {"type": "ImagePullBackOff", "parameters": {"image": "old"}},
+        "fault": {"type": "ImagePullBackOff", "parameters": {"invalid_image": "old"}},
     }
 
     mock_post.return_value.status_code = 200
     mock_post.return_value.json.return_value = {"id": "1234"}
 
-    # Override sla_seconds to 120 and fault.parameters.image to 'new'
+    # Override sla_seconds to 120 and fault.parameters.invalid_image to 'new'
     result = runner.invoke(
         app,
         [
             "fake.yaml",
             "sla_seconds=120",
-            "fault.parameters.image=new",
+            "fault.parameters.invalid_image=new",
             "target.namespace=custom",
         ],
     )
 
     assert result.exit_code == 0
     assert "Overrode 'sla_seconds' = 120" in caplog.text
-    assert "Overrode 'fault.parameters.image' = new" in caplog.text
+    assert "Overrode 'fault.parameters.invalid_image' = new" in caplog.text
     assert "Overrode 'target.namespace' = custom" in caplog.text
 
     mock_post.assert_called_once()
@@ -77,7 +77,7 @@ def test_cli_trigger_with_overrides(mock_stream, mock_post, mock_file, mock_yaml
 
     # Assert nested overrides were typed correctly
     assert posted_json["sla_seconds"] == 120  # Typed as int
-    assert posted_json["fault"]["parameters"]["image"] == "new"
+    assert posted_json["fault"]["parameters"]["invalid_image"] == "new"
     assert posted_json["target"]["namespace"] == "custom"
 
 
@@ -92,7 +92,7 @@ def test_cli_trigger_type_inference(mock_stream, mock_post, mock_file, mock_yaml
         "outage_type": "resolvable",
         "sla_seconds": 60,
         "target": {"kind": "Deployment", "name": "test-app", "namespace": "default"},
-        "fault": {"type": "ImagePullBackOff", "parameters": {}},
+        "fault": {"type": "EndpointsNotReady", "parameters": {}},
     }
     mock_post.return_value.status_code = 200
     mock_post.return_value.json.return_value = {"id": "123"}
@@ -102,8 +102,7 @@ def test_cli_trigger_type_inference(mock_stream, mock_post, mock_file, mock_yaml
         [
             "fake.yaml",
             "stability_seconds=42",
-            "fault.parameters.is_active=true",
-            "fault.parameters.is_deleted=FALSE",
+            "fault.parameters.timeout_seconds=7",
             "name=test",
         ],
     )
@@ -111,8 +110,7 @@ def test_cli_trigger_type_inference(mock_stream, mock_post, mock_file, mock_yaml
     assert result.exit_code == 0
     posted_json = mock_post.call_args[1]["json"]
 
-    assert posted_json["fault"]["parameters"]["is_active"] is True
-    assert posted_json["fault"]["parameters"]["is_deleted"] is False
+    assert posted_json["fault"]["parameters"]["timeout_seconds"] == 7
     assert posted_json["stability_seconds"] == 42
     assert posted_json["name"] == "test"
 

@@ -10,7 +10,13 @@ from fastapi import Request
 from faults import FAULTS
 from grafana import GrafanaAlertMonitor
 from k8s import K8sManager
-from models import ScenarioDef, SimulationStatus
+from models import (
+    EndpointsNotReadyParameters,
+    FaultParameters,
+    PVCFullParameters,
+    ScenarioDef,
+    SimulationStatus,
+)
 from orchestrator_types import (
     AlertMatcher,
     DeploymentCapabilities,
@@ -96,7 +102,7 @@ class ScenarioEngine:
     def _resolve_target_container_name(
         self, scen: ScenarioDef, capabilities: DeploymentCapabilities
     ) -> str | None:
-        requested_container_name = scen.fault.parameters.get("container_name")
+        requested_container_name = scen.fault.parameters.container_name
         if requested_container_name:
             return requested_container_name
 
@@ -108,17 +114,35 @@ class ScenarioEngine:
 
     def _resolve_fault_parameters(
         self, scen: ScenarioDef, capabilities: DeploymentCapabilities
-    ) -> dict:
-        parameters = dict(scen.fault.parameters)
+    ) -> FaultParameters:
+        parameters = scen.fault.parameters
 
-        if scen.fault.type == FaultType.ENDPOINTS_NOT_READY and not parameters.get("exec_command"):
-            parameters["exec_command"] = ["/tools/busybox", "sh", "-c", "exit 1"]
+        if (
+            scen.fault.type == FaultType.ENDPOINTS_NOT_READY
+            and isinstance(parameters, EndpointsNotReadyParameters)
+            and parameters.exec_command is None
+        ):
+            return EndpointsNotReadyParameters.model_validate(
+                {
+                    **parameters.model_dump(),
+                    "exec_command": ["/tools/busybox", "sh", "-c", "exit 1"],
+                }
+            )
 
-        if scen.fault.type == FaultType.PVC_FULL and not parameters.get("volume_name"):
+        if (
+            scen.fault.type == FaultType.PVC_FULL
+            and isinstance(parameters, PVCFullParameters)
+            and parameters.volume_name is None
+        ):
             pvc_claims = capabilities.target_container_pvc_mounts
             if len(pvc_claims) == 1:
-                parameters["volume_name"] = pvc_claims[0].volume_name
-                parameters["mount_path"] = pvc_claims[0].mount_path
+                return PVCFullParameters.model_validate(
+                    {
+                        **parameters.model_dump(),
+                        "volume_name": pvc_claims[0].volume_name,
+                        "mount_path": pvc_claims[0].mount_path,
+                    }
+                )
 
         return parameters
 
@@ -165,8 +189,12 @@ class ScenarioEngine:
                 )
 
         if fault_type == FaultType.PVC_FULL:
+            if not isinstance(scen.fault.parameters, PVCFullParameters):
+                raise Exception(
+                    f"Fault '{fault_type}' parameters are not a PVCFullParameters model."
+                )
             pvc_claims = capabilities.target_container_pvc_mounts
-            requested_volume_name = scen.fault.parameters.get("volume_name")
+            requested_volume_name = scen.fault.parameters.volume_name
             if requested_volume_name:
                 pvc_claims = [
                     claim for claim in pvc_claims if claim.volume_name == requested_volume_name
@@ -195,8 +223,8 @@ class ScenarioEngine:
     ) -> AlertMatcher:
         target_name = scen.target.name
         target_namespace = scen.target.namespace
-        target_container_name = capabilities.target_container_name or scen.fault.parameters.get(
-            "container_name"
+        target_container_name = (
+            capabilities.target_container_name or scen.fault.parameters.container_name
         )
         fault_type = scen.fault.type
 
@@ -253,7 +281,7 @@ class ScenarioEngine:
         )
 
         baseline_dep = await self.k8s.get_deployment(target_name, target_ns)
-        requested_container_name = scen.fault.parameters.get("container_name")
+        requested_container_name = scen.fault.parameters.container_name
         capabilities = await self.k8s.inspect_deployment_capabilities(
             target_name,
             target_ns,

@@ -4,7 +4,15 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 
 from engine import ScenarioEngine
-from models import Fault, OutageType, ScenarioDef, SimulationStatus, Target
+from models import (
+    EndpointsNotReadyParameters,
+    Fault,
+    OutageType,
+    PVCFullParameters,
+    ScenarioDef,
+    SimulationStatus,
+    Target,
+)
 from orchestrator_types import (
     AlertMatcher,
     DeploymentCapabilities,
@@ -826,7 +834,8 @@ async def test_engine_auto_sets_default_exec_command_for_generic_endpoints_not_r
         await engine.start_simulation(scenario)
         await engine.background_task
 
-        assert scenario.fault.parameters["exec_command"] == [
+        assert isinstance(scenario.fault.parameters, EndpointsNotReadyParameters)
+        assert scenario.fault.parameters.exec_command == [
             "/tools/busybox",
             "sh",
             "-c",
@@ -891,5 +900,6 @@ async def test_engine_auto_resolves_single_pvc_for_pvc_full():
         await engine.start_simulation(scenario)
         await engine.background_task
 
-        assert scenario.fault.parameters["volume_name"] == "frontend-data"
-        assert scenario.fault.parameters["mount_path"] == "/mnt/data"
+        assert isinstance(scenario.fault.parameters, PVCFullParameters)
+        assert scenario.fault.parameters.volume_name == "frontend-data"
+        assert scenario.fault.parameters.mount_path == "/mnt/data"
