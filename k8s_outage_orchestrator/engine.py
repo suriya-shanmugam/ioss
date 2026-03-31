@@ -21,6 +21,7 @@ GENERIC_FAULT_TYPES = {
     "OOMKilled",
     "ImagePullBackOff",
     "PendingResourceExhaustion",
+    "EndpointsNotReady",
 }
 SUPPORTED_GENERIC_DEPLOYMENTS = {
     "adservice",
@@ -74,6 +75,7 @@ class ScenarioEngine:
         self.current_simulation_id = str(uuid.uuid4())
         self.current_scenario = scenario
         self._event_queue = asyncio.Queue()
+        self.undo_log = {}
 
         # Start the state machine in the background
         self.background_task = asyncio.create_task(self._run_state_machine())
@@ -93,6 +95,20 @@ class ScenarioEngine:
             return container_names[0]
 
         return None
+
+    def _resolve_fault_parameters(self, scen: ScenarioDef, capabilities: dict) -> dict:
+        parameters = dict(scen.fault.parameters)
+
+        if scen.fault.type == "EndpointsNotReady" and not parameters.get("exec_command"):
+            parameters["exec_command"] = ["/tools/busybox", "sh", "-c", "exit 1"]
+
+        if scen.fault.type == "PVCFull" and not parameters.get("volume_name"):
+            pvc_claims = capabilities.get("target_container_pvc_claims", [])
+            if len(pvc_claims) == 1:
+                parameters["volume_name"] = pvc_claims[0].get("volume_name")
+                parameters["mount_path"] = pvc_claims[0].get("mount_path")
+
+        return parameters
 
     def _validate_scenario_capabilities(self, scen: ScenarioDef, capabilities: dict):
         if scen.target.kind != "Deployment":
@@ -126,6 +142,14 @@ class ScenarioEngine:
                 f"Fault '{fault_type}' is not supported for deployment '{target_name}' because no matching Service was found."
             )
 
+        if fault_type == "EndpointsNotReady":
+            probe_type = capabilities.get("target_container_readiness_probe_type")
+            if probe_type != "httpGet":
+                raise Exception(
+                    f"Fault '{fault_type}' is only supported for HTTP readiness probes; deployment "
+                    f"'{target_name}' uses {probe_type or 'no readiness probe'}."
+                )
+
         if fault_type == "PVCFull":
             pvc_claims = capabilities.get("target_container_pvc_claims", [])
             requested_volume_name = scen.fault.parameters.get("volume_name")
@@ -135,6 +159,11 @@ class ScenarioEngine:
                     for claim in pvc_claims
                     if claim.get("volume_name") == requested_volume_name
                 ]
+            elif len(pvc_claims) > 1:
+                raise Exception(
+                    f"Fault '{fault_type}' is ambiguous for deployment '{target_name}' because target container "
+                    f"'{target_container_name}' mounts multiple PVC-backed volumes. Specify fault.parameters.volume_name."
+                )
             if not pvc_claims:
                 raise Exception(
                     f"Fault '{fault_type}' is not supported for deployment '{target_name}' because target container "
@@ -224,6 +253,10 @@ class ScenarioEngine:
         capabilities["target_container_pvc_claims"] = capabilities.get(
             "pvc_claims_by_container", {}
         ).get(resolved_container_name, [])
+        capabilities["target_container_readiness_probe_type"] = capabilities.get(
+            "readiness_probe_type_by_container", {}
+        ).get(resolved_container_name)
+        scen.fault.parameters = self._resolve_fault_parameters(scen, capabilities)
         self._validate_scenario_capabilities(scen, capabilities)
         alert_matchers = self._build_alert_matchers(scen, capabilities)
 

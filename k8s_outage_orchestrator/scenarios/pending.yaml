@@ -1,5 +1,5 @@
 schema_version: "v1alpha1"
-name: "generic-resource-exhaustion"
+name: "resource-exhaustion"
 description: "Simulate impossible container resource requests on a supported single-container app deployment in online-boutique."
 outage_type: "resolvable"
 sla_seconds: 15

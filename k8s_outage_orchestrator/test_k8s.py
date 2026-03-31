@@ -114,6 +114,7 @@ async def test_inspect_deployment_capabilities_finds_services_hpas_pvcs_and_tool
                         {
                             "name": "server",
                             "image": "example/frontend:latest",
+                            "readinessProbe": {"httpGet": {"path": "/_healthz", "port": 8080}},
                             "volumeMounts": [
                                 {"name": "frontend-data", "mountPath": "/mnt/data"},
                                 {"name": "outage-tools", "mountPath": "/tools"},
@@ -195,4 +196,5 @@ async def test_inspect_deployment_capabilities_finds_services_hpas_pvcs_and_tool
             "claim_name": "frontend-data",
         }
     ]
+    assert capabilities["target_container_readiness_probe_type"] == "httpGet"
     assert capabilities["has_outage_tools"] is True

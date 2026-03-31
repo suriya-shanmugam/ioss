@@ -1,5 +1,5 @@
 schema_version: "v1alpha1"
-name: "generic-crashloop"
+name: "crashloop"
 description: "Simulate a CrashLoopBackOff on a supported single-container app deployment in online-boutique."
 outage_type: "resolvable"
 sla_seconds: 15

@@ -125,7 +125,7 @@ def test_cli_requires_target_name_before_post(mock_stream, mock_post, mock_file,
     caplog.set_level("ERROR")
     mock_yaml.return_value = {
         "schema_version": "v1alpha1",
-        "name": "generic-crashloop",
+        "name": "crashloop",
         "outage_type": "resolvable",
         "sla_seconds": 15,
         "target": {"kind": "Deployment", "namespace": "online-boutique"},

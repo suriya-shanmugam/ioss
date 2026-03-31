@@ -1,0 +1,15 @@
+schema_version: "v1alpha1"
+name: "endpoints-not-ready"
+description: "Simulate a workload staying not-ready on a supported deployment that uses an HTTP readiness probe."
+outage_type: "resolvable"
+sla_seconds: 15
+stability_seconds: 15
+
+target:
+  kind: "Deployment"
+  namespace: "online-boutique"
+
+fault:
+  type: "EndpointsNotReady"
+  parameters:
+    timeout_seconds: 1

@@ -165,6 +165,7 @@ class K8sManager:
 
         volume_by_name = {volume.get("name"): volume for volume in volumes}
         pvc_claims = {}
+        readiness_probe_types = {}
         for container in containers:
             claims = []
             for mount in container.get("volumeMounts", []):
@@ -179,6 +180,13 @@ class K8sManager:
                         }
                     )
             pvc_claims[container.get("name")] = claims
+            readiness_probe = container.get("readinessProbe") or {}
+            probe_type = None
+            for handler_type in ("httpGet", "grpc", "tcpSocket", "exec"):
+                if readiness_probe.get(handler_type) is not None:
+                    probe_type = handler_type
+                    break
+            readiness_probe_types[container.get("name")] = probe_type
 
         services = await self.v1_core.list_namespaced_service(namespace=namespace)
         matching_services = []
@@ -220,6 +228,12 @@ class K8sManager:
             "target_container_pvc_claims": pvc_claims.get(target_container_name, [])
             if target_container_name
             else [],
+            "readiness_probe_type_by_container": readiness_probe_types,
+            "target_container_readiness_probe_type": readiness_probe_types.get(
+                target_container_name
+            )
+            if target_container_name
+            else None,
             "has_outage_tools": install_tools_present
             and outage_tools_volume_present
             and "/tools" in target_mounts,
