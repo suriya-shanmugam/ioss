@@ -1,9 +1,11 @@
 import logging
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from sse_starlette.sse import EventSourceResponse
 
 from engine import ScenarioEngine
+from errors import OrchestratorError
 from models import ScenarioDef, SimulationResult, SimulationStatus
 
 # Configure basic logging
@@ -14,6 +16,11 @@ app = FastAPI(title="K8s Outage Orchestrator")
 
 # Global engine instance
 engine = ScenarioEngine()
+
+
+@app.exception_handler(OrchestratorError)
+async def handle_orchestrator_error(request: Request, exc: OrchestratorError):
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
 
 
 @app.on_event("startup")

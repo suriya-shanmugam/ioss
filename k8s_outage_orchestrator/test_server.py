@@ -4,6 +4,7 @@ import httpx
 import pytest
 from httpx import ASGITransport
 
+from errors import CapabilityMismatchError
 from orchestrator_types import DeploymentCapabilities
 from server import app, engine
 
@@ -126,6 +127,23 @@ async def test_trigger_simulation_invalid_payload():
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as async_client:
         response = await async_client.post("/api/v1/simulations", json=invalid_dict)
         assert response.status_code == 422  # Unprocessable Entity from FastAPI Pydantic
+
+
+@pytest.mark.asyncio
+async def test_trigger_simulation_maps_orchestrator_error():
+    original = engine.start_simulation
+    try:
+        engine.start_simulation = AsyncMock(side_effect=CapabilityMismatchError("bad target"))
+
+        transport = ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as async_client:
+            response = await async_client.post(
+                "/api/v1/simulations", json=get_valid_scenario_dict()
+            )
+            assert response.status_code == 400
+            assert response.json()["detail"] == "bad target"
+    finally:
+        engine.start_simulation = original
 
 
 @pytest.mark.asyncio

@@ -7,6 +7,16 @@ from typing import AsyncGenerator
 
 from fastapi import Request
 
+from errors import (
+    AlertClearTimeoutError,
+    AlertFireTimeoutError,
+    BaselineStateError,
+    CapabilityMismatchError,
+    CleanupError,
+    OrchestratorError,
+    ScenarioValidationError,
+    UnsupportedFaultError,
+)
 from faults import FAULTS
 from grafana import GrafanaAlertMonitor
 from k8s import K8sManager
@@ -153,7 +163,7 @@ class ScenarioEngine:
         self, scen: ScenarioDef, capabilities: DeploymentCapabilities
     ):
         if scen.target.kind != TargetKind.DEPLOYMENT:
-            raise Exception(
+            raise ScenarioValidationError(
                 f"Unsupported target kind '{scen.target.kind}'. Only Deployment targets are currently supported."
             )
 
@@ -162,38 +172,38 @@ class ScenarioEngine:
         target_container_name = capabilities.target_container_name
 
         if fault_type in GENERIC_FAULT_TYPES and target_name not in SUPPORTED_GENERIC_DEPLOYMENTS:
-            raise Exception(
+            raise CapabilityMismatchError(
                 f"Fault '{fault_type}' is not supported for deployment '{target_name}' in Phase 5. "
                 "Supported generic targets are standard app deployments and exclude loadgenerator and redis-cart."
             )
 
         if target_container_name and not capabilities.target_container_found:
-            raise Exception(
+            raise CapabilityMismatchError(
                 f"Container '{target_container_name}' not found in deployment '{target_name}'"
             )
 
         if fault_type in GENERIC_FAULT_TYPES and not target_container_name:
-            raise Exception(
+            raise CapabilityMismatchError(
                 f"Fault '{fault_type}' requires a target container, but deployment '{target_name}' does not have a "
                 "single auto-resolvable container. Specify fault.parameters.container_name explicitly."
             )
 
         if fault_type == FaultType.ENDPOINTS_NOT_READY and not capabilities.service_names:
-            raise Exception(
+            raise CapabilityMismatchError(
                 f"Fault '{fault_type}' is not supported for deployment '{target_name}' because no matching Service was found."
             )
 
         if fault_type == FaultType.ENDPOINTS_NOT_READY:
             probe_type = capabilities.target_container_readiness_probe_type
             if probe_type != ReadinessProbeType.HTTP_GET:
-                raise Exception(
+                raise CapabilityMismatchError(
                     f"Fault '{fault_type}' is only supported for HTTP readiness probes; deployment "
                     f"'{target_name}' uses {probe_type.value if probe_type else 'no readiness probe'}."
                 )
 
         if fault_type == FaultType.PVC_FULL:
             if not isinstance(scen.fault.parameters, PVCFullParameters):
-                raise Exception(
+                raise ScenarioValidationError(
                     f"Fault '{fault_type}' parameters are not a PVCFullParameters model."
                 )
             pvc_claims = capabilities.target_container_pvc_mounts
@@ -203,12 +213,12 @@ class ScenarioEngine:
                     claim for claim in pvc_claims if claim.volume_name == requested_volume_name
                 ]
             elif len(pvc_claims) > 1:
-                raise Exception(
+                raise CapabilityMismatchError(
                     f"Fault '{fault_type}' is ambiguous for deployment '{target_name}' because target container "
                     f"'{target_container_name}' mounts multiple PVC-backed volumes. Specify fault.parameters.volume_name."
                 )
             if not pvc_claims:
-                raise Exception(
+                raise CapabilityMismatchError(
                     f"Fault '{fault_type}' is not supported for deployment '{target_name}' because target container "
                     f"'{target_container_name}' does not mount the requested PVC volume."
                 )
@@ -217,7 +227,7 @@ class ScenarioEngine:
             fault_type == FaultType.HPA_MAX_REPLICAS_REACHED
             and target_name not in capabilities.hpa_names
         ):
-            raise Exception(
+            raise CapabilityMismatchError(
                 f"Fault '{fault_type}' is not supported for deployment '{target_name}' because no HPA targets this deployment."
             )
 
@@ -365,7 +375,7 @@ class ScenarioEngine:
         plan = await self._prepare_execution_plan(scen, baseline_dep)
 
         if await self.grafana.is_alert_firing(alert_name, matchers=plan.alert_matchers):
-            raise Exception(
+            raise BaselineStateError(
                 f"Grafana alert '{alert_name}' is already firing for target '{target_name}' before injection. "
                 "Refusing to start from an unknown state."
             )
@@ -383,17 +393,11 @@ class ScenarioEngine:
 
         injector = FAULTS.get(plan.fault_type)
         if not injector:
-            await self._publish_event(
-                SimulationStatus.FAILED, f"Unsupported fault type {plan.fault_type}"
-            )
-            return SimulationStatus.FAILED
+            raise UnsupportedFaultError(f"Unsupported fault type {plan.fault_type}")
 
         patch = injector.get_injection_patch(plan.target_container_name, plan.parameters)
         if patch is None:
-            await self._publish_event(
-                SimulationStatus.FAILED, f"Failed to generate patch for fault {plan.fault_type}"
-            )
-            return SimulationStatus.FAILED
+            raise ScenarioValidationError(f"Failed to generate patch for fault {plan.fault_type}")
 
         await self._publish_event(
             SimulationStatus.INJECTING,
@@ -446,11 +450,9 @@ class ScenarioEngine:
                     matchers=plan.alert_matchers,
                 )
                 if not alert_fired:
-                    await self._publish_event(
-                        SimulationStatus.FAILED,
+                    raise AlertFireTimeoutError(
                         f"Fault manifested in Kubernetes, but Grafana alert '{plan.alert_name}' did not fire within {ALERT_FIRE_TIMEOUT_SECONDS} seconds.",
                     )
-                    return SimulationStatus.FAILED
                 await self._publish_event(
                     SimulationStatus.MANIFESTED,
                     "Fault manifested successfully and Grafana alert is firing. Starting SLA timer.",
@@ -594,6 +596,7 @@ class ScenarioEngine:
             SimulationStatus.CLEANING_UP, "Restoring target back to baseline..."
         )
 
+        cleanup_error: CleanupError | None = None
         if plan:
             injector = FAULTS.get(plan.fault_type)
             if not injector:
@@ -667,7 +670,8 @@ class ScenarioEngine:
                                     )
                                     break
                 except Exception as e:
-                    logger.error(f"Teardown failed: {e}")
+                    cleanup_error = CleanupError(f"Teardown failed: {e}")
+                    logger.error(str(cleanup_error))
 
         if alert_name:
             await self._publish_event(
@@ -681,9 +685,12 @@ class ScenarioEngine:
                 matchers=plan.alert_matchers if plan else None,
             )
             if not cleared:
-                raise Exception(
+                raise AlertClearTimeoutError(
                     f"Grafana alert '{alert_name}' did not clear within {ALERT_CLEAR_TIMEOUT_SECONDS} seconds after recovery."
                 )
+
+        if cleanup_error:
+            raise cleanup_error
 
         await self._publish_event(
             SimulationStatus.COMPLETED, "Simulation finished and cluster restored."
@@ -718,6 +725,12 @@ class ScenarioEngine:
             if not self.is_cleaning_up:
                 await self._state_cleanup(previous_state=SimulationStatus.FAILED)
             logger.error("Simulation cancelled")
+        except OrchestratorError as e:
+            self.cancel_event.set()
+            logger.error(str(e))
+            await self._publish_event(SimulationStatus.FAILED, str(e))
+            if not self.is_cleaning_up:
+                await self._state_cleanup(previous_state=SimulationStatus.FAILED)
         except Exception as e:
             self.cancel_event.set()
             logger.error(f"Engine error: {e}")
