@@ -6,6 +6,7 @@ import pytest
 from engine import ScenarioEngine
 from models import Fault, OutageType, ScenarioDef, SimulationStatus, Target
 from orchestrator_types import (
+    AlertMatcher,
     DeploymentCapabilities,
     PvcMount,
     ReadinessProbeType,
@@ -497,11 +498,11 @@ def test_build_alert_matchers_for_pod_state_fault():
         ),
     )
 
-    assert matchers == {
-        "namespace": "online-boutique",
-        "pod_prefixes": ["adservice-"],
-        "exact_labels": {"container": "server"},
-    }
+    assert matchers == AlertMatcher(
+        namespace="online-boutique",
+        exact_labels={"container": "server"},
+        pod_prefixes=["adservice-"],
+    )
 
 
 @pytest.mark.asyncio
@@ -536,11 +537,11 @@ async def test_engine_uses_targeted_alert_matchers(sample_scenario):
     await engine.start_simulation(sample_scenario)
     await engine.background_task
 
-    expected_matchers = {
-        "namespace": "testing",
-        "pod_prefixes": ["frontend-"],
-        "exact_labels": {"container": "web"},
-    }
+    expected_matchers = AlertMatcher(
+        namespace="testing",
+        exact_labels={"container": "web"},
+        pod_prefixes=["frontend-"],
+    )
     engine.grafana.is_alert_firing.assert_awaited_once_with(
         "PodCrashLoopBackOff",
         matchers=expected_matchers,
@@ -697,7 +698,7 @@ async def test_start_simulation_clears_stale_baseline():
         original_readiness_probe=None,
         original_template_spec={},
         expected_replicas=1,
-        alert_matchers={},
+        alert_matchers=AlertMatcher(),
         resolved_target_container_name=None,
     )
     engine.grafana = AsyncMock()

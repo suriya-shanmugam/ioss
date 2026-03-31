@@ -8,7 +8,7 @@ from faults import (
     OOMKilledInjector,
     PendingResourceExhaustionInjector,
 )
-from orchestrator_types import FaultType, SimulationBaseline
+from orchestrator_types import AlertMatcher, FaultType, SimulationBaseline
 
 
 def make_baseline(**overrides):
@@ -21,7 +21,7 @@ def make_baseline(**overrides):
         original_readiness_probe=None,
         original_template_spec={},
         expected_replicas=1,
-        alert_matchers={},
+        alert_matchers=AlertMatcher(),
         resolved_target_container_name="web",
     )
     defaults.update(overrides)

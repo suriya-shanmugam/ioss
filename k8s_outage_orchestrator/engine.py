@@ -12,6 +12,7 @@ from grafana import GrafanaAlertMonitor
 from k8s import K8sManager
 from models import ScenarioDef, SimulationStatus
 from orchestrator_types import (
+    AlertMatcher,
     DeploymentCapabilities,
     FaultType,
     ReadinessProbeType,
@@ -191,7 +192,7 @@ class ScenarioEngine:
 
     def _build_alert_matchers(
         self, scen: ScenarioDef, capabilities: DeploymentCapabilities
-    ) -> dict:
+    ) -> AlertMatcher:
         target_name = scen.target.name
         target_namespace = scen.target.namespace
         target_container_name = capabilities.target_container_name or scen.fault.parameters.get(
@@ -199,7 +200,7 @@ class ScenarioEngine:
         )
         fault_type = scen.fault.type
 
-        matchers: dict = {"namespace": target_namespace}
+        matchers = AlertMatcher(namespace=target_namespace)
 
         if fault_type in {
             FaultType.CRASH_LOOP_BACK_OFF,
@@ -207,15 +208,15 @@ class ScenarioEngine:
             FaultType.IMAGE_PULL_BACK_OFF,
             FaultType.PENDING_RESOURCE_EXHAUSTION,
         }:
-            matchers["pod_prefixes"] = [f"{target_name}-"]
+            matchers.pod_prefixes.append(f"{target_name}-")
             if target_container_name:
-                matchers["exact_labels"] = {"container": target_container_name}
+                matchers.exact_labels["container"] = target_container_name
             return matchers
 
         if fault_type == FaultType.ENDPOINTS_NOT_READY:
             service_names = capabilities.service_names
             if service_names:
-                matchers["label_in"] = {"endpoint": service_names}
+                matchers.label_in["endpoint"] = service_names
             return matchers
 
         if fault_type == FaultType.PVC_FULL:
@@ -225,13 +226,13 @@ class ScenarioEngine:
                 if claim.claim_name
             ]
             if pvc_claim_names:
-                matchers["label_in"] = {"persistentvolumeclaim": pvc_claim_names}
+                matchers.label_in["persistentvolumeclaim"] = pvc_claim_names
             return matchers
 
         if fault_type == FaultType.HPA_MAX_REPLICAS_REACHED:
             hpa_names = capabilities.hpa_names
             if hpa_names:
-                matchers["label_in"] = {"horizontalpodautoscaler": hpa_names}
+                matchers.label_in["horizontalpodautoscaler"] = hpa_names
             return matchers
 
         return matchers

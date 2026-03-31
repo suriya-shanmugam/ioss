@@ -67,5 +67,13 @@ class SimulationBaseline:
     original_readiness_probe: dict[str, Any] | None
     original_template_spec: dict[str, Any]
     expected_replicas: int
-    alert_matchers: dict[str, Any]
+    alert_matchers: "AlertMatcher"
     resolved_target_container_name: str | None
+
+
+@dataclass
+class AlertMatcher:
+    namespace: str | None = None
+    exact_labels: dict[str, str] = field(default_factory=dict)
+    label_in: dict[str, list[str]] = field(default_factory=dict)
+    pod_prefixes: list[str] = field(default_factory=list)
