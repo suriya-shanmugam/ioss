@@ -3,12 +3,14 @@ Agent definitions using LangGraph's prebuilt ReAct agent pattern.
 Each agent is a specialized worker with specific tools and system prompts.
 Supports dynamic query construction based on alert context.
 """
+
 from typing import List, Optional
+
+from config import get_config
 from langchain_core.tools import BaseTool
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.prebuilt import create_react_agent
 
-from config import get_config
 from models import AnalysisContext
 
 
@@ -406,7 +408,7 @@ def create_log_agent(tools: List[BaseTool], context: Optional[AnalysisContext] =
     """
     Create a Log Analysis Agent using LangGraph's ReAct pattern.
     """
-    log_tools = [t for t in tools if t.name == 'query_loki_logs']
+    log_tools = [t for t in tools if t.name == "query_loki_logs"]
 
     if not log_tools:
         raise ValueError("No 'query_loki_logs' tool found in provided tools")
@@ -425,7 +427,7 @@ def create_metrics_agent(tools: List[BaseTool], context: Optional[AnalysisContex
     """
     Create a Metrics Analysis Agent using LangGraph's ReAct pattern.
     """
-    metrics_tools = [t for t in tools if t.name == 'query_prometheus']
+    metrics_tools = [t for t in tools if t.name == "query_prometheus"]
 
     if not metrics_tools:
         raise ValueError("No 'query_prometheus' tool found in provided tools")

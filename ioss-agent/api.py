@@ -3,23 +3,23 @@ FastAPI REST API for the IOSS Backend Agent.
 Accepts flexible alert formats and lets agents interpret the data.
 Includes comprehensive logging for debugging.
 """
+
 import json
 from contextlib import asynccontextmanager
-from typing import Optional, List, Any, Dict
 from datetime import datetime
+from typing import Any, Dict, List, Optional
 
-from fastapi import FastAPI, HTTPException, BackgroundTasks, Request
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
-from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
-
-from config import get_config
-from models import AnalysisContext
 from alert_handler import parse_alert_data, parse_webhook
+from config import get_config
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from graph import build_graph, build_static_graph, get_graph_visualization
-from nodes import stringify_ai_content
+from langchain_core.messages import AIMessage, HumanMessage
 from logger import api_logger, setup_logging
+from nodes import stringify_ai_content
+from pydantic import BaseModel
 
+from models import AnalysisContext
 
 # --- Global State ---
 mcp_tools = None
@@ -43,6 +43,7 @@ async def lifespan(app: FastAPI):
         api_logger.info(f"Kubernetes MCP URL: {config.kubernetes.mcp_url}")
 
     from app import connect_to_mcp
+
     try:
         api_logger.info("Connecting to MCP server(s)...")
         mcp_tools = await connect_to_mcp()
@@ -87,6 +88,7 @@ app.add_middleware(
 # --- Flexible Request Models ---
 class AnalyzeRequest(BaseModel):
     """Request for manual analysis - accepts any format."""
+
     query: Optional[str] = None
     data: Optional[Dict[str, Any]] = None
     remediate: bool = False
@@ -171,7 +173,7 @@ async def health_check():
             "kubernetes_mcp_url": config.kubernetes.mcp_url,
             "loki_datasource": config.grafana.loki_datasource_uid,
             "prometheus_datasource": config.grafana.prometheus_datasource_uid,
-        }
+        },
     }
 
 
@@ -203,7 +205,10 @@ async def analyze(request: AnalyzeRequest):
         api_logger.info(f"Alert data provided: {json.dumps(request.data, default=str)[:200]}...")
         context = parse_alert_data(request.data)
         api_logger.info(f"Context created: {context.extracted_labels}")
-        query = request.query or f"Analyze this alert and find the root cause:\n\n{context.alert_summary}"
+        query = (
+            request.query
+            or f"Analyze this alert and find the root cause:\n\n{context.alert_summary}"
+        )
     else:
         query = request.query or "Check for any recent errors in the system"
 
@@ -238,7 +243,7 @@ async def analyze(request: AnalyzeRequest):
             for node_name, value in output.items():
                 if value.get("messages"):
                     msg = value["messages"][-1]
-                    if hasattr(msg, 'content'):
+                    if hasattr(msg, "content"):
                         api_logger.info(f"  {node_name}: {msg.content[:100]}...")
                         analysis_parts.append({"agent": node_name, "content": msg.content})
 
@@ -291,7 +296,7 @@ async def webhook_flexible(request: Request, background_tasks: BackgroundTasks):
 
     api_logger.info(f"Parsed {len(contexts)} alert context(s)")
     for i, ctx in enumerate(contexts):
-        api_logger.info(f"  Context {i+1}: {ctx.extracted_labels}")
+        api_logger.info(f"  Context {i + 1}: {ctx.extracted_labels}")
 
     _apply_webhook_remediation_flags(contexts, body)
 
@@ -350,7 +355,7 @@ async def webhook_sync(request: Request):
         return {
             "insights": [],
             "resolution_summary": "No actionable alerts found in the webhook payload",
-            "updated_at": datetime.utcnow().isoformat() + "Z"
+            "updated_at": datetime.utcnow().isoformat() + "Z",
         }
 
     # Aggregate insights from all alerts
@@ -358,7 +363,7 @@ async def webhook_sync(request: Request):
     resolution_summaries = []
 
     for i, context in enumerate(contexts):
-        api_logger.info(f"Analyzing alert {i+1}/{len(contexts)}")
+        api_logger.info(f"Analyzing alert {i + 1}/{len(contexts)}")
         result = await run_alert_analysis_sync(context)
         all_insights.extend(result.get("insights", []))
         if result.get("resolution_summary"):
@@ -369,8 +374,10 @@ async def webhook_sync(request: Request):
 
     return {
         "insights": all_insights,
-        "resolution_summary": " ".join(resolution_summaries) if resolution_summaries else "Analysis complete",
-        "updated_at": datetime.utcnow().isoformat() + "Z"
+        "resolution_summary": " ".join(resolution_summaries)
+        if resolution_summaries
+        else "Analysis complete",
+        "updated_at": datetime.utcnow().isoformat() + "Z",
     }
 
 
@@ -506,7 +513,7 @@ Instructions:
                     for msg in value["messages"]:
                         if isinstance(msg, AIMessage) and msg.content:
                             content = stringify_ai_content(msg.content)
-                            if not getattr(msg, 'tool_calls', None):
+                            if not getattr(msg, "tool_calls", None):
                                 if "LogAgent" in node_name:
                                     log_analysis = content
                                 elif "MetricsAgent" in node_name:
@@ -520,46 +527,54 @@ Instructions:
         api_logger.error(f"Graph execution failed: {err}")
         if "pod" in err.lower() and "not found" in err.lower():
             return {
-                "insights": [{
-                    "type": "error",
-                    "key": "Kubernetes object changed during analysis",
-                    "value": "Pod referenced by alert no longer exists",
-                    "result": err,
-                    "description": "The alert referenced a pod name that no longer existed at query time (likely recreated during rollout/recovery). Retry using deployment-level selectors or refresh current pods before querying pod-specific details."
-                }],
-                "resolution_summary": "Alert reached the agent, but analysis hit a stale pod reference because the pod was replaced. Re-run analysis with current pods or use deployment-level queries."
+                "insights": [
+                    {
+                        "type": "error",
+                        "key": "Kubernetes object changed during analysis",
+                        "value": "Pod referenced by alert no longer exists",
+                        "result": err,
+                        "description": "The alert referenced a pod name that no longer existed at query time (likely recreated during rollout/recovery). Retry using deployment-level selectors or refresh current pods before querying pod-specific details.",
+                    }
+                ],
+                "resolution_summary": "Alert reached the agent, but analysis hit a stale pod reference because the pod was replaced. Re-run analysis with current pods or use deployment-level queries.",
             }
         return {
-            "insights": [{
-                "type": "error",
-                "key": "Agent analysis execution failed",
-                "value": "Workflow execution error",
-                "result": err,
-                "description": "The agent workflow failed while executing tool calls."
-            }],
-            "resolution_summary": f"Agent execution failed: {err}"
+            "insights": [
+                {
+                    "type": "error",
+                    "key": "Agent analysis execution failed",
+                    "value": "Workflow execution error",
+                    "result": err,
+                    "description": "The agent workflow failed while executing tool calls.",
+                }
+            ],
+            "resolution_summary": f"Agent execution failed: {err}",
         }
 
     # Build insights array
     insights = []
 
     if log_analysis or log_tool_results:
-        insights.append({
-            "type": "log",
-            "key": _extract_action_title(log_analysis, "log"),
-            "value": _extract_action_result(log_analysis),
-            "result": _format_tool_results(log_tool_results),
-            "description": _clean_agent_description(log_analysis)
-        })
+        insights.append(
+            {
+                "type": "log",
+                "key": _extract_action_title(log_analysis, "log"),
+                "value": _extract_action_result(log_analysis),
+                "result": _format_tool_results(log_tool_results),
+                "description": _clean_agent_description(log_analysis),
+            }
+        )
 
     if metric_analysis or metric_tool_results:
-        insights.append({
-            "type": "metric",
-            "key": _extract_action_title(metric_analysis, "metric"),
-            "value": _extract_action_result(metric_analysis),
-            "result": _format_tool_results(metric_tool_results),
-            "description": _clean_agent_description(metric_analysis)
-        })
+        insights.append(
+            {
+                "type": "metric",
+                "key": _extract_action_title(metric_analysis, "metric"),
+                "value": _extract_action_result(metric_analysis),
+                "result": _format_tool_results(metric_tool_results),
+                "description": _clean_agent_description(metric_analysis),
+            }
+        )
 
     if kubernetes_analysis or kubernetes_tool_results:
         k_title = (
@@ -583,13 +598,15 @@ Instructions:
             if kubernetes_analysis
             else "Raw Kubernetes MCP tool output below. Mutating calls (patch/delete/scale) indicate automated remediation attempts."
         )
-        insights.append({
-            "type": "kubernetes",
-            "key": k_title,
-            "value": k_value,
-            "result": _format_tool_results(kubernetes_tool_results),
-            "description": k_desc,
-        })
+        insights.append(
+            {
+                "type": "kubernetes",
+                "key": k_title,
+                "value": k_value,
+                "result": _format_tool_results(kubernetes_tool_results),
+                "description": k_desc,
+            }
+        )
 
     api_logger.info(f"Analysis complete in {step_count} steps, {len(insights)} insights")
 
@@ -608,30 +625,30 @@ def _parse_structured_output(content: str) -> dict:
     """
     import re
 
-    result = {
-        "key": None,
-        "value": None,
-        "description": None
-    }
+    result = {"key": None, "value": None, "description": None}
 
     if not content:
         return result
 
     # Remove [AgentName] prefix
-    content = re.sub(r'^\[.*?\]\s*', '', content)
+    content = re.sub(r"^\[.*?\]\s*", "", content)
 
     # Try to extract KEY
-    key_match = re.search(r'KEY:\s*(.+?)(?=\n(?:VALUE:|DESCRIPTION:)|$)', content, re.IGNORECASE | re.DOTALL)
+    key_match = re.search(
+        r"KEY:\s*(.+?)(?=\n(?:VALUE:|DESCRIPTION:)|$)", content, re.IGNORECASE | re.DOTALL
+    )
     if key_match:
         result["key"] = key_match.group(1).strip()
 
     # Try to extract VALUE
-    value_match = re.search(r'VALUE:\s*(.+?)(?=\n(?:DESCRIPTION:)|$)', content, re.IGNORECASE | re.DOTALL)
+    value_match = re.search(
+        r"VALUE:\s*(.+?)(?=\n(?:DESCRIPTION:)|$)", content, re.IGNORECASE | re.DOTALL
+    )
     if value_match:
         result["value"] = value_match.group(1).strip()
 
     # Try to extract DESCRIPTION
-    desc_match = re.search(r'DESCRIPTION:\s*(.+)', content, re.IGNORECASE | re.DOTALL)
+    desc_match = re.search(r"DESCRIPTION:\s*(.+)", content, re.IGNORECASE | re.DOTALL)
     if desc_match:
         result["description"] = desc_match.group(1).strip()
 
@@ -673,7 +690,9 @@ def _extract_action_title(content: str, insight_type: str) -> str:
         return "Metrics Analysis Complete"
 
     elif insight_type == "kubernetes":
-        if any(k in content_lower for k in ("patch", "delete", "scale", "restart", "updated", "mutat")):
+        if any(
+            k in content_lower for k in ("patch", "delete", "scale", "restart", "updated", "mutat")
+        ):
             return "Kubernetes change attempted"
         if "pod" in content_lower or "deployment" in content_lower:
             return "Kubernetes workload inspection"
@@ -696,19 +715,20 @@ def _extract_action_result(content: str) -> str:
 
     # Fallback: extract first meaningful sentence
     import re
-    content = re.sub(r'^\[.*?\]\s*', '', content)
+
+    content = re.sub(r"^\[.*?\]\s*", "", content)
 
     # Look for counts
-    error_count = re.search(r'(\d+)\s*error', content.lower())
+    error_count = re.search(r"(\d+)\s*error", content.lower())
     if error_count:
         return f"Found {error_count.group(1)} error(s)"
 
     # Get first line that's not a header
-    lines = content.split('\n')
+    lines = content.split("\n")
     for line in lines:
         line = line.strip()
-        if line and not line.startswith(('KEY:', 'VALUE:', 'DESCRIPTION:', '#', '*')):
-            clean = line.replace('**', '').replace('*', '')
+        if line and not line.startswith(("KEY:", "VALUE:", "DESCRIPTION:", "#", "*")):
+            clean = line.replace("**", "").replace("*", "")
             return clean[:150] + "..." if len(clean) > 150 else clean
 
     return "Analysis complete"
@@ -726,7 +746,7 @@ def _format_tool_results(results: list) -> str:
     try:
         parsed = json.loads(combined)
         return json.dumps(parsed, indent=2)
-    except:
+    except Exception:
         pass
 
     # Truncate if too long
@@ -749,11 +769,12 @@ def _clean_agent_description(content: str) -> str:
 
     # Fallback: clean up content
     import re
-    content = re.sub(r'^\[.*?\]\s*', '', content)
+
+    content = re.sub(r"^\[.*?\]\s*", "", content)
 
     # Remove KEY/VALUE headers if present
-    content = re.sub(r'^KEY:.*?\n', '', content, flags=re.IGNORECASE)
-    content = re.sub(r'^VALUE:.*?\n', '', content, flags=re.IGNORECASE)
+    content = re.sub(r"^KEY:.*?\n", "", content, flags=re.IGNORECASE)
+    content = re.sub(r"^VALUE:.*?\n", "", content, flags=re.IGNORECASE)
 
     return content[:1500] + "..." if len(content) > 1500 else content
 
@@ -764,17 +785,18 @@ def _clean_summary(content: str) -> str:
         return "Analysis complete - review insights for details"
 
     import re
+
     # Remove [Supervisor] prefix
-    content = re.sub(r'^\[.*?\]\s*', '', content)
+    content = re.sub(r"^\[.*?\]\s*", "", content)
 
     # Look for RESOLUTION SUMMARY section
-    summary_match = re.search(r'RESOLUTION SUMMARY:\s*(.+)', content, re.IGNORECASE | re.DOTALL)
+    summary_match = re.search(r"RESOLUTION SUMMARY:\s*(.+)", content, re.IGNORECASE | re.DOTALL)
     if summary_match:
         summary = summary_match.group(1).strip()
         return summary[:500] + "..." if len(summary) > 500 else summary
 
     # Fallback: get first paragraph
-    paragraphs = content.split('\n\n')
+    paragraphs = content.split("\n\n")
     if paragraphs:
         summary = paragraphs[0].strip()
         return summary[:500] + "..." if len(summary) > 500 else summary
@@ -784,4 +806,5 @@ def _clean_summary(content: str) -> str:
 
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run(app, host="0.0.0.0", port=8000)

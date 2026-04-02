@@ -2,6 +2,7 @@
 Configuration module for the IOSS Backend Agent.
 All configuration values are loaded from environment variables.
 """
+
 import os
 from dataclasses import dataclass
 from typing import Optional
@@ -10,6 +11,7 @@ from typing import Optional
 @dataclass
 class GrafanaConfig:
     """Grafana MCP Server configuration (logs/metrics tools)."""
+
     mcp_url: Optional[str] = None
     loki_datasource_uid: Optional[str] = None
     prometheus_datasource_uid: Optional[str] = None
@@ -18,12 +20,14 @@ class GrafanaConfig:
 @dataclass
 class KubernetesConfig:
     """Kubernetes MCP Server configuration."""
+
     mcp_url: Optional[str] = None
 
 
 @dataclass
 class ModelConfig:
     """LLM Model configuration."""
+
     supervisor_model: str
     worker_model: str
     temperature: float
@@ -32,6 +36,7 @@ class ModelConfig:
 @dataclass
 class AppConfig:
     """Main application configuration."""
+
     grafana: GrafanaConfig
     kubernetes: KubernetesConfig
     model: ModelConfig
@@ -105,4 +110,3 @@ def get_config() -> AppConfig:
     if _config is None:
         _config = load_config()
     return _config
-

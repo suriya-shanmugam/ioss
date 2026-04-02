@@ -9,6 +9,8 @@ on:
       - "k8s_outage_orchestrator/**/*.py"
       - "k8s_outage_orchestrator/pyproject.toml"
       - "k8s_outage_orchestrator/uv.lock"
+      - "ioss-agent/**/*.py"
+      - "ioss-agent/requirements.txt"
       - "ioss-backend/**/*.py"
       - "ioss-backend/requirements.txt"
       - "ioss-frontend/**/*.{js,jsx,ts,tsx,css,html,json,md}"

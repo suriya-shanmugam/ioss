@@ -2,8 +2,10 @@
 Flexible data models for alert handling.
 Designed to accept any alert format and pass available information to agents.
 """
+
 from datetime import datetime
-from typing import Dict, List, Optional, Any
+from typing import Any, Dict, List, Optional
+
 from pydantic import BaseModel, Field
 
 
@@ -12,6 +14,7 @@ class FlexibleAlert(BaseModel):
     Flexible alert model that accepts any data.
     No strict validation - just pass through whatever is available.
     """
+
     # Raw data - store everything
     raw_data: Dict[str, Any] = Field(default_factory=dict)
 
@@ -37,6 +40,7 @@ class AnalysisContext(BaseModel):
     Context passed to agents for analysis.
     Contains whatever information was extracted from the alert.
     """
+
     # Raw alert data - let agents see everything
     raw_alert: Dict[str, Any] = Field(default_factory=dict)
 
@@ -64,6 +68,7 @@ class AnalysisContext(BaseModel):
 
 class AnalysisResult(BaseModel):
     """Result from agent analysis."""
+
     status: str = "completed"
     summary: str = ""
     findings: Dict[str, Any] = Field(default_factory=dict)
