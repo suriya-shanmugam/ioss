@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from typing import List
 
@@ -40,6 +41,31 @@ class Settings:
         "yes",
     )
     AGENT_REMEDIATION_NAMESPACE: str = os.getenv("AGENT_REMEDIATION_NAMESPACE", "").strip()
+
+    # Email Notification Settings
+    EMAIL_NOTIFICATIONS_ENABLED: bool = (
+        os.getenv("EMAIL_NOTIFICATIONS_ENABLED", "false").lower() == "true"
+    )
+    EMAIL_PROVIDER: str = os.getenv("EMAIL_PROVIDER", "log")
+    EMAIL_NOTIFICATION_DELAY_SECONDS: int = int(os.getenv("EMAIL_NOTIFICATION_DELAY_SECONDS", "60"))
+    FRONTEND_BASE_URL: str = os.getenv("FRONTEND_BASE_URL", "")
+    AWS_SES_FROM_EMAIL: str = os.getenv("AWS_SES_FROM_EMAIL", "")
+    AWS_SES_FROM_NAME: str = os.getenv("AWS_SES_FROM_NAME", "")
+
+    # SQS Settings
+    SQS_EMAIL_QUEUE_URL: str = os.getenv("SQS_EMAIL_QUEUE_URL", "")
+    SQS_WAIT_TIME_SECONDS: int = int(os.getenv("SQS_WAIT_TIME_SECONDS", "20"))
+    SQS_VISIBILITY_TIMEOUT_SECONDS: int = int(os.getenv("SQS_VISIBILITY_TIMEOUT_SECONDS", "120"))
+    EMAIL_NOTIFICATION_LEASE_SECONDS: int = int(
+        os.getenv("EMAIL_NOTIFICATION_LEASE_SECONDS", "180")
+    )
+
+    def email_notification_lease_expires_at(self) -> str:
+        return (
+            (datetime.now(timezone.utc) + timedelta(seconds=self.EMAIL_NOTIFICATION_LEASE_SECONDS))
+            .isoformat()
+            .replace("+00:00", "Z")
+        )
 
 
 @lru_cache()

@@ -6,11 +6,12 @@ from app.auth import get_current_user
 from app.models.schemas import GrafanaWebhook, IncidentDetail, IncidentListResponse
 from app.services.analysis_service import call_agent_service
 from app.services.incident_service import create_incident_in_db, get_incident_detail, list_incidents
+from app.services.notification_queue_service import enqueue_incident_email_notification
 
 router = APIRouter(prefix="/alerts", tags=["Alerts"])
 
 
-@router.get("/", response_model=IncidentListResponse)
+@router.get("", response_model=IncidentListResponse)
 def get_alerts(
     current_user: Dict[str, Any] = Depends(get_current_user),
     status: Optional[str] = Query(
@@ -45,7 +46,7 @@ def get_alert_details(incident_id: str, current_user: Dict[str, Any] = Depends(g
     return item
 
 
-@router.post("/", status_code=202)
+@router.post("", status_code=202)
 async def handle_alert(payload: GrafanaWebhook, background_tasks: BackgroundTasks):
     """
     Receive Grafana webhook alert.
@@ -55,6 +56,7 @@ async def handle_alert(payload: GrafanaWebhook, background_tasks: BackgroundTask
     """
     try:
         incident_id = create_incident_in_db(payload)
+        enqueue_incident_email_notification(incident_id)
 
         # Call agent service in background with full payload
         background_tasks.add_task(call_agent_service, incident_id, payload)

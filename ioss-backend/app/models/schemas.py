@@ -106,6 +106,7 @@ class UserProfile(BaseModel):
     display_name: str = ""
     phone_number: Optional[str] = None
     sms_opt_in: bool = False
+    email_opt_in: bool = False
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
 
@@ -113,8 +114,11 @@ class UserProfile(BaseModel):
 class UpdateUserProfileRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
+    email: Optional[str] = None
+    display_name: Optional[str] = None
     phone_number: Optional[str] = None
     sms_opt_in: bool = False
+    email_opt_in: bool = False
 
     @field_validator("phone_number")
     @classmethod

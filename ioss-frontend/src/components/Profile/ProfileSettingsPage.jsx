@@ -18,20 +18,26 @@ const ProfileSettingsPage = () => {
   } = useProfile()
   const [phoneNumberDraft, setPhoneNumberDraft] = useState(null)
   const [smsOptInDraft, setSmsOptInDraft] = useState(null)
+  const [emailOptInDraft, setEmailOptInDraft] = useState(null)
   const displayName =
     profile?.display_name || user?.name || user?.username || ''
   const email = profile?.email || user?.email || ''
   const phoneNumber = phoneNumberDraft ?? profile?.phone_number ?? ''
   const smsOptIn = smsOptInDraft ?? profile?.sms_opt_in ?? false
+  const emailOptIn = emailOptInDraft ?? profile?.email_opt_in ?? false
 
   const handleSubmit = async (event) => {
     event.preventDefault()
     await saveProfile({
+      email,
+      display_name: displayName,
       phone_number: phoneNumber,
       sms_opt_in: smsOptIn,
+      email_opt_in: emailOptIn,
     })
     setPhoneNumberDraft(null)
     setSmsOptInDraft(null)
+    setEmailOptInDraft(null)
   }
 
   return (
@@ -59,7 +65,11 @@ const ProfileSettingsPage = () => {
           ) : (
             <>
               {error && (
-                <ErrorMessage message={error} onRetry={reloadProfile} />
+                <ErrorMessage
+                  title="Error Saving Settings"
+                  message={error}
+                  onRetry={reloadProfile}
+                />
               )}
 
               {profile && (
@@ -105,6 +115,25 @@ const ProfileSettingsPage = () => {
                       Enter an international number in E.164 format for SMS
                       notifications.
                     </p>
+                  </label>
+
+                  <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-4">
+                    <input
+                      type="checkbox"
+                      checked={emailOptIn}
+                      onChange={(event) =>
+                        setEmailOptInDraft(event.target.checked)
+                      }
+                      className="mt-1 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <div>
+                      <p className="text-sm font-medium text-slate-900">
+                        Enable email notifications
+                      </p>
+                      <p className="text-sm text-slate-500">
+                        Send unresolved incident alerts to this account email.
+                      </p>
+                    </div>
                   </label>
 
                   <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-4">

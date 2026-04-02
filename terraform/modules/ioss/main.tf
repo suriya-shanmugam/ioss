@@ -8,6 +8,7 @@ locals {
   cognito_domain_host   = "${local.cognito_domain_prefix}.auth.${var.region}.amazoncognito.com"
   backend_image         = "${aws_ecr_repository.backend.repository_url}@${docker_registry_image.backend_push.sha256_digest}"
   frontend_image        = "${aws_ecr_repository.frontend.repository_url}@${docker_registry_image.frontend_push.sha256_digest}"
+  resource_name_prefix  = replace(var.ioss_hostname, ".", "-")
 }
 
 resource "aws_acm_certificate" "ioss" {
@@ -32,7 +33,7 @@ resource "cloudflare_record" "certificate_validation" {
   zone_id = data.cloudflare_zone.ioss.id
   name    = each.value.name
   type    = each.value.type
-  value   = each.value.value
+  content = each.value.value
   ttl     = 1
   proxied = false
 
@@ -45,6 +46,42 @@ resource "aws_acm_certificate_validation" "ioss" {
   validation_record_fqdns = [
     for record in cloudflare_record.certificate_validation : record.hostname
   ]
+}
+
+resource "aws_ses_domain_identity" "ioss" {
+  domain = var.cloudflare_zone_name
+}
+
+resource "cloudflare_record" "ses_verification" {
+  zone_id = data.cloudflare_zone.ioss.id
+  name    = "_amazonses.${var.cloudflare_zone_name}"
+  type    = "TXT"
+  content = aws_ses_domain_identity.ioss.verification_token
+  ttl     = 1
+  proxied = false
+
+  allow_overwrite = true
+}
+
+resource "aws_ses_domain_dkim" "ioss" {
+  domain = aws_ses_domain_identity.ioss.domain
+}
+
+resource "cloudflare_record" "ses_dkim" {
+  for_each = {
+    token_0 = 0
+    token_1 = 1
+    token_2 = 2
+  }
+
+  zone_id = data.cloudflare_zone.ioss.id
+  name    = "${aws_ses_domain_dkim.ioss.dkim_tokens[each.value]}._domainkey.${var.cloudflare_zone_name}"
+  type    = "CNAME"
+  content = "${aws_ses_domain_dkim.ioss.dkim_tokens[each.value]}.dkim.amazonses.com"
+  ttl     = 1
+  proxied = false
+
+  allow_overwrite = true
 }
 
 resource "aws_cognito_user_pool" "ioss" {
@@ -95,6 +132,10 @@ resource "aws_cognito_identity_provider" "google" {
     email    = "email"
     name     = "name"
     username = "sub"
+  }
+
+  lifecycle {
+    ignore_changes = [provider_details]
   }
 }
 
@@ -147,11 +188,19 @@ resource "aws_dynamodb_table" "incidents" {
   # 2. Global Secondary Index (StatusIndex)
   global_secondary_index {
     name            = "StatusIndex"
-    hash_key        = "status"
-    range_key       = "created_at"
     write_capacity  = 5
     read_capacity   = 5
     projection_type = "ALL"
+
+    key_schema {
+      attribute_name = "status"
+      key_type       = "HASH"
+    }
+
+    key_schema {
+      attribute_name = "created_at"
+      key_type       = "RANGE"
+    }
   }
 
   tags = {
@@ -178,6 +227,21 @@ resource "aws_dynamodb_table" "users" {
   }
 }
 
+resource "aws_sqs_queue" "email_notifications_dlq" {
+  name = "${local.resource_name_prefix}-email-notifications-dlq"
+}
+
+resource "aws_sqs_queue" "email_notifications" {
+  name                       = "${local.resource_name_prefix}-email-notifications"
+  visibility_timeout_seconds = 120
+  message_retention_seconds  = 1209600
+
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.email_notifications_dlq.arn
+    maxReceiveCount     = 5
+  })
+}
+
 # 2. Create an IAM Role for the Backend Pod
 resource "aws_iam_role" "backend_dynamo_role" {
   name = "backend-dynamo-access-role"
@@ -190,7 +254,7 @@ resource "aws_iam_role" "backend_dynamo_role" {
       Principal = { Federated = var.oidc_provider_arn }
       Condition = {
         StringEquals = {
-          "${replace(var.oidc_provider_url, "https://", "")}:sub" : "system:serviceaccount:default:backend-service-account"
+          "${replace(var.oidc_provider_url, "https://", "")}:sub" : "system:serviceaccount:${var.namespace}:backend-service-account"
         }
       }
     }]
@@ -220,6 +284,76 @@ resource "aws_iam_role_policy" "backend_dynamo_policy" {
           "${aws_dynamodb_table.incidents.arn}/index/*", # Required for GSI access
           aws_dynamodb_table.users.arn,
         ]
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "sqs:SendMessage",
+        ]
+        Resource = [
+          aws_sqs_queue.email_notifications.arn,
+        ]
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role" "worker_notifications_role" {
+  name = "backend-email-worker-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action    = "sts:AssumeRoleWithWebIdentity"
+      Effect    = "Allow"
+      Principal = { Federated = var.oidc_provider_arn }
+      Condition = {
+        StringEquals = {
+          "${replace(var.oidc_provider_url, "https://", "")}:sub" : "system:serviceaccount:${var.namespace}:backend-email-worker-service-account"
+        }
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "worker_notifications_policy" {
+  name = "backend-email-worker-access"
+  role = aws_iam_role.worker_notifications_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "dynamodb:GetItem",
+          "dynamodb:UpdateItem",
+          "dynamodb:Scan"
+        ]
+        Resource = [
+          aws_dynamodb_table.incidents.arn,
+          aws_dynamodb_table.users.arn,
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "sqs:ReceiveMessage",
+          "sqs:DeleteMessage",
+          "sqs:ChangeMessageVisibility",
+          "sqs:GetQueueAttributes"
+        ]
+        Resource = [
+          aws_sqs_queue.email_notifications.arn,
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "ses:SendEmail",
+          "ses:SendRawEmail"
+        ]
+        Resource = "*"
       }
     ]
   })
@@ -329,6 +463,16 @@ resource "kubernetes_service_account" "backend" {
     namespace = var.namespace
     annotations = {
       "eks.amazonaws.com/role-arn" = aws_iam_role.backend_dynamo_role.arn
+    }
+  }
+}
+
+resource "kubernetes_service_account" "backend_email_worker" {
+  metadata {
+    name      = "backend-email-worker-service-account"
+    namespace = var.namespace
+    annotations = {
+      "eks.amazonaws.com/role-arn" = aws_iam_role.worker_notifications_role.arn
     }
   }
 }
@@ -468,6 +612,97 @@ resource "kubernetes_deployment" "backend" {
           env {
             name  = "AGENT_REMEDIATION_NAMESPACE"
             value = var.agent_remediation_namespace
+          }
+          env {
+            name  = "EMAIL_NOTIFICATIONS_ENABLED"
+            value = tostring(var.email_notifications_enabled)
+          }
+          env {
+            name  = "EMAIL_NOTIFICATION_DELAY_SECONDS"
+            value = tostring(var.email_notification_delay_seconds)
+          }
+          env {
+            name  = "SQS_EMAIL_QUEUE_URL"
+            value = aws_sqs_queue.email_notifications.id
+          }
+        }
+      }
+    }
+  }
+  depends_on = [docker_registry_image.backend_push]
+}
+
+resource "kubernetes_deployment" "backend_email_worker" {
+  metadata {
+    name      = "backend-email-worker"
+    namespace = var.namespace
+  }
+  spec {
+    replicas = 1
+    selector {
+      match_labels = {
+        app = "backend-email-worker"
+      }
+    }
+    template {
+      metadata {
+        labels = {
+          app = "backend-email-worker"
+        }
+      }
+      spec {
+        service_account_name = kubernetes_service_account.backend_email_worker.metadata[0].name
+        container {
+          name    = "backend-email-worker"
+          image   = local.backend_image
+          command = ["python", "-m", "app.workers.email_notifications"]
+          env {
+            name  = "DYNAMODB_TABLE_NAME"
+            value = aws_dynamodb_table.incidents.name
+          }
+          env {
+            name  = "USERS_TABLE_NAME"
+            value = aws_dynamodb_table.users.name
+          }
+          env {
+            name  = "AWS_REGION"
+            value = var.region
+          }
+          env {
+            name  = "EMAIL_NOTIFICATIONS_ENABLED"
+            value = tostring(var.email_notifications_enabled)
+          }
+          env {
+            name  = "EMAIL_PROVIDER"
+            value = var.email_provider
+          }
+          env {
+            name  = "FRONTEND_BASE_URL"
+            value = "https://${var.ioss_hostname}"
+          }
+          env {
+            name  = "AWS_SES_FROM_EMAIL"
+            value = var.ses_from_email
+          }
+          env {
+            name  = "AWS_SES_FROM_NAME"
+            value = var.ses_from_name
+          }
+          env {
+            name  = "SQS_EMAIL_QUEUE_URL"
+            value = aws_sqs_queue.email_notifications.id
+          }
+          env {
+            name  = "SQS_WAIT_TIME_SECONDS"
+            value = "20"
+          }
+          env {
+            name  = "SQS_VISIBILITY_TIMEOUT_SECONDS"
+            value = "120"
+          }
+          env {
+            name  = "EMAIL_NOTIFICATION_LEASE_SECONDS"
+            value = "180"
           }
         }
       }
@@ -613,7 +848,7 @@ resource "cloudflare_record" "ioss_hostname" {
   zone_id = data.cloudflare_zone.ioss.id
   name    = var.ioss_hostname
   type    = "CNAME"
-  value   = kubernetes_ingress_v1.main.status[0].load_balancer[0].ingress[0].hostname
+  content = kubernetes_ingress_v1.main.status[0].load_balancer[0].ingress[0].hostname
   ttl     = 1
   proxied = false
 

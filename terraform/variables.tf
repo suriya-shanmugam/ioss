@@ -181,6 +181,7 @@ variable "cognito_google_client_secret" {
   type        = string
   sensitive   = true
 }
+
 variable "agent_remediate_on_alert" {
   description = "Backend adds remediate:true when calling ioss-agent for Grafana-sourced incidents"
   type        = bool
@@ -191,4 +192,39 @@ variable "agent_remediation_namespace" {
   description = "Fixed remediation namespace for agent (e.g. online-boutique); empty uses alert label namespace"
   type        = string
   default     = ""
+}
+
+variable "email_notifications_enabled" {
+  description = "Enable delayed email notifications for unresolved incidents."
+  type        = bool
+  default     = false
+}
+
+variable "email_provider" {
+  description = "Email delivery provider for backend notifications."
+  type        = string
+  default     = "log"
+
+  validation {
+    condition     = contains(["log", "ses"], var.email_provider)
+    error_message = "email_provider must be either 'log' or 'ses'."
+  }
+}
+
+variable "email_notification_delay_seconds" {
+  description = "Delay before unresolved incident notifications are processed."
+  type        = number
+  default     = 60
+}
+
+variable "ses_from_email" {
+  description = "Verified SES sender email address for incident notifications."
+  type        = string
+  default     = "alerts@ioss.dev"
+}
+
+variable "ses_from_name" {
+  description = "Display name used for SES incident notifications."
+  type        = string
+  default     = "IOSS"
 }

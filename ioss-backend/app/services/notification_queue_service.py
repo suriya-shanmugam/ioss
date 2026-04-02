@@ -1,0 +1,38 @@
+import json
+
+import boto3
+
+from app.config import settings
+
+
+def _get_client_config() -> dict:
+    config = {"region_name": settings.AWS_REGION}
+
+    if settings.AWS_ACCESS_KEY_ID and settings.AWS_SECRET_ACCESS_KEY:
+        config["aws_access_key_id"] = settings.AWS_ACCESS_KEY_ID
+        config["aws_secret_access_key"] = settings.AWS_SECRET_ACCESS_KEY
+
+    return config
+
+
+def get_sqs_client():
+    return boto3.client("sqs", **_get_client_config())
+
+
+def enqueue_incident_email_notification(incident_id: str) -> None:
+    if not settings.EMAIL_NOTIFICATIONS_ENABLED:
+        print(f"[Notifications] Email notifications disabled; skipping queue for {incident_id}")
+        return
+
+    if not settings.SQS_EMAIL_QUEUE_URL:
+        print(
+            f"[Notifications] SQS_EMAIL_QUEUE_URL not configured; skipping queue for {incident_id}"
+        )
+        return
+
+    get_sqs_client().send_message(
+        QueueUrl=settings.SQS_EMAIL_QUEUE_URL,
+        DelaySeconds=settings.EMAIL_NOTIFICATION_DELAY_SECONDS,
+        MessageBody=json.dumps({"incident_id": incident_id}),
+    )
+    print(f"[Notifications] Enqueued delayed email notification for {incident_id}")
