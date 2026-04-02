@@ -17,6 +17,7 @@ def build_default_user_profile(claims: Dict[str, Any]) -> Dict[str, Any]:
         "display_name": claims.get("name", ""),
         "phone_number": None,
         "sms_opt_in": False,
+        "email_opt_in": False,
         "created_at": now,
         "updated_at": now,
     }
@@ -40,10 +41,12 @@ def upsert_user_profile(
 
     profile = {
         "user_id": claims["sub"],
-        "email": existing_profile.get("email", ""),
-        "display_name": existing_profile.get("display_name", ""),
+        "email": payload.email or claims.get("email", existing_profile.get("email", "")),
+        "display_name": payload.display_name
+        or claims.get("name", existing_profile.get("display_name", "")),
         "phone_number": payload.phone_number,
         "sms_opt_in": payload.sms_opt_in,
+        "email_opt_in": payload.email_opt_in,
         "created_at": existing_profile.get("created_at", timestamp),
         "updated_at": timestamp,
     }

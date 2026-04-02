@@ -1,9 +1,10 @@
 import base64
 import json
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from boto3.dynamodb.conditions import Key
+from botocore.exceptions import ClientError
 
 from app.db.dynamo import incidents_table
 from app.models.schemas import GrafanaWebhook
@@ -25,6 +26,18 @@ def decode_token(token: str) -> dict:
         return json.loads(base64.urlsafe_b64decode(token.encode()).decode())
     except Exception:
         return None
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _lease_expiry_iso(lease_seconds: int) -> str:
+    return (
+        (datetime.now(timezone.utc) + timedelta(seconds=lease_seconds))
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
 
 
 # --- WRITE FUNCTIONS ---
@@ -76,7 +89,7 @@ def update_incident_analysis(
                 ":summary": summary,
                 ":new_insights": new_insights,
                 ":new_actions": new_actions,
-                ":timestamp": datetime.utcnow().isoformat() + "Z",
+                ":timestamp": _now_iso(),
                 ":empty_list": [],
             },
             ReturnValues="UPDATED_NEW",
@@ -86,6 +99,86 @@ def update_incident_analysis(
     except Exception as e:
         print(f"[DB Error] Update failed: {e}")
         raise e
+
+
+def acquire_incident_email_notification_lease(
+    incident_id: str, lease_owner: str, lease_seconds: int
+) -> bool:
+    try:
+        incidents_table.update_item(
+            Key={"incident_id": incident_id},
+            UpdateExpression="""
+                SET email_notification_lease_owner = :lease_owner,
+                    email_notification_lease_expires_at = :lease_expires_at,
+                    updated_at = :timestamp
+            """,
+            ConditionExpression="""
+                attribute_exists(incident_id)
+                AND attribute_not_exists(email_notification_processed_at)
+                AND (
+                    attribute_not_exists(email_notification_lease_owner)
+                    OR email_notification_lease_expires_at < :now
+                )
+            """,
+            ExpressionAttributeValues={
+                ":lease_owner": lease_owner,
+                ":lease_expires_at": _lease_expiry_iso(lease_seconds),
+                ":now": _now_iso(),
+                ":timestamp": _now_iso(),
+            },
+        )
+        return True
+    except ClientError as exc:
+        error_code = exc.response.get("Error", {}).get("Code")
+        if error_code == "ConditionalCheckFailedException":
+            return False
+        raise
+
+
+def complete_incident_email_notification(
+    incident_id: str, lease_owner: str, recipient_count: int
+) -> None:
+    processed_at = _now_iso()
+    update_expression = """
+        SET email_notification_processed_at = :processed_at,
+            email_notification_recipient_count = :recipient_count,
+            updated_at = :timestamp
+    """
+    expression_attribute_values = {
+        ":processed_at": processed_at,
+        ":recipient_count": recipient_count,
+        ":timestamp": processed_at,
+        ":lease_owner": lease_owner,
+    }
+
+    if recipient_count > 0:
+        update_expression += ", email_notification_sent_at = :sent_at"
+        expression_attribute_values[":sent_at"] = processed_at
+
+    incidents_table.update_item(
+        Key={"incident_id": incident_id},
+        UpdateExpression=update_expression
+        + " REMOVE email_notification_lease_owner, email_notification_lease_expires_at",
+        ConditionExpression="""
+            email_notification_lease_owner = :lease_owner
+            AND attribute_not_exists(email_notification_processed_at)
+        """,
+        ExpressionAttributeValues=expression_attribute_values,
+    )
+
+
+def release_incident_email_notification_lease(incident_id: str, lease_owner: str) -> None:
+    try:
+        incidents_table.update_item(
+            Key={"incident_id": incident_id},
+            UpdateExpression="REMOVE email_notification_lease_owner, email_notification_lease_expires_at",
+            ConditionExpression="email_notification_lease_owner = :lease_owner",
+            ExpressionAttributeValues={":lease_owner": lease_owner},
+        )
+    except ClientError as exc:
+        error_code = exc.response.get("Error", {}).get("Code")
+        if error_code != "ConditionalCheckFailedException":
+            raise
 
 
 # --- READ FUNCTIONS ---
