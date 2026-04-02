@@ -5,10 +5,10 @@ repos:
       - id: ruff-check
         name: ruff-check-python
         args: [--fix]
-        files: ^(k8s_outage_orchestrator|ioss-backend)/.*\.py$
+        files: ^(k8s_outage_orchestrator|ioss-agent|ioss-backend)/.*\.py$
       - id: ruff-format
         name: ruff-format-python
-        files: ^(k8s_outage_orchestrator|ioss-backend)/.*\.py$
+        files: ^(k8s_outage_orchestrator|ioss-agent|ioss-backend)/.*\.py$
   - repo: local
     hooks:
       - id: eslint-frontend

@@ -3,21 +3,22 @@ Graph construction for the IOSS multi-agent system.
 Supports flexible alert context that agents interpret.
 Includes logging for graph building and execution.
 """
+
 from typing import Annotated, List, Optional, TypedDict
 
-from langchain_core.messages import BaseMessage
-from langchain_core.tools import BaseTool
-from langgraph.graph import StateGraph, END, START
-from langgraph.graph.message import add_messages
-
 from agents import (
+    create_kubernetes_agent,
     create_log_agent,
     create_metrics_agent,
-    create_kubernetes_agent,
 )
-from nodes import supervisor_node, create_context_aware_agent_node, create_agent_node
-from models import AnalysisContext
+from langchain_core.messages import BaseMessage
+from langchain_core.tools import BaseTool
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.message import add_messages
 from logger import graph_logger
+from nodes import create_agent_node, create_context_aware_agent_node, supervisor_node
+
+from models import AnalysisContext
 
 
 def merge_tool_results(existing: dict, new: dict) -> dict:
@@ -35,6 +36,7 @@ def merge_tool_results(existing: dict, new: dict) -> dict:
 
 class AgentState(TypedDict):
     """State for the multi-agent workflow."""
+
     messages: Annotated[List[BaseMessage], add_messages]
     next: str
     context: Optional[AnalysisContext]
@@ -53,19 +55,15 @@ def build_graph(mcp_tools: List[BaseTool]) -> StateGraph:
     graph_logger.info(f"Available tools: {[t.name for t in mcp_tools]}")
 
     from agents import KUBERNETES_TOOL_NAMES
-    log_tools = [t for t in mcp_tools if t.name == 'query_loki_logs']
-    metrics_tools = [t for t in mcp_tools if t.name == 'query_prometheus']
+
+    log_tools = [t for t in mcp_tools if t.name == "query_loki_logs"]
+    metrics_tools = [t for t in mcp_tools if t.name == "query_prometheus"]
     k8s_tools = [t for t in mcp_tools if t.name in KUBERNETES_TOOL_NAMES]
-    has_log = len(log_tools) > 0
-    has_metrics = len(metrics_tools) > 0
-    has_k8s = len(k8s_tools) > 0
     graph_logger.info(f"Log tools found: {len(log_tools)}")
     graph_logger.info(f"Metrics tools found: {len(metrics_tools)}")
     graph_logger.info(f"Kubernetes tools found: {len(k8s_tools)}")
     graph_logger.info("Creating context-aware agent nodes...")
-    log_agent_node = create_context_aware_agent_node(
-        create_log_agent, "LogAgent", mcp_tools
-    )
+    log_agent_node = create_context_aware_agent_node(create_log_agent, "LogAgent", mcp_tools)
     graph_logger.info("  ✓ LogAgent node created")
     metrics_agent_node = create_context_aware_agent_node(
         create_metrics_agent, "MetricsAgent", mcp_tools
@@ -100,9 +98,11 @@ def build_graph(mcp_tools: List[BaseTool]) -> StateGraph:
             "MetricsAgent": "MetricsAgent",
             "KubernetesAgent": "KubernetesAgent",
             "FINISH": END,
-        }
+        },
     )
-    graph_logger.info("  ✓ Conditional edges from Supervisor → {LogAgent, MetricsAgent, KubernetesAgent, FINISH}")
+    graph_logger.info(
+        "  ✓ Conditional edges from Supervisor → {LogAgent, MetricsAgent, KubernetesAgent, FINISH}"
+    )
     workflow.add_edge("LogAgent", "Supervisor")
     graph_logger.info("  ✓ Edge: LogAgent → Supervisor")
     workflow.add_edge("MetricsAgent", "Supervisor")
@@ -119,7 +119,9 @@ def build_graph(mcp_tools: List[BaseTool]) -> StateGraph:
     return compiled
 
 
-def build_static_graph(mcp_tools: List[BaseTool], context: Optional[AnalysisContext] = None) -> StateGraph:
+def build_static_graph(
+    mcp_tools: List[BaseTool], context: Optional[AnalysisContext] = None
+) -> StateGraph:
     """
     Build graph with pre-configured context.
     Better performance when context is known upfront.
@@ -165,7 +167,7 @@ def build_static_graph(mcp_tools: List[BaseTool], context: Optional[AnalysisCont
             "MetricsAgent": "MetricsAgent",
             "KubernetesAgent": "KubernetesAgent",
             "FINISH": END,
-        }
+        },
     )
     workflow.add_edge("LogAgent", "Supervisor")
     workflow.add_edge("MetricsAgent", "Supervisor")

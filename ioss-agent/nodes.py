@@ -3,14 +3,16 @@ Node definitions for the LangGraph workflow.
 Handles flexible alert context and lets agents interpret the data.
 Includes detailed logging for debugging agent flow.
 """
+
 import json
 from typing import Literal, Optional
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-from pydantic import BaseModel, Field
 
 from agents import get_supervisor_llm, get_supervisor_prompt
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from logger import log_agent_logger, metrics_agent_logger, supervisor_logger, tool_logger
+from pydantic import BaseModel, Field
+
 from models import AnalysisContext
-from logger import supervisor_logger, log_agent_logger, metrics_agent_logger, tool_logger
 
 
 def stringify_ai_content(content) -> str:
@@ -34,17 +36,19 @@ def stringify_ai_content(content) -> str:
 
 class SupervisorDecision(BaseModel):
     """Schema for supervisor routing decisions."""
+
     next: Literal["LogAgent", "MetricsAgent", "KubernetesAgent", "FINISH"] = Field(
         description="The next agent to route to, or FINISH if complete"
     )
-    reasoning: str = Field(
-        description="Brief explanation for the routing decision"
-    )
+    reasoning: str = Field(description="Brief explanation for the routing decision")
     response: str = Field(
         description="When FINISH: provide RESOLUTION SUMMARY with root cause and recommendation. Otherwise: brief status update."
     )
 
-def _heuristic_route(user_text: str, context: Optional[AnalysisContext] = None) -> SupervisorDecision:
+
+def _heuristic_route(
+    user_text: str, context: Optional[AnalysisContext] = None
+) -> SupervisorDecision:
     """
     Deterministic fallback router when structured LLM output fails
     (e.g., rate limits, invalid JSON/structured output).
@@ -71,7 +75,17 @@ def _heuristic_route(user_text: str, context: Optional[AnalysisContext] = None) 
         "node",
         "kubectl",
     ]
-    metrics_keywords = ["prometheus", "promql", "cpu", "memory", "latency", "rate(", "histogram", "p99", "p95"]
+    metrics_keywords = [
+        "prometheus",
+        "promql",
+        "cpu",
+        "memory",
+        "latency",
+        "rate(",
+        "histogram",
+        "p99",
+        "p95",
+    ]
     logs_keywords = ["loki", "logql", "search logs", "query logs", "error logs", "stack trace"]
 
     if any(k in t for k in k8s_keywords) or ("pod" in t and "log" not in t and "logs" not in t):
@@ -96,7 +110,9 @@ def _heuristic_route(user_text: str, context: Optional[AnalysisContext] = None) 
             response="Routing to MetricsAgent to query Prometheus metrics.",
         )
 
-    if any(k in t for k in logs_keywords) or ("logs" in t and "pod" not in t and "container" not in t):
+    if any(k in t for k in logs_keywords) or (
+        "logs" in t and "pod" not in t and "container" not in t
+    ):
         return SupervisorDecision(
             next="LogAgent",
             reasoning="Fallback routing: aggregated log search requested; use Loki/LogQL via LogAgent.",
@@ -125,8 +141,8 @@ async def supervisor_node(state: dict) -> dict:
     # Log last few messages for context
     for i, msg in enumerate(state.get("messages", [])[-3:]):
         msg_type = type(msg).__name__
-        content_preview = str(msg.content)[:100] if hasattr(msg, 'content') else str(msg)[:100]
-        supervisor_logger.debug(f"  Message[-{3-i}] ({msg_type}): {content_preview}...")
+        content_preview = str(msg.content)[:100] if hasattr(msg, "content") else str(msg)[:100]
+        supervisor_logger.debug(f"  Message[-{3 - i}] ({msg_type}): {content_preview}...")
 
     context = state.get("context")
     if context:
@@ -141,7 +157,7 @@ async def supervisor_node(state: dict) -> dict:
 
     messages = [
         {"role": "system", "content": system_prompt},
-        *[_convert_message(m) for m in state["messages"]]
+        *[_convert_message(m) for m in state["messages"]],
     ]
 
     supervisor_logger.info("Invoking LLM for routing decision...")
@@ -169,16 +185,18 @@ async def supervisor_node(state: dict) -> dict:
 
     return {
         "next": decision.next,
-        "messages": [AIMessage(
-            content=f"[Supervisor] {decision.response}",
-            additional_kwargs={"reasoning": decision.reasoning}
-        )]
+        "messages": [
+            AIMessage(
+                content=f"[Supervisor] {decision.response}",
+                additional_kwargs={"reasoning": decision.reasoning},
+            )
+        ],
     }
 
 
 def _convert_message(message) -> dict:
     """Convert LangChain message to dict format."""
-    if hasattr(message, 'content'):
+    if hasattr(message, "content"):
         if isinstance(message, HumanMessage):
             return {"role": "user", "content": message.content}
         elif isinstance(message, AIMessage):
@@ -203,15 +221,13 @@ def create_agent_node(agent, agent_name: str):
         logger.info("=" * 50)
 
         last_message = state["messages"][-1]
-        task = last_message.content if hasattr(last_message, 'content') else str(last_message)
+        task = last_message.content if hasattr(last_message, "content") else str(last_message)
 
         logger.info(f"Task received: {task[:150]}...")
 
         logger.info("Invoking ReAct agent...")
 
-        result = await agent.ainvoke({
-            "messages": [HumanMessage(content=task)]
-        })
+        result = await agent.ainvoke({"messages": [HumanMessage(content=task)]})
 
         # Log all messages from agent execution
         final_messages = result.get("messages", [])
@@ -232,7 +248,9 @@ def create_agent_node(agent, agent_name: str):
                     for tc in msg.tool_calls:
                         tool_logger.info(f"  [{i}] TOOL CALL:")
                         tool_logger.info(f"       Tool: {tc.get('name', 'unknown')}")
-                        tool_logger.info(f"       Args: {json.dumps(tc.get('args', {}), indent=2)[:300]}")
+                        tool_logger.info(
+                            f"       Args: {json.dumps(tc.get('args', {}), indent=2)[:300]}"
+                        )
                 else:
                     logger.info(f"  [{i}] AI RESPONSE:")
                     logger.info(f"       Content: {stringify_ai_content(msg.content)[:200]}...")
@@ -266,11 +284,8 @@ def create_agent_node(agent, agent_name: str):
         )
 
         return {
-            "messages": [AIMessage(
-                content=f"[{agent_name}] {response_content}",
-                name=agent_name
-            )],
-            "tool_results": {result_type: tool_results_list}
+            "messages": [AIMessage(content=f"[{agent_name}] {response_content}", name=agent_name)],
+            "tool_results": {result_type: tool_results_list},
         }
 
     return agent_node
@@ -312,14 +327,12 @@ def create_context_aware_agent_node(agent_factory, agent_name: str, tools: list)
         agent = agent_factory(tools, context)
 
         last_message = state["messages"][-1]
-        task = last_message.content if hasattr(last_message, 'content') else str(last_message)
+        task = last_message.content if hasattr(last_message, "content") else str(last_message)
 
         logger.info(f"Task: {task[:150]}...")
         logger.info("Invoking ReAct agent...")
 
-        result = await agent.ainvoke({
-            "messages": [HumanMessage(content=task)]
-        })
+        result = await agent.ainvoke({"messages": [HumanMessage(content=task)]})
 
         # Log all messages from agent execution
         final_messages = result.get("messages", [])
@@ -338,8 +351,10 @@ def create_context_aware_agent_node(agent_factory, agent_name: str, tools: list)
                 # Try to parse and pretty print if JSON
                 try:
                     parsed = json.loads(content_str)
-                    tool_logger.debug(f"       Parsed response: {json.dumps(parsed, indent=2)[:500]}...")
-                except:
+                    tool_logger.debug(
+                        f"       Parsed response: {json.dumps(parsed, indent=2)[:500]}..."
+                    )
+                except Exception:
                     tool_logger.debug(f"       Raw content: {content_str[:500]}...")
 
             elif isinstance(msg, AIMessage):
@@ -348,11 +363,13 @@ def create_context_aware_agent_node(agent_factory, agent_name: str, tools: list)
                         tool_call_count += 1
                         tool_logger.info(f"  [{i}] TOOL CALL #{tool_call_count}:")
                         tool_logger.info(f"       Tool: {tc.get('name', 'unknown')}")
-                        args = tc.get('args', {})
-                        tool_logger.info(f"       Arguments:")
+                        args = tc.get("args", {})
+                        tool_logger.info("       Arguments:")
                         for k, v in args.items():
                             v_str = str(v)
-                            tool_logger.info(f"         {k}: {v_str[:100]}{'...' if len(v_str) > 100 else ''}")
+                            tool_logger.info(
+                                f"         {k}: {v_str[:100]}{'...' if len(v_str) > 100 else ''}"
+                            )
                 else:
                     if msg.content:
                         logger.info(f"  [{i}] AI RESPONSE:")
@@ -387,11 +404,8 @@ def create_context_aware_agent_node(agent_factory, agent_name: str, tools: list)
         )
 
         return {
-            "messages": [AIMessage(
-                content=f"[{agent_name}] {response_content}",
-                name=agent_name
-            )],
-            "tool_results": {result_type: tool_results_list}
+            "messages": [AIMessage(content=f"[{agent_name}] {response_content}", name=agent_name)],
+            "tool_results": {result_type: tool_results_list},
         }
 
     return agent_node

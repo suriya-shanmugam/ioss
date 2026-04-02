@@ -23,21 +23,21 @@ Usage:
     # API - Start webhook server
     python app.py --serve --port 8000
 """
+
 import argparse
 import asyncio
 import json
 import os
-import sys
 from typing import Optional
 
-from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
-from langchain_mcp_adapters.client import MultiServerMCPClient
-
+from alert_handler import parse_webhook
 from config import get_config
 from graph import build_graph, build_static_graph, get_graph_visualization
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_mcp_adapters.client import MultiServerMCPClient
+from logger import get_logger, setup_logging
+
 from models import AnalysisContext
-from alert_handler import parse_alert_data, parse_webhook
-from logger import setup_logging, get_logger
 
 # Main app logger
 logger = get_logger("ioss.app", "api")
@@ -92,7 +92,11 @@ async def connect_to_mcp() -> list:
             logger.warning(f"Kubernetes MCP failed: {e}")
 
     if not all_tools:
-        msg = "All MCP servers failed. " + "; ".join(errors) if errors else "No MCP servers configured."
+        msg = (
+            "All MCP servers failed. " + "; ".join(errors)
+            if errors
+            else "No MCP servers configured."
+        )
         logger.error(msg)
         print(f" {msg}")
         raise ConnectionError(msg)
@@ -187,11 +191,11 @@ async def run_alert_analysis(alert_data: dict) -> None:
         logger.info(f"  Extracted labels: {context.extracted_labels}")
         logger.info(f"  Suggested LogQL: {context.suggested_logql}")
 
-        print(f"\n{'='*60}")
+        print(f"\n{'=' * 60}")
         print(f" Alert {i}/{len(contexts)}")
         print(f"   Labels extracted: {context.extracted_labels}")
         print(f"   Suggested LogQL: {context.suggested_logql}")
-        print(f"{'='*60}")
+        print(f"{'=' * 60}")
 
         task = f"""Investigate this alert:
 
@@ -212,7 +216,7 @@ def _print_output(node_name: str, value: dict) -> None:
         print(f"\n [Supervisor] → {next_action}")
         if value.get("messages"):
             msg = value["messages"][-1]
-            if hasattr(msg, 'content'):
+            if hasattr(msg, "content"):
                 # Print full supervisor response (avoid mid-sentence truncation).
                 print(f"   {msg.content}")
     else:
@@ -220,7 +224,9 @@ def _print_output(node_name: str, value: dict) -> None:
             msg = value["messages"][-1]
             if isinstance(msg, ToolMessage):
                 content = str(msg.content)
-                print(f"\n [{node_name}] Tool result: {content[:1500]}{'...' if len(content) > 1500 else ''}")
+                print(
+                    f"\n [{node_name}] Tool result: {content[:1500]}{'...' if len(content) > 1500 else ''}"
+                )
             elif isinstance(msg, AIMessage):
                 print(f"\n [{node_name}]")
                 content = msg.content
@@ -272,9 +278,9 @@ async def main_cli(args: argparse.Namespace) -> None:
         # Load alert file (accepts any JSON)
         logger.info(f"Loading alert from file: {args.alert}")
         try:
-            with open(args.alert, 'r') as f:
+            with open(args.alert, "r") as f:
                 alert_data = json.load(f)
-            logger.info(f"Alert file loaded successfully")
+            logger.info("Alert file loaded successfully")
             await run_alert_analysis(alert_data)
         except FileNotFoundError:
             logger.error(f"File not found: {args.alert}")
@@ -288,7 +294,7 @@ async def main_cli(args: argparse.Namespace) -> None:
     else:
         # Default query
         query = f"Check for recent errors in {config.log_service_name} and cluster health"
-        logger.info(f"Running with default query")
+        logger.info("Running with default query")
         await run_query(query)
 
 
@@ -332,7 +338,7 @@ Examples:
 
 Environment:
   LOG_LEVEL=DEBUG                            # Set default log level
-        """
+        """,
     )
 
     parser.add_argument("query", nargs="?", help="Analysis query")
