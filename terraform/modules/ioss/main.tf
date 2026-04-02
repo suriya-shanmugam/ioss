@@ -417,6 +417,22 @@ resource "kubernetes_deployment" "backend" {
             value = "/api"
           }
           env {
+            name  = "CORS_ORIGINS"
+            value = "https://${var.ioss_hostname}"
+          }
+          env {
+            name  = "COGNITO_REGION"
+            value = var.region
+          }
+          env {
+            name  = "COGNITO_USER_POOL_ID"
+            value = aws_cognito_user_pool.ioss.id
+          }
+          env {
+            name  = "COGNITO_USER_POOL_CLIENT_ID"
+            value = aws_cognito_user_pool_client.frontend.id
+          }
+          env {
             name  = "AGENT_SERVICE_URL"
             value = "http://ioss-agent.${var.namespace}.svc.cluster.local:8000"
           }

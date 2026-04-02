@@ -25,6 +25,11 @@ class Settings:
         "CORS_ORIGINS", "http://localhost:5173,http://localhost:3000"
     ).split(",")
 
+    # Cognito JWT Verification Settings
+    COGNITO_REGION: str = os.getenv("COGNITO_REGION", "")
+    COGNITO_USER_POOL_ID: str = os.getenv("COGNITO_USER_POOL_ID", "")
+    COGNITO_USER_POOL_CLIENT_ID: str = os.getenv("COGNITO_USER_POOL_CLIENT_ID", "")
+
     # Agent Service Settings
     AGENT_SERVICE_URL: str = os.getenv("AGENT_SERVICE_URL", "http://localhost:8001")
     AGENT_SERVICE_TIMEOUT: int = int(os.getenv("AGENT_SERVICE_TIMEOUT", "60"))
