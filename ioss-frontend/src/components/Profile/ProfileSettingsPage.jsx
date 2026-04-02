@@ -65,7 +65,11 @@ const ProfileSettingsPage = () => {
           ) : (
             <>
               {error && (
-                <ErrorMessage message={error} onRetry={reloadProfile} />
+                <ErrorMessage
+                  title="Error Saving Settings"
+                  message={error}
+                  onRetry={reloadProfile}
+                />
               )}
 
               {profile && (

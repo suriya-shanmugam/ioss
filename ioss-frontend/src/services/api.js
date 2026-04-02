@@ -1,6 +1,38 @@
 import { fetchAuthSession } from 'aws-amplify/auth'
 import { API_BASE_URL } from '../config/runtimeConfig'
 
+const formatApiErrorDetail = (detail) => {
+  if (!detail) {
+    return null
+  }
+
+  if (typeof detail === 'string') {
+    return detail
+  }
+
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .map((item) => {
+        if (typeof item === 'string') {
+          return item
+        }
+        if (item?.msg) {
+          return item.msg
+        }
+        return null
+      })
+      .filter(Boolean)
+
+    return messages.length > 0 ? messages.join('; ') : null
+  }
+
+  if (typeof detail === 'object' && detail.msg) {
+    return detail.msg
+  }
+
+  return null
+}
+
 class ApiService {
   async createHeaders(extraHeaders = {}) {
     const headers = { ...extraHeaders }
@@ -142,7 +174,7 @@ class ApiService {
 
       if (!response.ok) {
         const errorBody = await response.json().catch(() => null)
-        const detail = errorBody?.detail
+        const detail = formatApiErrorDetail(errorBody?.detail)
         throw new Error(
           detail
             ? `API Error: ${response.status} ${detail}`
