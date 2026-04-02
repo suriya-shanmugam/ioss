@@ -297,6 +297,10 @@ resource "kubernetes_deployment" "backend" {
             name  = "ROOT_PATH"
             value = "/api"
           }
+          env {
+            name  = "AGENT_SERVICE_URL"
+            value = "http://ioss-agent.${var.namespace}.svc.cluster.local:8000"
+          }
         }
       }
     }

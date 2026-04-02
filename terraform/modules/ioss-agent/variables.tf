@@ -5,7 +5,7 @@ variable "namespace" {
 }
 
 variable "agent_source_path" {
-  description = "Path to ioss-agent/agent-backend (contains Dockerfile)"
+  description = "Path to ioss-agent directory (contains Dockerfile)"
   type        = string
 }
 
