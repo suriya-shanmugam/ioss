@@ -7,3 +7,18 @@ output "webhook_url" {
   description = "Webhook URL for Grafana alerts"
   value       = "https://${var.ioss_hostname}/api/alerts"
 }
+
+output "cognito_user_pool_id" {
+  description = "Cognito user pool ID for the IOSS frontend."
+  value       = aws_cognito_user_pool.ioss.id
+}
+
+output "cognito_user_pool_client_id" {
+  description = "Cognito user pool client ID for the IOSS frontend."
+  value       = aws_cognito_user_pool_client.frontend.id
+}
+
+output "cognito_domain" {
+  description = "Cognito managed login domain URL."
+  value       = "https://${aws_cognito_user_pool_domain.ioss.domain}.auth.${var.region}.amazoncognito.com"
+}

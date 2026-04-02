@@ -51,7 +51,7 @@ export const useIncidents = (statusFilter = 'all', limit = 10) => {
 
   useEffect(() => {
     fetchIncidents(false)
-  }, [statusFilter, limit])
+  }, [fetchIncidents])
 
   return {
     incidents,

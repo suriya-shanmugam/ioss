@@ -94,16 +94,19 @@ module "github_actions" {
 module "ioss" {
   source = "./modules/ioss"
 
-  cluster_name         = module.eks.cluster_name
-  oidc_provider_arn    = module.eks.oidc_provider_arn
-  oidc_provider_url    = module.eks.oidc_provider_url
-  vpc_id               = module.networking.vpc_id
-  region               = var.region
-  backend_source_path  = "../ioss-backend"
-  k8s_manifests_path   = "../k8s"
-  frontend_source_path = "../ioss-frontend"
-  cloudflare_zone_name = var.cloudflare_zone_name
-  ioss_hostname        = local.ioss_hostname
+  cluster_name                 = module.eks.cluster_name
+  oidc_provider_arn            = module.eks.oidc_provider_arn
+  oidc_provider_url            = module.eks.oidc_provider_url
+  vpc_id                       = module.networking.vpc_id
+  region                       = var.region
+  backend_source_path          = "../ioss-backend"
+  k8s_manifests_path           = "../k8s"
+  frontend_source_path         = "../ioss-frontend"
+  cloudflare_zone_name         = var.cloudflare_zone_name
+  cloudflare_ioss_subdomain    = var.cloudflare_ioss_subdomain
+  ioss_hostname                = local.ioss_hostname
+  cognito_google_client_id     = var.cognito_google_client_id
+  cognito_google_client_secret = var.cognito_google_client_secret
 
   depends_on = [
     module.eks

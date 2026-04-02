@@ -1,8 +1,24 @@
-// Runtime config (Docker/K8s) → Build-time env (local dev) → fallback
-const API_BASE_URL =
-  window.APP_CONFIG?.API_BASE_URL || import.meta.env.VITE_API_BASE_URL || ''
+import { fetchAuthSession } from 'aws-amplify/auth'
+import { API_BASE_URL } from '../config/runtimeConfig'
 
 class ApiService {
+  async createHeaders(extraHeaders = {}) {
+    const headers = { ...extraHeaders }
+
+    try {
+      const session = await fetchAuthSession()
+      const accessToken = session.tokens?.accessToken?.toString()
+
+      if (accessToken) {
+        headers.Authorization = `Bearer ${accessToken}`
+      }
+    } catch (error) {
+      console.warn('No authenticated session available for API request.', error)
+    }
+
+    return headers
+  }
+
   /**
    * Fetch all alerts with optional filters
    * @param {Object} params - Query parameters
@@ -26,8 +42,10 @@ class ApiService {
     }
 
     try {
+      const headers = await this.createHeaders()
       const response = await fetch(
-        `${API_BASE_URL}/alerts/?${queryParams.toString()}`
+        `${API_BASE_URL}/alerts/?${queryParams.toString()}`,
+        { headers }
       )
 
       if (!response.ok) {
@@ -49,7 +67,10 @@ class ApiService {
    */
   async getIncidentById(incidentId) {
     try {
-      const response = await fetch(`${API_BASE_URL}/alerts/${incidentId}`)
+      const headers = await this.createHeaders()
+      const response = await fetch(`${API_BASE_URL}/alerts/${incidentId}`, {
+        headers,
+      })
 
       if (!response.ok) {
         throw new Error(`API Error: ${response.status} ${response.statusText}`)
@@ -71,11 +92,12 @@ class ApiService {
    */
   async updateIncidentStatus(incidentId, status) {
     try {
+      const headers = await this.createHeaders({
+        'Content-Type': 'application/json',
+      })
       const response = await fetch(`${API_BASE_URL}/alerts/${incidentId}`, {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers,
         body: JSON.stringify({ status }),
       })
 

@@ -61,7 +61,23 @@ variable "cloudflare_zone_name" {
   type        = string
 }
 
+variable "cloudflare_ioss_subdomain" {
+  description = "Subdomain prefix for this IOSS deployment."
+  type        = string
+}
+
 variable "ioss_hostname" {
   description = "Public hostname for the IOSS application."
   type        = string
+}
+
+variable "cognito_google_client_id" {
+  description = "Google OAuth client ID configured for Cognito federation."
+  type        = string
+}
+
+variable "cognito_google_client_secret" {
+  description = "Google OAuth client secret configured for Cognito federation."
+  type        = string
+  sensitive   = true
 }
