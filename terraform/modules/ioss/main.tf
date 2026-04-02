@@ -158,6 +158,24 @@ resource "aws_dynamodb_table" "incidents" {
   }
 }
 
+resource "aws_dynamodb_table" "users" {
+  name           = "Users"
+  billing_mode   = "PROVISIONED"
+  read_capacity  = 5
+  write_capacity = 5
+  hash_key       = "user_id"
+
+  attribute {
+    name = "user_id"
+    type = "S"
+  }
+
+  tags = {
+    Environment = "dev"
+    Application = "backend"
+  }
+}
+
 # 2. Create an IAM Role for the Backend Pod
 resource "aws_iam_role" "backend_dynamo_role" {
   name = "backend-dynamo-access-role"
@@ -197,7 +215,8 @@ resource "aws_iam_role_policy" "backend_dynamo_policy" {
         # Reference the table created above
         Resource = [
           aws_dynamodb_table.incidents.arn,
-          "${aws_dynamodb_table.incidents.arn}/index/*" # Required for GSI access
+          "${aws_dynamodb_table.incidents.arn}/index/*", # Required for GSI access
+          aws_dynamodb_table.users.arn,
         ]
       }
     ]
@@ -398,7 +417,11 @@ resource "kubernetes_deployment" "backend" {
           }
           env {
             name  = "DYNAMODB_TABLE_NAME"
-            value = "Incidents"
+            value = aws_dynamodb_table.incidents.name
+          }
+          env {
+            name  = "USERS_TABLE_NAME"
+            value = aws_dynamodb_table.users.name
           }
           env {
             name  = "AWS_REGION"

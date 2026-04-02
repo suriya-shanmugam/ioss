@@ -1,6 +1,6 @@
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 
 # --- EXISTING GRAFANA MODELS ---
@@ -98,3 +98,44 @@ class IncidentDetail(BaseModel):
     insights: List[InsightItem] = []
     actions: List[ActionItem] = []
     resolution_summary: Optional[str] = ""
+
+
+class UserProfile(BaseModel):
+    user_id: str
+    email: str = ""
+    display_name: str = ""
+    phone_number: Optional[str] = None
+    sms_opt_in: bool = False
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+
+
+class UpdateUserProfileRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    phone_number: Optional[str] = None
+    sms_opt_in: bool = False
+
+    @field_validator("phone_number")
+    @classmethod
+    def validate_phone_number(cls, value: Optional[str]) -> Optional[str]:
+        if value in (None, ""):
+            return None
+
+        normalized = "".join(char for char in value if char.isdigit() or char == "+")
+        if normalized.startswith("00"):
+            normalized = f"+{normalized[2:]}"
+        if not normalized.startswith("+"):
+            normalized = f"+{normalized}"
+
+        digits_only = normalized[1:]
+        if not digits_only.isdigit() or not 8 <= len(digits_only) <= 15:
+            raise ValueError("phone_number must be a valid international number")
+
+        return normalized
+
+    @model_validator(mode="after")
+    def validate_sms_settings(self):
+        if self.sms_opt_in and not self.phone_number:
+            raise ValueError("phone_number is required when sms_opt_in is enabled")
+        return self

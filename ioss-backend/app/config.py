@@ -9,6 +9,7 @@ class Settings:
     # AWS / DynamoDB Settings
     AWS_REGION: str = os.getenv("AWS_REGION", "us-east-1")
     DYNAMODB_TABLE_NAME: str = os.getenv("DYNAMODB_TABLE_NAME", "Incidents")
+    USERS_TABLE_NAME: str = os.getenv("USERS_TABLE_NAME", "Users")
     DYNAMODB_ENDPOINT_URL: str = os.getenv("DYNAMODB_ENDPOINT_URL", "")  # For LocalStack
 
     # AWS Credentials (optional - can use IAM roles in production)
