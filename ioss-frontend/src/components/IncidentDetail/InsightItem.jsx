@@ -1,6 +1,9 @@
 import React from 'react'
 import InsightMarkdown from './InsightMarkdown'
-import { normalizeInsightText, looksLikeJson } from '../../utils/insightMarkdown'
+import {
+  normalizeInsightText,
+  looksLikeJson,
+} from '../../utils/insightMarkdown'
 
 const InsightItem = ({ insight, index }) => {
   const typeColors = {
@@ -32,7 +35,9 @@ const InsightItem = ({ insight, index }) => {
               {insight.type}
             </span>
             <span className="text-xs text-gray-400">•</span>
-            <span className="text-xs font-mono text-gray-600 break-all">{insight.key}</span>
+            <span className="text-xs font-mono text-gray-600 break-all">
+              {insight.key}
+            </span>
           </div>
           <div className="mb-2">
             <InsightMarkdown emphasized>{valueMd}</InsightMarkdown>
@@ -49,7 +54,9 @@ const InsightItem = ({ insight, index }) => {
                   <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">
                     Tool output
                   </p>
-                  <InsightMarkdown>{normalizeInsightText(insight.result)}</InsightMarkdown>
+                  <InsightMarkdown>
+                    {normalizeInsightText(insight.result)}
+                  </InsightMarkdown>
                 </div>
               )}
             </>

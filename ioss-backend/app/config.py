@@ -34,9 +34,11 @@ class Settings:
     # Agent Service Settings
     AGENT_SERVICE_URL: str = os.getenv("AGENT_SERVICE_URL", "http://localhost:8001")
     AGENT_SERVICE_TIMEOUT: int = int(os.getenv("AGENT_SERVICE_TIMEOUT", "60"))
-    AGENT_REMEDIATE_ON_ALERT: bool = os.getenv(
-        "AGENT_REMEDIATE_ON_ALERT", "false"
-    ).lower() in ("1", "true", "yes")
+    AGENT_REMEDIATE_ON_ALERT: bool = os.getenv("AGENT_REMEDIATE_ON_ALERT", "false").lower() in (
+        "1",
+        "true",
+        "yes",
+    )
     AGENT_REMEDIATION_NAMESPACE: str = os.getenv("AGENT_REMEDIATION_NAMESPACE", "").strip()
 
 

@@ -24,5 +24,8 @@ export function normalizeInsightText(text) {
 export function looksLikeJson(str) {
   if (!str || typeof str !== 'string') return false
   const t = str.trim()
-  return (t.startsWith('{') && t.endsWith('}')) || (t.startsWith('[') && t.endsWith(']'))
+  return (
+    (t.startsWith('{') && t.endsWith('}')) ||
+    (t.startsWith('[') && t.endsWith(']'))
+  )
 }
