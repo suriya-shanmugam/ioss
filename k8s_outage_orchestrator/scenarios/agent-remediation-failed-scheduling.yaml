@@ -7,7 +7,7 @@ description: |
   The agent can fix this in-cluster by patching the Deployment to feasible resources (e.g. restore
   requests/limits). Scenario cleanup still rolls back via the orchestrator when the run completes.
 outage_type: "resolvable"
-sla_seconds: 200
+sla_seconds: 15
 
 target:
   kind: "Deployment"
