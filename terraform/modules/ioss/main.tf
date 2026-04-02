@@ -1,4 +1,45 @@
 # ----------------------------------------Backend -----------------------------------
+data "cloudflare_zone" "ioss" {
+  name = var.cloudflare_zone_name
+}
+
+resource "aws_acm_certificate" "ioss" {
+  domain_name       = var.ioss_hostname
+  validation_method = "DNS"
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "cloudflare_record" "certificate_validation" {
+  for_each = {
+    for option in aws_acm_certificate.ioss.domain_validation_options :
+    option.domain_name => {
+      name  = trimsuffix(option.resource_record_name, ".")
+      type  = option.resource_record_type
+      value = trimsuffix(option.resource_record_value, ".")
+    }
+  }
+
+  zone_id = data.cloudflare_zone.ioss.id
+  name    = each.value.name
+  type    = each.value.type
+  value   = each.value.value
+  ttl     = 1
+  proxied = false
+
+  allow_overwrite = true
+}
+
+resource "aws_acm_certificate_validation" "ioss" {
+  certificate_arn = aws_acm_certificate.ioss.arn
+
+  validation_record_fqdns = [
+    for record in cloudflare_record.certificate_validation : record.hostname
+  ]
+}
+
 # 1. Create the DynamoDB Table
 resource "aws_dynamodb_table" "incidents" {
   name           = "Incidents"
@@ -372,14 +413,18 @@ resource "kubernetes_ingress_v1" "main" {
     name      = "main-ingress"
     namespace = var.namespace
     annotations = {
-      "alb.ingress.kubernetes.io/scheme"      = "internet-facing"
-      "alb.ingress.kubernetes.io/target-type" = "ip"
+      "alb.ingress.kubernetes.io/certificate-arn" = aws_acm_certificate_validation.ioss.certificate_arn
+      "alb.ingress.kubernetes.io/listen-ports"    = jsonencode([{ HTTP = 80 }, { HTTPS = 443 }])
+      "alb.ingress.kubernetes.io/scheme"          = "internet-facing"
+      "alb.ingress.kubernetes.io/ssl-redirect"    = "443"
+      "alb.ingress.kubernetes.io/target-type"     = "ip"
     }
   }
 
   spec {
     ingress_class_name = "alb"
     rule {
+      host = var.ioss_hostname
       http {
         path {
           path      = "/api"
@@ -416,6 +461,18 @@ resource "kubernetes_ingress_v1" "main" {
     kubernetes_service.frontend,
     kubernetes_deployment.backend,
     kubernetes_deployment.frontend,
-    helm_release.alb_controller
+    helm_release.alb_controller,
+    aws_acm_certificate_validation.ioss,
   ]
+}
+
+resource "cloudflare_record" "ioss_hostname" {
+  zone_id = data.cloudflare_zone.ioss.id
+  name    = var.ioss_hostname
+  type    = "CNAME"
+  value   = kubernetes_ingress_v1.main.status[0].load_balancer[0].ingress[0].hostname
+  ttl     = 1
+  proxied = false
+
+  allow_overwrite = true
 }

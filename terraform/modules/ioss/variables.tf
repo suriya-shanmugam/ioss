@@ -55,3 +55,13 @@ variable "frontend_replicas" {
   type        = number
   default     = 2
 }
+
+variable "cloudflare_zone_name" {
+  description = "Cloudflare DNS zone name that owns the public hostname."
+  type        = string
+}
+
+variable "ioss_hostname" {
+  description = "Public hostname for the IOSS application."
+  type        = string
+}

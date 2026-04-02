@@ -27,7 +27,15 @@ terraform {
       source  = "kreuzwerker/docker"
       version = "~> 3.0"
     }
+    cloudflare = {
+      source  = "cloudflare/cloudflare"
+      version = "~> 4.0"
+    }
   }
+}
+
+locals {
+  ioss_hostname = "${var.cloudflare_ioss_subdomain}.${var.cloudflare_zone_name}"
 }
 
 # -----------------------------------------------------------------------------
@@ -94,6 +102,8 @@ module "ioss" {
   backend_source_path  = "../ioss-backend"
   k8s_manifests_path   = "../k8s"
   frontend_source_path = "../ioss-frontend"
+  cloudflare_zone_name = var.cloudflare_zone_name
+  ioss_hostname        = local.ioss_hostname
 
   depends_on = [
     module.eks
