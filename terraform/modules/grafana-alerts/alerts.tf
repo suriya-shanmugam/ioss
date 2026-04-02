@@ -43,7 +43,8 @@ resource "grafana_rule_group" "k8s_events" {
       ref_id         = "A"
       datasource_uid = "grafanacloud-prom"
       model = jsonencode({
-        expr = "max by (namespace, pod, container) (max_over_time(kube_pod_container_status_waiting_reason{namespace=\"online-boutique\", reason=\"CrashLoopBackOff\"}[60s])) unless on (namespace, pod, container) max by (namespace, pod, container) (max_over_time(kube_pod_container_status_last_terminated_reason{namespace=\"online-boutique\", reason=\"OOMKilled\"}[60s]))"
+        expr  = "max by (namespace, pod, container) (max_over_time(kube_pod_container_status_waiting_reason{namespace=\"online-boutique\", reason=\"CrashLoopBackOff\"}[60s])) unless on (namespace, pod, container) max by (namespace, pod, container) (max_over_time(kube_pod_container_status_last_terminated_reason{namespace=\"online-boutique\", reason=\"OOMKilled\"}[60s]))"
+        refId = "A"
       })
     }
     data {
@@ -98,7 +99,8 @@ resource "grafana_rule_group" "k8s_events" {
       ref_id         = "A"
       datasource_uid = "grafanacloud-prom"
       model = jsonencode({
-        expr = "max by (namespace, pod, container) (max_over_time(kube_pod_container_status_last_terminated_reason{namespace=\"online-boutique\", reason=\"OOMKilled\"}[60s]))"
+        expr  = "max by (namespace, pod, container) (max_over_time(kube_pod_container_status_last_terminated_reason{namespace=\"online-boutique\", reason=\"OOMKilled\"}[60s]))"
+        refId = "A"
       })
     }
     data {
@@ -153,7 +155,8 @@ resource "grafana_rule_group" "k8s_events" {
       ref_id         = "A"
       datasource_uid = "grafanacloud-prom"
       model = jsonencode({
-        expr = "max by (namespace, pod, container) (max_over_time(kube_pod_container_status_waiting_reason{namespace=\"online-boutique\", reason=~\"ErrImagePull|ImagePullBackOff\"}[60s]))"
+        expr  = "max by (namespace, pod, container) (max_over_time(kube_pod_container_status_waiting_reason{namespace=\"online-boutique\", reason=~\"ErrImagePull|ImagePullBackOff\"}[60s]))"
+        refId = "A"
       })
     }
     data {
@@ -208,7 +211,8 @@ resource "grafana_rule_group" "k8s_events" {
       ref_id         = "A"
       datasource_uid = "grafanacloud-prom"
       model = jsonencode({
-        expr = "max by (namespace, pod) (max_over_time(kube_pod_status_unschedulable{namespace=\"online-boutique\"}[60s]))"
+        expr  = "max by (namespace, pod) (max_over_time(kube_pod_status_unschedulable{namespace=\"online-boutique\"}[60s]))"
+        refId = "A"
       })
     }
     data {
@@ -263,7 +267,8 @@ resource "grafana_rule_group" "k8s_events" {
       ref_id         = "A"
       datasource_uid = "grafanacloud-prom"
       model = jsonencode({
-        expr = "sum by (namespace, endpoint) (max_over_time(kube_endpoint_address{namespace=\"online-boutique\", endpoint=\"frontend\", ready=\"false\"}[60s]))"
+        expr  = "sum by (namespace, endpoint) (max_over_time(kube_endpoint_address{namespace=\"online-boutique\", endpoint=\"frontend\", ready=\"false\"}[60s]))"
+        refId = "A"
       })
     }
     data {
@@ -325,7 +330,8 @@ resource "grafana_rule_group" "k8s_metrics" {
       ref_id         = "A"
       datasource_uid = "grafanacloud-prom"
       model = jsonencode({
-        expr = "kubelet_volume_stats_available_bytes{namespace=\"online-boutique\", persistentvolumeclaim=\"frontend-data\"}"
+        expr  = "kubelet_volume_stats_available_bytes{namespace=\"online-boutique\", persistentvolumeclaim=\"frontend-data\"}"
+        refId = "A"
       })
     }
     data {
@@ -380,7 +386,8 @@ resource "grafana_rule_group" "k8s_metrics" {
       ref_id         = "A"
       datasource_uid = "grafanacloud-prom"
       model = jsonencode({
-        expr = "kube_horizontalpodautoscaler_status_condition{namespace=\"online-boutique\", horizontalpodautoscaler=\"frontend\", condition=\"ScalingLimited\", status=\"true\"}"
+        expr  = "kube_horizontalpodautoscaler_status_condition{namespace=\"online-boutique\", horizontalpodautoscaler=\"frontend\", condition=\"ScalingLimited\", status=\"true\"}"
+        refId = "A"
       })
     }
     data {
