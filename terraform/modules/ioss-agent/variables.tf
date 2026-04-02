@@ -72,3 +72,9 @@ variable "model_temperature" {
   type    = string
   default = "0"
 }
+
+variable "remediation_namespace" {
+  description = "Default namespace for agent remediation when remediate=true and no namespace is specified (must match Kubernetes MCP RBAC)"
+  type        = string
+  default     = "online-boutique"
+}

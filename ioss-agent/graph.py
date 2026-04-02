@@ -23,9 +23,11 @@ from logger import graph_logger
 def merge_tool_results(existing: dict, new: dict) -> dict:
     """Merge tool results from different agents."""
     if not existing:
-        existing = {"log": [], "metric": []}
+        existing = {"log": [], "metric": [], "kubernetes": []}
+    for _k in ("log", "metric", "kubernetes"):
+        existing.setdefault(_k, [])
     if new:
-        for key in ["log", "metric"]:
+        for key in ["log", "metric", "kubernetes"]:
             if key in new:
                 existing[key].extend(new[key])
     return existing

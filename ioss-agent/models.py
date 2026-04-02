@@ -14,20 +14,20 @@ class FlexibleAlert(BaseModel):
     """
     # Raw data - store everything
     raw_data: Dict[str, Any] = Field(default_factory=dict)
-    
+
     # Commonly extracted fields (optional)
     alert_name: Optional[str] = None
     severity: Optional[str] = None
     status: Optional[str] = None
-    
+
     # Labels and annotations as flexible dicts
     labels: Dict[str, Any] = Field(default_factory=dict)
     annotations: Dict[str, Any] = Field(default_factory=dict)
-    
+
     # Timing
     starts_at: Optional[str] = None
     ends_at: Optional[str] = None
-    
+
     class Config:
         extra = "allow"  # Allow any additional fields
 
@@ -39,21 +39,25 @@ class AnalysisContext(BaseModel):
     """
     # Raw alert data - let agents see everything
     raw_alert: Dict[str, Any] = Field(default_factory=dict)
-    
+
     # Extracted labels (best effort)
     extracted_labels: Dict[str, str] = Field(default_factory=dict)
-    
+
     # Suggested queries (agents can ignore or modify these)
     suggested_logql: Optional[str] = None
     suggested_promql: List[str] = Field(default_factory=list)
-    
+
     # Time range hints
     time_range_start: Optional[str] = None
     time_range_end: Optional[str] = None
-    
+
     # Human readable summary for agent
     alert_summary: str = ""
-    
+
+    # When True, supervisor/Kubernetes agent may use mutating cluster tools (see remediation_namespace)
+    remediate: bool = False
+    remediation_namespace: Optional[str] = None
+
     class Config:
         extra = "allow"
 
@@ -65,6 +69,6 @@ class AnalysisResult(BaseModel):
     findings: Dict[str, Any] = Field(default_factory=dict)
     recommendations: List[str] = Field(default_factory=list)
     analyzed_at: str = Field(default_factory=lambda: datetime.utcnow().isoformat())
-    
+
     class Config:
         extra = "allow"

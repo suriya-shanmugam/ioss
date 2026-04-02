@@ -461,6 +461,14 @@ resource "kubernetes_deployment" "backend" {
             name  = "AGENT_SERVICE_URL"
             value = "http://ioss-agent.${var.namespace}.svc.cluster.local:8000"
           }
+          env {
+            name  = "AGENT_REMEDIATE_ON_ALERT"
+            value = var.agent_remediate_on_alert ? "true" : "false"
+          }
+          env {
+            name  = "AGENT_REMEDIATION_NAMESPACE"
+            value = var.agent_remediation_namespace
+          }
         }
       }
     }

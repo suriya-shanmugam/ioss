@@ -19,11 +19,23 @@ async def call_agent_service(incident_id: str, payload: GrafanaWebhook):
         print("[Agent Service] AGENT_SERVICE_URL not configured, skipping analysis")
         return
 
+    body: dict = payload.model_dump(mode="json")
+    if settings.AGENT_REMEDIATE_ON_ALERT:
+        body["remediate"] = True
+        if settings.AGENT_REMEDIATION_NAMESPACE:
+            body["remediation_namespace"] = settings.AGENT_REMEDIATION_NAMESPACE
+        else:
+            ns = None
+            if payload.alerts:
+                ns = payload.alerts[0].labels.namespace
+            if ns:
+                body["remediation_namespace"] = ns
+
     try:
         async with httpx.AsyncClient(timeout=settings.AGENT_SERVICE_TIMEOUT) as client:
             response = await client.post(
                 f"{settings.AGENT_SERVICE_URL}/webhook/sync",
-                json=payload.model_dump(),
+                json=body,
                 headers={"Content-Type": "application/json"},
             )
             response.raise_for_status()

@@ -81,3 +81,15 @@ variable "cognito_google_client_secret" {
   type        = string
   sensitive   = true
 }
+
+variable "agent_remediate_on_alert" {
+  description = "When true, backend adds remediate:true to the ioss-agent /webhook/sync JSON (Grafana → backend → agent pipeline)"
+  type        = bool
+  default     = false
+}
+
+variable "agent_remediation_namespace" {
+  description = "If non-empty, set remediation_namespace on the agent payload; if empty, use the first alert's labels.namespace when remediate is on"
+  type        = string
+  default     = ""
+}
