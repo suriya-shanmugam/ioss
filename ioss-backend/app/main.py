@@ -9,8 +9,7 @@ app = FastAPI(title="Incident Manager Modular API", root_path=settings.ROOT_PATH
 
 app.add_middleware(
     CORSMiddleware,
-    # allow_origins=settings.CORS_ORIGINS,
-    allow_origins=["*"],
+    allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
