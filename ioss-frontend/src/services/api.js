@@ -44,7 +44,7 @@ class ApiService {
     try {
       const headers = await this.createHeaders()
       const response = await fetch(
-        `${API_BASE_URL}/alerts/?${queryParams.toString()}`,
+        `${API_BASE_URL}/alerts?${queryParams.toString()}`,
         { headers }
       )
 
