@@ -2,7 +2,7 @@ import React from 'react'
 import { AlertCircle } from 'lucide-react'
 import { useAuth } from '../../auth/useAuth'
 
-const Header = () => {
+const Header = ({ activeView, onViewChange }) => {
   const { logout, user } = useAuth()
 
   const displayName = user?.name || user?.email || user?.username || 'Signed in'
@@ -24,6 +24,26 @@ const Header = () => {
           </div>
 
           <div className="flex items-center gap-3">
+            <button
+              onClick={() => onViewChange('incidents')}
+              className={`rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                activeView === 'incidents'
+                  ? 'bg-slate-900 text-white'
+                  : 'border border-gray-300 text-gray-700 hover:bg-gray-50'
+              }`}
+            >
+              Incidents
+            </button>
+            <button
+              onClick={() => onViewChange('settings')}
+              className={`rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                activeView === 'settings'
+                  ? 'bg-slate-900 text-white'
+                  : 'border border-gray-300 text-gray-700 hover:bg-gray-50'
+              }`}
+            >
+              Settings
+            </button>
             <div className="text-right">
               <p className="text-sm font-medium text-gray-900">{displayName}</p>
               {user?.email && (

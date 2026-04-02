@@ -24,4 +24,5 @@ def get_dynamodb_resource():
 
 # Initialize DynamoDB Resource
 dynamodb = get_dynamodb_resource()
-table = dynamodb.Table(settings.DYNAMODB_TABLE_NAME)
+incidents_table = dynamodb.Table(settings.DYNAMODB_TABLE_NAME)
+users_table = dynamodb.Table(settings.USERS_TABLE_NAME)

@@ -112,6 +112,50 @@ class ApiService {
       throw error
     }
   }
+
+  async getMyProfile() {
+    try {
+      const headers = await this.createHeaders()
+      const response = await fetch(`${API_BASE_URL}/users/me`, { headers })
+
+      if (!response.ok) {
+        throw new Error(`API Error: ${response.status} ${response.statusText}`)
+      }
+
+      return await response.json()
+    } catch (error) {
+      console.error('Error fetching profile:', error)
+      throw error
+    }
+  }
+
+  async updateMyProfile(payload) {
+    try {
+      const headers = await this.createHeaders({
+        'Content-Type': 'application/json',
+      })
+      const response = await fetch(`${API_BASE_URL}/users/me`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify(payload),
+      })
+
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => null)
+        const detail = errorBody?.detail
+        throw new Error(
+          detail
+            ? `API Error: ${response.status} ${detail}`
+            : `API Error: ${response.status} ${response.statusText}`
+        )
+      }
+
+      return await response.json()
+    } catch (error) {
+      console.error('Error updating profile:', error)
+      throw error
+    }
+  }
 }
 
 export default new ApiService()

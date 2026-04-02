@@ -6,6 +6,8 @@ data "cloudflare_zone" "ioss" {
 locals {
   cognito_domain_prefix = substr("${var.cloudflare_ioss_subdomain}-auth", 0, 63)
   cognito_domain_host   = "${local.cognito_domain_prefix}.auth.${var.region}.amazoncognito.com"
+  backend_image         = "${aws_ecr_repository.backend.repository_url}@${docker_registry_image.backend_push.sha256_digest}"
+  frontend_image        = "${aws_ecr_repository.frontend.repository_url}@${docker_registry_image.frontend_push.sha256_digest}"
 }
 
 resource "aws_acm_certificate" "ioss" {
@@ -158,6 +160,24 @@ resource "aws_dynamodb_table" "incidents" {
   }
 }
 
+resource "aws_dynamodb_table" "users" {
+  name           = "Users"
+  billing_mode   = "PROVISIONED"
+  read_capacity  = 5
+  write_capacity = 5
+  hash_key       = "user_id"
+
+  attribute {
+    name = "user_id"
+    type = "S"
+  }
+
+  tags = {
+    Environment = "dev"
+    Application = "backend"
+  }
+}
+
 # 2. Create an IAM Role for the Backend Pod
 resource "aws_iam_role" "backend_dynamo_role" {
   name = "backend-dynamo-access-role"
@@ -197,7 +217,8 @@ resource "aws_iam_role_policy" "backend_dynamo_policy" {
         # Reference the table created above
         Resource = [
           aws_dynamodb_table.incidents.arn,
-          "${aws_dynamodb_table.incidents.arn}/index/*" # Required for GSI access
+          "${aws_dynamodb_table.incidents.arn}/index/*", # Required for GSI access
+          aws_dynamodb_table.users.arn,
         ]
       }
     ]
@@ -392,13 +413,17 @@ resource "kubernetes_deployment" "backend" {
         service_account_name = kubernetes_service_account.backend.metadata[0].name
         container {
           name  = "backend"
-          image = docker_registry_image.backend_push.name
+          image = local.backend_image
           port {
             container_port = 9005
           }
           env {
             name  = "DYNAMODB_TABLE_NAME"
-            value = "Incidents"
+            value = aws_dynamodb_table.incidents.name
+          }
+          env {
+            name  = "USERS_TABLE_NAME"
+            value = aws_dynamodb_table.users.name
           }
           env {
             name  = "AWS_REGION"
@@ -487,7 +512,7 @@ resource "kubernetes_deployment" "frontend" {
       spec {
         container {
           name  = "frontend"
-          image = docker_registry_image.frontend_push.name
+          image = local.frontend_image
           port {
             container_port = 80
           }

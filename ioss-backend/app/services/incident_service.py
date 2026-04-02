@@ -5,7 +5,7 @@ from datetime import datetime
 
 from boto3.dynamodb.conditions import Key
 
-from app.db.dynamo import table
+from app.db.dynamo import incidents_table
 from app.models.schemas import GrafanaWebhook
 
 
@@ -49,7 +49,7 @@ def create_incident_in_db(webhook: GrafanaWebhook) -> str:
             "resolution_summary": "",
         }
 
-        table.put_item(Item=item)
+        incidents_table.put_item(Item=item)
         print(f"[DB] Created incident {incident_id} (inprogress)")
         return incident_id
     except Exception as e:
@@ -61,7 +61,7 @@ def update_incident_analysis(
     incident_id: str, new_insights: list, new_actions: list, summary: str, final_status: str
 ):
     try:
-        response = table.update_item(
+        response = incidents_table.update_item(
             Key={"incident_id": incident_id},
             UpdateExpression="""
                 SET #status = :status, 
@@ -111,14 +111,14 @@ def list_incidents(status: str = None, limit: int = 10, next_token: str = None) 
     try:
         # 2. Execute Query or Scan
         if status:
-            response = table.query(
+            response = incidents_table.query(
                 IndexName="StatusIndex",
                 KeyConditionExpression=Key("status").eq(status),
                 ScanIndexForward=False,
                 **scan_params,
             )
         else:
-            response = table.scan(**scan_params)
+            response = incidents_table.scan(**scan_params)
 
         # 3. Format Response
         items = response.get("Items", [])
@@ -133,7 +133,7 @@ def list_incidents(status: str = None, limit: int = 10, next_token: str = None) 
 
 def get_incident_detail(incident_id: str) -> dict:
     try:
-        response = table.get_item(Key={"incident_id": incident_id})
+        response = incidents_table.get_item(Key={"incident_id": incident_id})
         item = response.get("Item")
         return item
     except Exception as e:

@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routers import alerts
+from app.routers import alerts, users
 
 app = FastAPI(title="Incident Manager Modular API", root_path=settings.ROOT_PATH)
 
@@ -17,6 +17,7 @@ app.add_middleware(
 
 # Register Routers
 app.include_router(alerts.router)
+app.include_router(users.router)
 
 
 @app.get("/")
