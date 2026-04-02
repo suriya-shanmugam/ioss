@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useAuth } from './auth/useAuth'
 import AuthGate from './components/Auth/AuthGate'
 import Header from './components/Layout/Header'
@@ -10,10 +10,40 @@ import ErrorMessage from './components/UI/ErrorMessage'
 import ProfileSettingsPage from './components/Profile/ProfileSettingsPage'
 import { useIncidents } from './hooks/useIncidents'
 
-function IncidentDashboard({ activeView, onViewChange }) {
-  const [statusFilter, setStatusFilter] = useState('all')
-  const [selectedIncidentId, setSelectedIncidentId] = useState(null)
+const INCIDENTS_PATH = '/incidents'
+const SETTINGS_PATH = '/settings'
+const HOME_PATH = '/'
 
+const getRouteFromPath = (pathname) => {
+  if (!pathname || pathname === HOME_PATH) {
+    return { view: 'incidents', incidentId: null, pathname: HOME_PATH }
+  }
+
+  if (pathname === SETTINGS_PATH) {
+    return { view: 'settings', incidentId: null, pathname: SETTINGS_PATH }
+  }
+
+  if (pathname === INCIDENTS_PATH) {
+    return { view: 'incidents', incidentId: null, pathname: INCIDENTS_PATH }
+  }
+
+  if (pathname.startsWith(`${INCIDENTS_PATH}/`)) {
+    const incidentId = pathname.slice(`${INCIDENTS_PATH}/`.length)
+    if (incidentId) {
+      return { view: 'incidents', incidentId, pathname }
+    }
+  }
+
+  return { view: 'incidents', incidentId: null, pathname: INCIDENTS_PATH }
+}
+
+const navigateTo = (pathname, { replace = false } = {}) => {
+  const method = replace ? 'replaceState' : 'pushState'
+  window.history[method]({}, '', pathname)
+}
+
+function IncidentDashboard({ route, onNavigate }) {
+  const [statusFilter, setStatusFilter] = useState('all')
   const { incidents, loading, error, hasMore, loadMore, refetch } =
     useIncidents(statusFilter)
 
@@ -22,14 +52,14 @@ function IncidentDashboard({ activeView, onViewChange }) {
   }
 
   const handleIncidentClick = (incident) => {
-    setSelectedIncidentId(incident.incident_id)
+    onNavigate(`${INCIDENTS_PATH}/${incident.incident_id}`)
   }
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <Header activeView={activeView} onViewChange={onViewChange} />
+      <Header activeView={route.view} onViewChange={onNavigate} />
 
-      {activeView === 'settings' ? (
+      {route.view === 'settings' ? (
         <ProfileSettingsPage />
       ) : (
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -66,10 +96,10 @@ function IncidentDashboard({ activeView, onViewChange }) {
         </main>
       )}
 
-      {activeView === 'incidents' && selectedIncidentId && (
+      {route.view === 'incidents' && route.incidentId && (
         <IncidentDetailModal
-          incidentId={selectedIncidentId}
-          onClose={() => setSelectedIncidentId(null)}
+          incidentId={route.incidentId}
+          onClose={() => onNavigate(INCIDENTS_PATH)}
         />
       )}
     </div>
@@ -78,7 +108,28 @@ function IncidentDashboard({ activeView, onViewChange }) {
 
 function App() {
   const { error, isAuthenticated, isConfigError, isLoading, login } = useAuth()
-  const [activeView, setActiveView] = useState('incidents')
+  const [route, setRoute] = useState(() =>
+    getRouteFromPath(window.location.pathname)
+  )
+
+  useEffect(() => {
+    const syncRoute = () => {
+      setRoute(getRouteFromPath(window.location.pathname))
+    }
+
+    window.addEventListener('popstate', syncRoute)
+    syncRoute()
+
+    return () => {
+      window.removeEventListener('popstate', syncRoute)
+    }
+  }, [])
+
+  const handleNavigate = (target) => {
+    const pathname = target === 'settings' ? SETTINGS_PATH : target
+    navigateTo(pathname)
+    setRoute(getRouteFromPath(pathname))
+  }
 
   if (!isAuthenticated) {
     return (
@@ -91,9 +142,7 @@ function App() {
     )
   }
 
-  return (
-    <IncidentDashboard activeView={activeView} onViewChange={setActiveView} />
-  )
+  return <IncidentDashboard route={route} onNavigate={handleNavigate} />
 }
 
 export default App
