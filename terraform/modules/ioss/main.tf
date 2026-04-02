@@ -33,7 +33,7 @@ resource "cloudflare_record" "certificate_validation" {
   zone_id = data.cloudflare_zone.ioss.id
   name    = each.value.name
   type    = each.value.type
-  value   = each.value.value
+  content = each.value.value
   ttl     = 1
   proxied = false
 
@@ -56,7 +56,7 @@ resource "cloudflare_record" "ses_verification" {
   zone_id = data.cloudflare_zone.ioss.id
   name    = "_amazonses.${var.cloudflare_zone_name}"
   type    = "TXT"
-  value   = aws_ses_domain_identity.ioss.verification_token
+  content = aws_ses_domain_identity.ioss.verification_token
   ttl     = 1
   proxied = false
 
@@ -77,7 +77,7 @@ resource "cloudflare_record" "ses_dkim" {
   zone_id = data.cloudflare_zone.ioss.id
   name    = "${aws_ses_domain_dkim.ioss.dkim_tokens[each.value]}._domainkey.${var.cloudflare_zone_name}"
   type    = "CNAME"
-  value   = "${aws_ses_domain_dkim.ioss.dkim_tokens[each.value]}.dkim.amazonses.com"
+  content = "${aws_ses_domain_dkim.ioss.dkim_tokens[each.value]}.dkim.amazonses.com"
   ttl     = 1
   proxied = false
 
@@ -188,11 +188,19 @@ resource "aws_dynamodb_table" "incidents" {
   # 2. Global Secondary Index (StatusIndex)
   global_secondary_index {
     name            = "StatusIndex"
-    hash_key        = "status"
-    range_key       = "created_at"
     write_capacity  = 5
     read_capacity   = 5
     projection_type = "ALL"
+
+    key_schema {
+      attribute_name = "status"
+      key_type       = "HASH"
+    }
+
+    key_schema {
+      attribute_name = "created_at"
+      key_type       = "RANGE"
+    }
   }
 
   tags = {
@@ -840,7 +848,7 @@ resource "cloudflare_record" "ioss_hostname" {
   zone_id = data.cloudflare_zone.ioss.id
   name    = var.ioss_hostname
   type    = "CNAME"
-  value   = kubernetes_ingress_v1.main.status[0].load_balancer[0].ingress[0].hostname
+  content = kubernetes_ingress_v1.main.status[0].load_balancer[0].ingress[0].hostname
   ttl     = 1
   proxied = false
 
