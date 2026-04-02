@@ -37,6 +37,7 @@ class AppConfig:
     model: ModelConfig
     log_service_name: str
     log_query_limit: int
+    remediation_namespace: str
 
 
 def load_config() -> AppConfig:
@@ -56,6 +57,7 @@ def load_config() -> AppConfig:
         - MODEL_TEMPERATURE: Temperature for LLM (default: 0)
         - LOG_SERVICE_NAME: Service name to query logs for (default: sample-logger)
         - LOG_QUERY_LIMIT: Default limit for log queries (default: 5)
+        - REMEDIATION_NAMESPACE: Default namespace allowed for mutating Kubernetes tools when remediate=true (default: online-boutique)
     """
     grafana_url = os.getenv("GRAFANA_MCP_URL") or None
     k8s_url = os.getenv("KUBERNETES_MCP_URL") or None
@@ -89,6 +91,7 @@ def load_config() -> AppConfig:
         model=model_config,
         log_service_name=os.getenv("LOG_SERVICE_NAME", "python-log-service"),
         log_query_limit=int(os.getenv("LOG_QUERY_LIMIT", "5")),
+        remediation_namespace=os.getenv("REMEDIATION_NAMESPACE", "online-boutique"),
     )
 
 

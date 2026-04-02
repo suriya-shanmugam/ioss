@@ -72,6 +72,12 @@ resource "kubernetes_cluster_role_v1" "kubernetes_mcp_read" {
     resources  = ["deployments", "replicasets", "statefulsets", "daemonsets"]
     verbs      = ["get", "list", "watch"]
   }
+
+  rule {
+    api_groups = ["metrics.k8s.io"]
+    resources  = ["nodes", "pods"]
+    verbs      = ["get", "list"]
+  }
 }
 
 resource "kubernetes_cluster_role_binding_v1" "kubernetes_mcp_read" {
@@ -93,5 +99,76 @@ resource "kubernetes_cluster_role_binding_v1" "kubernetes_mcp_read" {
 
   depends_on = [
     helm_release.kubernetes_mcp
+  ]
+}
+
+# Namespace-scoped write access for remediation (e.g. online-boutique only).
+# Requires the namespace to exist before apply (root module should depend_on online-boutique).
+resource "kubernetes_role_v1" "kubernetes_mcp_remediate" {
+  count = var.remediation_namespace != "" ? 1 : 0
+
+  metadata {
+    name      = "kubernetes-mcp-server-remediate"
+    namespace = var.remediation_namespace
+  }
+
+  rule {
+    api_groups = [""]
+    resources  = ["pods"]
+    verbs      = ["get", "list", "watch", "delete", "patch"]
+  }
+
+  rule {
+    api_groups = [""]
+    resources  = ["configmaps", "services"]
+    verbs      = ["get", "list", "watch", "patch", "update"]
+  }
+
+  rule {
+    api_groups = ["apps"]
+    resources  = ["deployments", "replicasets", "statefulsets", "daemonsets"]
+    verbs      = ["get", "list", "watch", "patch", "update"]
+  }
+
+  rule {
+    api_groups = ["apps"]
+    resources  = ["deployments/scale", "statefulsets/scale", "replicasets/scale"]
+    verbs      = ["get", "patch", "update"]
+  }
+
+  rule {
+    api_groups = ["autoscaling"]
+    resources  = ["horizontalpodautoscalers"]
+    verbs      = ["get", "list", "watch", "patch", "update"]
+  }
+
+  depends_on = [
+    helm_release.kubernetes_mcp
+  ]
+}
+
+resource "kubernetes_role_binding_v1" "kubernetes_mcp_remediate" {
+  count = var.remediation_namespace != "" ? 1 : 0
+
+  metadata {
+    name      = "kubernetes-mcp-server-remediate"
+    namespace = var.remediation_namespace
+  }
+
+  role_ref {
+    api_group = "rbac.authorization.k8s.io"
+    kind      = "Role"
+    name      = kubernetes_role_v1.kubernetes_mcp_remediate[0].metadata[0].name
+  }
+
+  subject {
+    kind      = "ServiceAccount"
+    name      = "kubernetes-mcp-server"
+    namespace = var.namespace
+  }
+
+  depends_on = [
+    helm_release.kubernetes_mcp,
+    kubernetes_role_v1.kubernetes_mcp_remediate
   ]
 }

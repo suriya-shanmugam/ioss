@@ -35,6 +35,11 @@ resource "docker_registry_image" "agent_push" {
   }
 }
 
+locals {
+  # Pin by digest so the Deployment pod template changes when a new image is pushed to :latest
+  ioss_agent_image = "${aws_ecr_repository.agent.repository_url}@${docker_registry_image.agent_push.sha256_digest}"
+}
+
 resource "kubernetes_config_map" "ioss_agent" {
   metadata {
     name      = "ioss-agent-config"
@@ -45,12 +50,13 @@ resource "kubernetes_config_map" "ioss_agent" {
   }
 
   data = {
-    SUPERVISOR_MODEL  = var.supervisor_model
-    WORKER_MODEL      = var.worker_model
-    MODEL_TEMPERATURE = var.model_temperature
-    LOG_SERVICE_NAME  = var.log_service_name
-    LOG_QUERY_LIMIT   = var.log_query_limit
-    LOG_LEVEL         = var.log_level
+    SUPERVISOR_MODEL       = var.supervisor_model
+    WORKER_MODEL           = var.worker_model
+    MODEL_TEMPERATURE      = var.model_temperature
+    LOG_SERVICE_NAME       = var.log_service_name
+    LOG_QUERY_LIMIT        = var.log_query_limit
+    LOG_LEVEL              = var.log_level
+    REMEDIATION_NAMESPACE  = var.remediation_namespace
   }
 }
 
@@ -131,7 +137,7 @@ resource "kubernetes_deployment" "ioss_agent" {
       spec {
         container {
           name  = "ioss-agent"
-          image = docker_registry_image.agent_push.name
+          image = local.ioss_agent_image
 
           image_pull_policy = "Always"
 

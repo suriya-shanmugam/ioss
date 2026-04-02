@@ -22,6 +22,12 @@ variable "toolsets" {
   default     = ["core", "config"]
 }
 
+variable "remediation_namespace" {
+  type        = string
+  description = "If non-empty, create a Role + RoleBinding in this namespace so the MCP SA may mutate workloads there (delete pod, scale, patch). Cluster-wide read is unchanged."
+  default     = ""
+}
+
 variable "ghcr_username" {
   type        = string
   description = "GitHub username for authenticating to GHCR (optional)"

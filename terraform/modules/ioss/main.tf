@@ -371,6 +371,11 @@ resource "docker_registry_image" "frontend_push" {
   }
 }
 
+locals {
+  backend_image  = "${aws_ecr_repository.backend.repository_url}@${docker_registry_image.backend_push.sha256_digest}"
+  frontend_image = "${aws_ecr_repository.frontend.repository_url}@${docker_registry_image.frontend_push.sha256_digest}"
+}
+
 # Backend Service
 resource "kubernetes_service" "backend" {
   metadata {
@@ -460,6 +465,14 @@ resource "kubernetes_deployment" "backend" {
           env {
             name  = "AGENT_SERVICE_URL"
             value = "http://ioss-agent.${var.namespace}.svc.cluster.local:8000"
+          }
+          env {
+            name  = "AGENT_REMEDIATE_ON_ALERT"
+            value = var.agent_remediate_on_alert ? "true" : "false"
+          }
+          env {
+            name  = "AGENT_REMEDIATION_NAMESPACE"
+            value = var.agent_remediation_namespace
           }
         }
       }

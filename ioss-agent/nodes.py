@@ -13,6 +13,25 @@ from models import AnalysisContext
 from logger import supervisor_logger, log_agent_logger, metrics_agent_logger, tool_logger
 
 
+def stringify_ai_content(content) -> str:
+    """Normalize Gemini / multimodal AIMessage.content (str or list of blocks) to plain text."""
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, dict) and item.get("type") == "text":
+                parts.append(str(item.get("text") or ""))
+            elif isinstance(item, str):
+                parts.append(item)
+            else:
+                parts.append(str(item))
+        return "\n".join(parts) if parts else ""
+    return str(content)
+
+
 class SupervisorDecision(BaseModel):
     """Schema for supervisor routing decisions."""
     next: Literal["LogAgent", "MetricsAgent", "KubernetesAgent", "FINISH"] = Field(
@@ -25,11 +44,18 @@ class SupervisorDecision(BaseModel):
         description="When FINISH: provide RESOLUTION SUMMARY with root cause and recommendation. Otherwise: brief status update."
     )
 
-def _heuristic_route(user_text: str) -> SupervisorDecision:
+def _heuristic_route(user_text: str, context: Optional[AnalysisContext] = None) -> SupervisorDecision:
     """
     Deterministic fallback router when structured LLM output fails
     (e.g., rate limits, invalid JSON/structured output).
     """
+    if context and getattr(context, "remediate", False):
+        return SupervisorDecision(
+            next="KubernetesAgent",
+            reasoning="Fallback routing: remediation mode requires Kubernetes diagnosis and mutating tools.",
+            response="Routing to KubernetesAgent for remediation in the allowed namespace.",
+        )
+
     t = (user_text or "").lower()
 
     k8s_keywords = [
@@ -134,7 +160,7 @@ async def supervisor_node(state: dict) -> dict:
         supervisor_logger.error(f"LLM invocation failed: {e}. Falling back to heuristic router.")
         last = state.get("messages", [])[-1] if state.get("messages") else None
         user_text = getattr(last, "content", str(last) if last is not None else "")
-        decision = _heuristic_route(user_text)
+        decision = _heuristic_route(user_text, state.get("context"))
         supervisor_logger.info(f"FALLBACK ROUTING DECISION: {decision.next}")
         supervisor_logger.info(f"FALLBACK REASONING: {decision.reasoning}")
         supervisor_logger.info(f"FALLBACK RESPONSE: {decision.response[:200]}...")
@@ -209,7 +235,7 @@ def create_agent_node(agent, agent_name: str):
                         tool_logger.info(f"       Args: {json.dumps(tc.get('args', {}), indent=2)[:300]}")
                 else:
                     logger.info(f"  [{i}] AI RESPONSE:")
-                    logger.info(f"       Content: {msg.content[:200]}...")
+                    logger.info(f"       Content: {stringify_ai_content(msg.content)[:200]}...")
             else:
                 logger.debug(f"  [{i}] {msg_type}: {str(msg)[:100]}...")
 
@@ -224,15 +250,20 @@ def create_agent_node(agent, agent_name: str):
         for msg in reversed(final_messages):
             if isinstance(msg, AIMessage) and msg.content:
                 if not msg.tool_calls:
-                    response_content = msg.content
+                    response_content = stringify_ai_content(msg.content)
                     break
 
         logger.info(f"Final response: {response_content[:200]}...")
         logger.info(f"Tool results collected: {len(tool_results_list)}")
         logger.info("-" * 50)
 
-        # Determine tool result type based on agent name
-        result_type = "log" if "log" in agent_name.lower() else "metric"
+        result_type = (
+            "log"
+            if agent_name == "LogAgent"
+            else "kubernetes"
+            if agent_name == "KubernetesAgent"
+            else "metric"
+        )
 
         return {
             "messages": [AIMessage(
@@ -325,7 +356,7 @@ def create_context_aware_agent_node(agent_factory, agent_name: str, tools: list)
                 else:
                     if msg.content:
                         logger.info(f"  [{i}] AI RESPONSE:")
-                        logger.info(f"       {msg.content[:300]}...")
+                        logger.info(f"       {stringify_ai_content(msg.content)[:300]}...")
 
         logger.info(f"Summary: {tool_call_count} tool calls, {tool_response_count} tool responses")
 
@@ -340,15 +371,20 @@ def create_context_aware_agent_node(agent_factory, agent_name: str, tools: list)
         for msg in reversed(final_messages):
             if isinstance(msg, AIMessage) and msg.content:
                 if not msg.tool_calls:
-                    response_content = msg.content
+                    response_content = stringify_ai_content(msg.content)
                     break
 
         logger.info(f"FINAL RESPONSE: {response_content[:300]}...")
         logger.info(f"Tool results collected: {len(tool_results_list)}")
         logger.info("-" * 50)
 
-        # Determine tool result type based on agent name
-        result_type = "log" if "log" in agent_name.lower() else "metric"
+        result_type = (
+            "log"
+            if agent_name == "LogAgent"
+            else "kubernetes"
+            if agent_name == "KubernetesAgent"
+            else "metric"
+        )
 
         return {
             "messages": [AIMessage(

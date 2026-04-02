@@ -56,6 +56,7 @@ variable "frontend_replicas" {
   default     = 2
 }
 
+<<<<<<< HEAD
 variable "cloudflare_zone_name" {
   description = "Cloudflare DNS zone name that owns the public hostname."
   type        = string
@@ -80,4 +81,16 @@ variable "cognito_google_client_secret" {
   description = "Google OAuth client secret configured for Cognito federation."
   type        = string
   sensitive   = true
+=======
+variable "agent_remediate_on_alert" {
+  description = "When true, backend adds remediate:true to the ioss-agent /webhook/sync JSON (Grafana → backend → agent pipeline)"
+  type        = bool
+  default     = false
+}
+
+variable "agent_remediation_namespace" {
+  description = "If non-empty, set remediation_namespace on the agent payload; if empty, use the first alert's labels.namespace when remediate is on"
+  type        = string
+  default     = ""
+>>>>>>> c43e803 (Added changes for failed-scheduling scenario and remediation steps to taken by agent)
 }

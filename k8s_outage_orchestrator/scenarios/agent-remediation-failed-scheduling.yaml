@@ -1,0 +1,21 @@
+schema_version: "v1alpha1"
+name: "agent-remediation-failed-scheduling"
+description: |
+  Injects impossible CPU/memory requests on checkoutservice so new pods stay Pending (unschedulable).
+  Grafana alert PodFailedScheduling (Outage Orchestrator) should fire and hit the IOSS webhook;
+  with agent_remediate_on_alert=true the backend sends remediate:true and remediation_namespace.
+  The agent can fix this in-cluster by patching the Deployment to feasible resources (e.g. restore
+  requests/limits). Scenario cleanup still rolls back via the orchestrator when the run completes.
+outage_type: "resolvable"
+sla_seconds: 200
+
+target:
+  kind: "Deployment"
+  name: "checkoutservice"
+  namespace: "online-boutique"
+
+fault:
+  type: "PendingResourceExhaustion"
+  parameters:
+    cpu: "999"
+    memory: "999Gi"

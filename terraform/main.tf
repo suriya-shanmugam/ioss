@@ -108,6 +108,9 @@ module "ioss" {
   cognito_google_client_id     = var.cognito_google_client_id
   cognito_google_client_secret = var.cognito_google_client_secret
 
+  agent_remediate_on_alert      = var.agent_remediate_on_alert
+  agent_remediation_namespace   = var.agent_remediation_namespace
+
   depends_on = [
     module.eks
   ]
@@ -190,15 +193,17 @@ module "online_boutique" {
 module "kubernetes_mcp" {
   source = "./modules/kubernetes-mcp"
 
-  namespace           = "default"
-  read_only           = true
-  disable_destructive = true
-  toolsets            = ["core", "config"]
-  ghcr_username       = var.ghcr_username
-  ghcr_token          = var.ghcr_token
+  namespace               = "default"
+  read_only               = false
+  disable_destructive     = false
+  toolsets                = ["core", "config"]
+  remediation_namespace   = "online-boutique"
+  ghcr_username           = var.ghcr_username
+  ghcr_token              = var.ghcr_token
 
   depends_on = [
-    module.eks
+    module.eks,
+    module.online_boutique,
   ]
 
   providers = {

@@ -234,6 +234,14 @@ DESCRIPTION: Metrics analysis for payment-service shows:
     return base_prompt
 
 
+def _remediation_namespace_for_prompt(context: Optional[AnalysisContext]) -> str:
+    if not context or not context.remediate:
+        return ""
+    if context.remediation_namespace:
+        return context.remediation_namespace
+    return get_config().remediation_namespace
+
+
 def get_supervisor_prompt(context: Optional[AnalysisContext] = None) -> str:
     """
     Get the system prompt for the Supervisor agent.
@@ -273,6 +281,17 @@ CURRENT ALERT:
 INVESTIGATION PLAN:
 1. Route to LogAgent for error logs, MetricsAgent for metrics, KubernetesAgent for pod/deployment/node info as needed
 2. Then → FINISH with resolution summary
+"""
+
+    ns = _remediation_namespace_for_prompt(context)
+    if ns:
+        base_prompt += f"""
+
+REMEDIATION MODE (AUTHORIZED):
+- The caller enabled automated remediation. Namespace allowed for mutating Kubernetes actions: **{ns}** only.
+- After you understand the issue, route to **KubernetesAgent** to perform allowed fixes (e.g. delete crashing pod to reschedule, scale, rollout restart, patch workload) using tools — only in namespace `{ns}`. Do not direct mutations outside this namespace.
+- After any mutating step, route to **KubernetesAgent** again to verify pods/deployments are healthy before FINISH.
+- RESOLUTION SUMMARY must state what was attempted or changed and the verification outcome (or why remediation was skipped, e.g. root cause not fixable via cluster API).
 """
 
     base_prompt += """
@@ -356,6 +375,16 @@ USAGE GUIDANCE:
         base_prompt += f"""
 CURRENT ALERT/CONTEXT:
 {context.alert_summary}
+"""
+
+    ns = _remediation_namespace_for_prompt(context)
+    if ns:
+        base_prompt += f"""
+
+REMEDIATION MODE:
+- You MAY use mutating tools (e.g. pods_delete, resources_scale, resources_create_or_update, restart_deployment if present) **only** for namespace `{ns}`.
+- Do not attempt writes, deletes, or patches for any other namespace.
+- After a mutation, use read-only tools (pods_list, pods_get, pods_log, events_list) to confirm workload health in `{ns}`.
 """
 
     base_prompt += """

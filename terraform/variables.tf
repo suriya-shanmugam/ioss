@@ -181,3 +181,14 @@ variable "cognito_google_client_secret" {
   type        = string
   sensitive   = true
 }
+variable "agent_remediate_on_alert" {
+  description = "Backend adds remediate:true when calling ioss-agent for Grafana-sourced incidents"
+  type        = bool
+  default     = false
+}
+
+variable "agent_remediation_namespace" {
+  description = "Fixed remediation namespace for agent (e.g. online-boutique); empty uses alert label namespace"
+  type        = string
+  default     = ""
+}

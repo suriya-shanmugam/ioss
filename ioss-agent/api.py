@@ -17,6 +17,7 @@ from config import get_config
 from models import AnalysisContext
 from alert_handler import parse_alert_data, parse_webhook
 from graph import build_graph, build_static_graph, get_graph_visualization
+from nodes import stringify_ai_content
 from logger import api_logger, setup_logging
 
 
@@ -88,6 +89,8 @@ class AnalyzeRequest(BaseModel):
     """Request for manual analysis - accepts any format."""
     query: Optional[str] = None
     data: Optional[Dict[str, Any]] = None
+    remediate: bool = False
+    remediation_namespace: Optional[str] = None
 
     class Config:
         extra = "allow"
@@ -95,6 +98,51 @@ class AnalyzeRequest(BaseModel):
 
 # Store for background analysis results
 analysis_results: dict = {}
+
+
+def _merge_remediation_context(
+    context: Optional[AnalysisContext],
+    remediate: bool,
+    remediation_namespace: Optional[str],
+    query: Optional[str],
+) -> Optional[AnalysisContext]:
+    cfg = get_config()
+    if context is None:
+        if not remediate:
+            return None
+        return AnalysisContext(
+            alert_summary=query or "Remediation-enabled session.",
+            remediate=True,
+            remediation_namespace=remediation_namespace or cfg.remediation_namespace,
+        )
+    if remediate:
+        context.remediate = True
+    if remediation_namespace:
+        context.remediation_namespace = remediation_namespace
+    if context.remediate and not context.remediation_namespace:
+        context.remediation_namespace = (
+            context.extracted_labels.get("k8s_namespace_name")
+            or context.extracted_labels.get("namespace")
+            or cfg.remediation_namespace
+        )
+    return context
+
+
+def _apply_webhook_remediation_flags(contexts: List[AnalysisContext], body: Dict[str, Any]) -> None:
+    if not body.get("remediate"):
+        return
+    cfg = get_config()
+    for ctx in contexts:
+        ctx.remediate = True
+        ns = body.get("remediation_namespace")
+        if ns:
+            ctx.remediation_namespace = ns
+        elif not ctx.remediation_namespace:
+            ctx.remediation_namespace = (
+                ctx.extracted_labels.get("k8s_namespace_name")
+                or ctx.extracted_labels.get("namespace")
+                or cfg.remediation_namespace
+            )
 
 
 # --- Endpoints ---
@@ -159,6 +207,17 @@ async def analyze(request: AnalyzeRequest):
     else:
         query = request.query or "Check for any recent errors in the system"
 
+    context = _merge_remediation_context(
+        context,
+        request.remediate,
+        request.remediation_namespace,
+        request.query,
+    )
+    if request.remediate:
+        api_logger.info(
+            f"Remediation path: remediate=True namespace={context.remediation_namespace if context else None}"
+        )
+
     api_logger.info(f"Query: {query[:100]}...")
 
     # Run analysis
@@ -198,6 +257,8 @@ async def analyze(request: AnalyzeRequest):
         "steps": step_count,
         "context_extracted": context.extracted_labels if context else None,
         "suggested_query": context.suggested_logql if context else None,
+        "remediate": bool(context.remediate) if context else False,
+        "remediation_namespace": context.remediation_namespace if context else None,
         "analysis": analysis_parts,
         "timestamp": datetime.utcnow().isoformat(),
     }
@@ -231,6 +292,8 @@ async def webhook_flexible(request: Request, background_tasks: BackgroundTasks):
     api_logger.info(f"Parsed {len(contexts)} alert context(s)")
     for i, ctx in enumerate(contexts):
         api_logger.info(f"  Context {i+1}: {ctx.extracted_labels}")
+
+    _apply_webhook_remediation_flags(contexts, body)
 
     if not contexts:
         api_logger.info("No actionable alerts found")
@@ -281,6 +344,7 @@ async def webhook_sync(request: Request):
         raise HTTPException(status_code=400, detail=f"Invalid JSON: {str(e)}")
 
     contexts = parse_webhook(body)
+    _apply_webhook_remediation_flags(contexts, body)
 
     if not contexts:
         return {
@@ -360,10 +424,23 @@ async def run_alert_analysis_sync(context: AnalysisContext) -> dict:
     api_logger.info("Running synchronous alert analysis...")
     api_logger.info(f"  Labels: {context.extracted_labels}")
     api_logger.info(f"  Suggested LogQL: {context.suggested_logql}")
+    cfg = get_config()
+    if context.remediate:
+        ns = context.remediation_namespace or cfg.remediation_namespace
+        api_logger.info(f"  Remediation enabled for namespace: {ns}")
+
+    remediation_block = ""
+    if context.remediate:
+        ns = context.remediation_namespace or cfg.remediation_namespace
+        remediation_block = f"""
+REMEDIATION: Automated Kubernetes changes are authorized only in namespace `{ns}`.
+After root-cause analysis, perform mutating actions only in that namespace when appropriate; verify workload health after any change.
+
+"""
 
     # Create task for the agent
     task = f"""Investigate this alert and provide root cause analysis:
-
+{remediation_block}
 {context.alert_summary}
 
 Instructions:
@@ -385,8 +462,10 @@ Instructions:
     # Track tool results and agent analyses separately
     log_tool_results = []
     metric_tool_results = []
+    kubernetes_tool_results = []
     log_analysis = None
     metric_analysis = None
+    kubernetes_analysis = None
     final_summary = None
     step_count = 0
 
@@ -400,23 +479,40 @@ Instructions:
                 # Capture tool results from the state
                 if value.get("tool_results"):
                     tool_res = value["tool_results"]
+                    is_k8s_node = node_name == "KubernetesAgent"
                     if tool_res.get("log"):
                         log_tool_results.extend(tool_res["log"])
                         api_logger.info(f"    Captured {len(tool_res['log'])} log tool results")
                     if tool_res.get("metric"):
-                        metric_tool_results.extend(tool_res["metric"])
-                        api_logger.info(f"    Captured {len(tool_res['metric'])} metric tool results")
+                        if is_k8s_node:
+                            kubernetes_tool_results.extend(tool_res["metric"])
+                            api_logger.info(
+                                f"    Captured {len(tool_res['metric'])} kubernetes tool results "
+                                f"(from metric bucket; node={node_name})"
+                            )
+                        else:
+                            metric_tool_results.extend(tool_res["metric"])
+                            api_logger.info(
+                                f"    Captured {len(tool_res['metric'])} metric tool results"
+                            )
+                    if tool_res.get("kubernetes"):
+                        kubernetes_tool_results.extend(tool_res["kubernetes"])
+                        api_logger.info(
+                            f"    Captured {len(tool_res['kubernetes'])} kubernetes tool results"
+                        )
 
                 # Capture agent analysis (description)
                 if value.get("messages"):
                     for msg in value["messages"]:
                         if isinstance(msg, AIMessage) and msg.content:
-                            content = msg.content
+                            content = stringify_ai_content(msg.content)
                             if not getattr(msg, 'tool_calls', None):
                                 if "LogAgent" in node_name:
                                     log_analysis = content
                                 elif "MetricsAgent" in node_name:
                                     metric_analysis = content
+                                elif "KubernetesAgent" in node_name:
+                                    kubernetes_analysis = content
                                 elif node_name == "Supervisor":
                                     final_summary = content
     except Exception as e:
@@ -463,6 +559,36 @@ Instructions:
             "value": _extract_action_result(metric_analysis),
             "result": _format_tool_results(metric_tool_results),
             "description": _clean_agent_description(metric_analysis)
+        })
+
+    if kubernetes_analysis or kubernetes_tool_results:
+        k_title = (
+            _extract_action_title(kubernetes_analysis, "kubernetes")
+            if kubernetes_analysis
+            else "Kubernetes API actions"
+        )
+        if k_title == "No kubernetes data available":
+            k_title = "Kubernetes API actions"
+        k_value = (
+            _extract_action_result(kubernetes_analysis)
+            if kubernetes_analysis
+            else (
+                f"{len(kubernetes_tool_results)} tool response(s) from Kubernetes MCP"
+                if kubernetes_tool_results
+                else "No agent summary"
+            )
+        )
+        k_desc = (
+            _clean_agent_description(kubernetes_analysis)
+            if kubernetes_analysis
+            else "Raw Kubernetes MCP tool output below. Mutating calls (patch/delete/scale) indicate automated remediation attempts."
+        )
+        insights.append({
+            "type": "kubernetes",
+            "key": k_title,
+            "value": k_value,
+            "result": _format_tool_results(kubernetes_tool_results),
+            "description": k_desc,
         })
 
     api_logger.info(f"Analysis complete in {step_count} steps, {len(insights)} insights")
@@ -545,6 +671,13 @@ def _extract_action_title(content: str, insight_type: str) -> str:
         elif "healthy" in content_lower or "normal" in content_lower:
             return "System Health Normal"
         return "Metrics Analysis Complete"
+
+    elif insight_type == "kubernetes":
+        if any(k in content_lower for k in ("patch", "delete", "scale", "restart", "updated", "mutat")):
+            return "Kubernetes change attempted"
+        if "pod" in content_lower or "deployment" in content_lower:
+            return "Kubernetes workload inspection"
+        return "Kubernetes cluster actions"
 
     return f"{insight_type.capitalize()} Analysis"
 
