@@ -371,11 +371,6 @@ resource "docker_registry_image" "frontend_push" {
   }
 }
 
-locals {
-  backend_image  = "${aws_ecr_repository.backend.repository_url}@${docker_registry_image.backend_push.sha256_digest}"
-  frontend_image = "${aws_ecr_repository.frontend.repository_url}@${docker_registry_image.frontend_push.sha256_digest}"
-}
-
 # Backend Service
 resource "kubernetes_service" "backend" {
   metadata {

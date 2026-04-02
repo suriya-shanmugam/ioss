@@ -80,6 +80,8 @@ variable "cognito_google_client_secret" {
   description = "Google OAuth client secret configured for Cognito federation."
   type        = string
   sensitive   = true
+}
+
 variable "agent_remediate_on_alert" {
   description = "When true, backend adds remediate:true to the ioss-agent /webhook/sync JSON (Grafana → backend → agent pipeline)"
   type        = bool
