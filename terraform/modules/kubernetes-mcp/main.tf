@@ -12,12 +12,12 @@ terraform {
 }
 
 resource "helm_release" "kubernetes_mcp" {
-  name       = "kubernetes-mcp-server"
-  repository = "oci://ghcr.io/containers/charts"
-  chart      = "kubernetes-mcp-server"
-  namespace  = var.namespace
-  atomic     = true
-  timeout    = 300
+  name                = "kubernetes-mcp-server"
+  repository          = "oci://ghcr.io/containers/charts"
+  chart               = "kubernetes-mcp-server"
+  namespace           = var.namespace
+  atomic              = true
+  timeout             = 300
   repository_username = var.ghcr_username != "" ? var.ghcr_username : null
   repository_password = var.ghcr_token != "" ? var.ghcr_token : null
 

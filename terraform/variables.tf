@@ -147,3 +147,26 @@ variable "ioss_agent_create_public_ingress" {
   type        = bool
   default     = false
 }
+
+variable "cloudflare_api_token" {
+  description = "Cloudflare API token scoped to DNS edit and zone read for the ioss.dev zone."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "cloudflare_zone_name" {
+  description = "Cloudflare DNS zone that owns the public hostname for IOSS."
+  type        = string
+  default     = "ioss.dev"
+}
+
+variable "cloudflare_ioss_subdomain" {
+  description = "Required subdomain prefix for this IOSS deployment, e.g. 'foobar' for foobar.ioss.dev."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", var.cloudflare_ioss_subdomain))
+    error_message = "cloudflare_ioss_subdomain must be a non-empty DNS label using lowercase letters, numbers, or hyphens."
+  }
+}
