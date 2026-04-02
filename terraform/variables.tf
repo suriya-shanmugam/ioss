@@ -170,3 +170,14 @@ variable "cloudflare_ioss_subdomain" {
     error_message = "cloudflare_ioss_subdomain must be a non-empty DNS label using lowercase letters, numbers, or hyphens."
   }
 }
+
+variable "cognito_google_client_id" {
+  description = "Google OAuth client ID configured for Cognito federation."
+  type        = string
+}
+
+variable "cognito_google_client_secret" {
+  description = "Google OAuth client secret configured for Cognito federation."
+  type        = string
+  sensitive   = true
+}

@@ -1,4 +1,6 @@
 import React, { useState } from 'react'
+import { useAuth } from './auth/useAuth'
+import AuthGate from './components/Auth/AuthGate'
 import Header from './components/Layout/Header'
 import StatusFilter from './components/Incident/StatusFilter'
 import IncidentList from './components/Incident/IncidentList'
@@ -7,7 +9,7 @@ import LoadingSpinner from './components/UI/LoadingSpinner'
 import ErrorMessage from './components/UI/ErrorMessage'
 import { useIncidents } from './hooks/useIncidents'
 
-function App() {
+function IncidentDashboard() {
   const [statusFilter, setStatusFilter] = useState('all')
   const [selectedIncidentId, setSelectedIncidentId] = useState(null)
 
@@ -67,6 +69,23 @@ function App() {
       )}
     </div>
   )
+}
+
+function App() {
+  const { error, isAuthenticated, isConfigError, isLoading, login } = useAuth()
+
+  if (!isAuthenticated) {
+    return (
+      <AuthGate
+        error={error}
+        isConfigError={isConfigError}
+        isLoading={isLoading}
+        onLogin={login}
+      />
+    )
+  }
+
+  return <IncidentDashboard />
 }
 
 export default App

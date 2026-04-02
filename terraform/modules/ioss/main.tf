@@ -3,6 +3,11 @@ data "cloudflare_zone" "ioss" {
   name = var.cloudflare_zone_name
 }
 
+locals {
+  cognito_domain_prefix = substr("${var.cloudflare_ioss_subdomain}-auth", 0, 63)
+  cognito_domain_host   = "${local.cognito_domain_prefix}.auth.${var.region}.amazoncognito.com"
+}
+
 resource "aws_acm_certificate" "ioss" {
   domain_name       = var.ioss_hostname
   validation_method = "DNS"
@@ -38,6 +43,79 @@ resource "aws_acm_certificate_validation" "ioss" {
   validation_record_fqdns = [
     for record in cloudflare_record.certificate_validation : record.hostname
   ]
+}
+
+resource "aws_cognito_user_pool" "ioss" {
+  name           = "ioss-${replace(var.ioss_hostname, ".", "-")}"
+  user_pool_tier = "LITE"
+
+  auto_verified_attributes = ["email"]
+
+  alias_attributes = ["email"]
+
+  schema {
+    attribute_data_type = "String"
+    mutable             = true
+    name                = "email"
+    required            = true
+
+    string_attribute_constraints {
+      min_length = 0
+      max_length = 2048
+    }
+  }
+
+  schema {
+    attribute_data_type = "String"
+    mutable             = true
+    name                = "name"
+    required            = false
+
+    string_attribute_constraints {
+      min_length = 0
+      max_length = 2048
+    }
+  }
+}
+
+resource "aws_cognito_identity_provider" "google" {
+  user_pool_id  = aws_cognito_user_pool.ioss.id
+  provider_name = "Google"
+  provider_type = "Google"
+
+  provider_details = {
+    authorize_scopes = "email openid profile"
+    client_id        = var.cognito_google_client_id
+    client_secret    = var.cognito_google_client_secret
+  }
+
+  attribute_mapping = {
+    email    = "email"
+    name     = "name"
+    username = "sub"
+  }
+}
+
+resource "aws_cognito_user_pool_client" "frontend" {
+  name         = "ioss-frontend"
+  user_pool_id = aws_cognito_user_pool.ioss.id
+
+  allowed_oauth_flows                  = ["code"]
+  allowed_oauth_flows_user_pool_client = true
+  allowed_oauth_scopes                 = ["email", "openid", "profile"]
+  callback_urls                        = ["https://${var.ioss_hostname}/"]
+  logout_urls                          = ["https://${var.ioss_hostname}/"]
+  generate_secret                      = false
+  supported_identity_providers         = ["Google"]
+
+  prevent_user_existence_errors = "ENABLED"
+
+  depends_on = [aws_cognito_identity_provider.google]
+}
+
+resource "aws_cognito_user_pool_domain" "ioss" {
+  domain       = local.cognito_domain_prefix
+  user_pool_id = aws_cognito_user_pool.ioss.id
 }
 
 # 1. Create the DynamoDB Table
@@ -400,6 +478,22 @@ resource "kubernetes_deployment" "frontend" {
           env {
             name  = "VITE_API_BASE_URL"
             value = "/api"
+          }
+          env {
+            name  = "VITE_COGNITO_REGION"
+            value = var.region
+          }
+          env {
+            name  = "VITE_COGNITO_USER_POOL_ID"
+            value = aws_cognito_user_pool.ioss.id
+          }
+          env {
+            name  = "VITE_COGNITO_USER_POOL_CLIENT_ID"
+            value = aws_cognito_user_pool_client.frontend.id
+          }
+          env {
+            name  = "VITE_COGNITO_DOMAIN"
+            value = local.cognito_domain_host
           }
         }
       }
