@@ -1,7 +1,7 @@
 from boto3.dynamodb.conditions import Attr
 
 from app.config import settings
-from app.db.dynamo import users_table
+from app.db.dynamo import get_users_table
 from app.services.email_service import send_incident_notification_email
 from app.services.incident_service import (
     acquire_incident_email_notification_lease,
@@ -12,6 +12,7 @@ from app.services.incident_service import (
 
 
 def list_email_notification_recipients() -> list[str]:
+    users_table = get_users_table()
     recipients = []
     scan_kwargs = {
         "FilterExpression": Attr("email_opt_in").eq(True)

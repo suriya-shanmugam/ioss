@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Dict
 
-from app.db.dynamo import users_table
+from app.db.dynamo import get_users_table
 from app.models.schemas import UpdateUserProfileRequest
 
 
@@ -24,6 +24,7 @@ def build_default_user_profile(claims: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def get_user_profile(claims: Dict[str, Any]) -> Dict[str, Any]:
+    users_table = get_users_table()
     response = users_table.get_item(Key={"user_id": claims["sub"]})
     item = response.get("Item")
 
@@ -36,6 +37,7 @@ def get_user_profile(claims: Dict[str, Any]) -> Dict[str, Any]:
 def upsert_user_profile(
     claims: Dict[str, Any], payload: UpdateUserProfileRequest
 ) -> Dict[str, Any]:
+    users_table = get_users_table()
     existing_profile = get_user_profile(claims)
     timestamp = _now_iso()
 

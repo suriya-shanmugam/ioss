@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
-from app.db.dynamo import incidents_table
+from app.db.dynamo import get_incidents_table
 from app.models.schemas import GrafanaWebhook
 
 
@@ -43,6 +43,7 @@ def _lease_expiry_iso(lease_seconds: int) -> str:
 # --- WRITE FUNCTIONS ---
 def create_incident_in_db(webhook: GrafanaWebhook) -> str:
     try:
+        incidents_table = get_incidents_table()
         main_alert = webhook.alerts[0]
         incident_id = f"inc-{str(uuid.uuid4())[:8]}"
 
@@ -74,6 +75,7 @@ def update_incident_analysis(
     incident_id: str, new_insights: list, new_actions: list, summary: str, final_status: str
 ):
     try:
+        incidents_table = get_incidents_table()
         response = incidents_table.update_item(
             Key={"incident_id": incident_id},
             UpdateExpression="""
@@ -105,6 +107,7 @@ def acquire_incident_email_notification_lease(
     incident_id: str, lease_owner: str, lease_seconds: int
 ) -> bool:
     try:
+        incidents_table = get_incidents_table()
         incidents_table.update_item(
             Key={"incident_id": incident_id},
             UpdateExpression="""
@@ -138,6 +141,7 @@ def acquire_incident_email_notification_lease(
 def complete_incident_email_notification(
     incident_id: str, lease_owner: str, recipient_count: int
 ) -> None:
+    incidents_table = get_incidents_table()
     processed_at = _now_iso()
     update_expression = """
         SET email_notification_processed_at = :processed_at,
@@ -169,6 +173,7 @@ def complete_incident_email_notification(
 
 def release_incident_email_notification_lease(incident_id: str, lease_owner: str) -> None:
     try:
+        incidents_table = get_incidents_table()
         incidents_table.update_item(
             Key={"incident_id": incident_id},
             UpdateExpression="REMOVE email_notification_lease_owner, email_notification_lease_expires_at",
@@ -202,6 +207,7 @@ def list_incidents(status: str = None, limit: int = 10, next_token: str = None) 
         scan_params["ExclusiveStartKey"] = decode_token(next_token)
 
     try:
+        incidents_table = get_incidents_table()
         # 2. Execute Query or Scan
         if status:
             response = incidents_table.query(
@@ -226,6 +232,7 @@ def list_incidents(status: str = None, limit: int = 10, next_token: str = None) 
 
 def get_incident_detail(incident_id: str) -> dict:
     try:
+        incidents_table = get_incidents_table()
         response = incidents_table.get_item(Key={"incident_id": incident_id})
         item = response.get("Item")
         return item
