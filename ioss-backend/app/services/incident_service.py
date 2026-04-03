@@ -7,7 +7,7 @@ from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
 from app.db.dynamo import get_incidents_table
-from app.models.schemas import GrafanaWebhook
+from app.models.schemas import GrafanaWebhook, IncidentStatus
 
 
 # --- HELPER: Pagination Token Handling ---
@@ -50,7 +50,7 @@ def create_incident_in_db(webhook: GrafanaWebhook) -> str:
         item = {
             "incident_id": incident_id,
             "created_at": main_alert.startsAt,
-            "status": "inprogress",
+            "status": IncidentStatus.NEW.value,
             "alert_name": main_alert.labels.alertname,
             "severity": main_alert.labels.severity,
             "grafana_metadata": {
@@ -58,6 +58,8 @@ def create_incident_in_db(webhook: GrafanaWebhook) -> str:
                 "labels": main_alert.labels.model_dump(),
                 "annotations": main_alert.annotations.model_dump(),
             },
+            "last_step_summary": "",
+            "last_error": "",
             "insights": [],
             "actions": [],
             "resolution_summary": "",
@@ -72,10 +74,17 @@ def create_incident_in_db(webhook: GrafanaWebhook) -> str:
 
 
 def update_incident_analysis(
-    incident_id: str, new_insights: list, new_actions: list, summary: str, final_status: str
+    incident_id: str,
+    new_insights: list,
+    new_actions: list,
+    summary: str,
+    final_status: str | IncidentStatus,
 ):
     try:
         incidents_table = get_incidents_table()
+        status_value = (
+            final_status.value if isinstance(final_status, IncidentStatus) else final_status
+        )
         response = incidents_table.update_item(
             Key={"incident_id": incident_id},
             UpdateExpression="""
@@ -87,7 +96,7 @@ def update_incident_analysis(
             """,
             ExpressionAttributeNames={"#status": "status"},
             ExpressionAttributeValues={
-                ":status": final_status,
+                ":status": status_value,
                 ":summary": summary,
                 ":new_insights": new_insights,
                 ":new_actions": new_actions,
@@ -198,8 +207,10 @@ def list_incidents(status: str = None, limit: int = 10, next_token: str = None) 
     # 1. Prepare Query Params
     scan_params = {
         "Limit": limit,
-        # UPDATED PROJECTION: Added grafana_metadata and updated_at
-        "ProjectionExpression": "incident_id, created_at, updated_at, #s, alert_name, severity, grafana_metadata",
+        "ProjectionExpression": (
+            "incident_id, created_at, updated_at, #s, alert_name, severity, "
+            "grafana_metadata, last_step_summary, last_error"
+        ),
         "ExpressionAttributeNames": {"#s": "status"},
     }
 

@@ -1,9 +1,30 @@
+from enum import StrEnum
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 # --- EXISTING GRAFANA MODELS ---
+class IncidentStatus(StrEnum):
+    NEW = "new"
+    ANALYZING = "analyzing"
+    EXECUTING = "executing"
+    VERIFYING = "verifying"
+    RESOLVED = "resolved"
+    ESCALATED = "escalated"
+    FAILED = "failed"
+
+
+class IncidentStepState(StrEnum):
+    PENDING = "pending"
+    QUEUED = "queued"
+    IN_PROGRESS = "in_progress"
+    COMPLETED = "completed"
+    RETRY_SCHEDULED = "retry_scheduled"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
 class GrafanaLabels(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -48,10 +69,12 @@ class IncidentSummary(BaseModel):
     incident_id: str
     created_at: str
     updated_at: Optional[str] = None
-    status: str
+    status: IncidentStatus
     alert_name: str
     severity: str
     grafana_metadata: Dict[str, Any]  # Included as per DB format request
+    last_step_summary: Optional[str] = None
+    last_error: Optional[str] = None
 
 
 class IncidentListResponse(BaseModel):
@@ -77,8 +100,8 @@ class ActionItem(BaseModel):
 
 # 3. Agent Service Response Model
 class AgentServiceResponse(BaseModel):
-    insights: List[InsightItem] = []
-    actions: List[ActionItem] = []
+    insights: List[InsightItem] = Field(default_factory=list)
+    actions: List[ActionItem] = Field(default_factory=list)
     resolution_summary: str = ""
     updated_at: Optional[str] = None
 
@@ -87,15 +110,33 @@ class IncidentDetail(BaseModel):
     incident_id: str
     created_at: str
     updated_at: Optional[str] = None
-    status: str
+    status: IncidentStatus
     alert_name: str
     severity: str
     grafana_metadata: Dict[str, Any]
+    last_step_summary: Optional[str] = None
+    last_error: Optional[str] = None
 
     # The heavy fields specific to details
-    insights: List[InsightItem] = []
-    actions: List[ActionItem] = []
+    insights: List[InsightItem] = Field(default_factory=list)
+    actions: List[ActionItem] = Field(default_factory=list)
     resolution_summary: Optional[str] = ""
+
+
+class IncidentStep(BaseModel):
+    step_id: str
+    incident_id: str
+    state: IncidentStepState
+    attempt: int
+    max_attempts: int
+    next_run_at: Optional[str] = None
+    input_payload: Dict[str, Any] = Field(default_factory=dict)
+    result_payload: Optional[Dict[str, Any]] = None
+    error_payload: Optional[Dict[str, Any]] = None
+    claimed_until: Optional[str] = None
+    worker_message_id: Optional[str] = None
+    created_at: str
+    updated_at: Optional[str] = None
 
 
 class UserProfile(BaseModel):

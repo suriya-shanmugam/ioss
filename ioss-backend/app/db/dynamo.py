@@ -26,5 +26,9 @@ def get_incidents_table():
     return get_dynamodb_resource().Table(settings.DYNAMODB_TABLE_NAME)
 
 
+def get_incident_steps_table():
+    return get_dynamodb_resource().Table(settings.INCIDENT_STEPS_TABLE_NAME)
+
+
 def get_users_table():
     return get_dynamodb_resource().Table(settings.USERS_TABLE_NAME)

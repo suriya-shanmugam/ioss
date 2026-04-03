@@ -23,7 +23,7 @@ def sample_incident():
     return {
         "incident_id": "inc-12345678",
         "created_at": "2026-04-02T10:00:00Z",
-        "status": "inprogress",
+        "status": "new",
         "alert_name": "HighCPUUsage",
         "severity": "critical",
         "grafana_metadata": {
@@ -31,6 +31,8 @@ def sample_incident():
             "labels": {"alertname": "HighCPUUsage", "severity": "critical"},
             "annotations": {"summary": "CPU usage is high"},
         },
+        "last_step_summary": "",
+        "last_error": "",
         "insights": [],
         "actions": [],
         "resolution_summary": "",

@@ -1,7 +1,7 @@
 import httpx
 
 from app.config import settings
-from app.models.schemas import GrafanaWebhook
+from app.models.schemas import GrafanaWebhook, IncidentStatus
 from app.services.incident_service import update_incident_analysis
 
 
@@ -57,12 +57,11 @@ async def call_agent_service(
             actions = result.get("actions", [])
             resolution_summary = result.get("resolution_summary", "")
 
-            # Determine status based on response
-            # If there are actions or a resolution summary, mark as resolved
+            # Map the legacy one-shot agent call onto the new incident lifecycle.
             if actions or resolution_summary:
-                status = "resolved"
+                status = IncidentStatus.RESOLVED
             else:
-                status = "analyzed"
+                status = IncidentStatus.ESCALATED
 
             # Update incident in database
             update_incident_analysis(
@@ -84,7 +83,7 @@ async def call_agent_service(
             ],
             new_actions=[],
             summary="Agent service timed out. Manual investigation required.",
-            final_status="error",
+            final_status=IncidentStatus.FAILED,
         )
     except httpx.HTTPStatusError as e:
         print(
@@ -97,7 +96,7 @@ async def call_agent_service(
             ],
             new_actions=[],
             summary=f"Agent service returned error: {e.response.status_code}",
-            final_status="error",
+            final_status=IncidentStatus.FAILED,
         )
     except Exception as e:
         print(f"[Agent Service] Error calling agent service for incident {incident_id}: {e}")
@@ -106,5 +105,5 @@ async def call_agent_service(
             new_insights=[{"type": "error", "key": "Agent Error", "value": str(e)}],
             new_actions=[],
             summary=f"Failed to call agent service: {str(e)}",
-            final_status="error",
+            final_status=IncidentStatus.FAILED,
         )

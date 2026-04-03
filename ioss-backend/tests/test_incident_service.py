@@ -2,6 +2,7 @@ from unittest.mock import Mock
 
 from botocore.exceptions import ClientError
 
+from app.models.schemas import IncidentStatus
 from app.services import incident_service
 
 
@@ -25,9 +26,11 @@ def test_create_incident_in_db_writes_expected_item(sample_webhook, monkeypatch)
     assert incident_id == "inc-abcd1234"
     table.put_item.assert_called_once()
     item = table.put_item.call_args.kwargs["Item"]
-    assert item["status"] == "inprogress"
+    assert item["status"] == IncidentStatus.NEW.value
     assert item["alert_name"] == "HighCPUUsage"
     assert item["severity"] == "critical"
+    assert item["last_step_summary"] == ""
+    assert item["last_error"] == ""
     assert item["grafana_metadata"]["labels"]["namespace"] == "payments"
 
 
@@ -40,13 +43,13 @@ def test_update_incident_analysis_updates_expected_fields(monkeypatch):
         new_insights=[{"type": "metric"}],
         new_actions=[{"command": "kubectl get pods"}],
         summary="summary",
-        final_status="resolved",
+        final_status=IncidentStatus.RESOLVED,
     )
 
     table.update_item.assert_called_once()
     kwargs = table.update_item.call_args.kwargs
     assert kwargs["Key"] == {"incident_id": "inc-123"}
-    assert kwargs["ExpressionAttributeValues"][":status"] == "resolved"
+    assert kwargs["ExpressionAttributeValues"][":status"] == IncidentStatus.RESOLVED.value
     assert kwargs["ExpressionAttributeValues"][":summary"] == "summary"
 
 

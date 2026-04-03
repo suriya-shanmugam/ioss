@@ -3,6 +3,7 @@ from unittest.mock import Mock
 import httpx
 import pytest
 
+from app.models.schemas import IncidentStatus
 from app.services import analysis_service
 
 
@@ -61,7 +62,7 @@ async def test_call_agent_service_returns_early_without_url(
 
 
 @pytest.mark.asyncio
-async def test_call_agent_service_marks_analyzed_on_success(
+async def test_call_agent_service_marks_escalated_on_success_without_actions(
     sample_webhook, stub_config, monkeypatch
 ):
     client = FakeAsyncClient(
@@ -76,7 +77,7 @@ async def test_call_agent_service_marks_analyzed_on_success(
 
     assert client.post_calls[0]["url"] == "https://agent.example.com/webhook/sync"
     assert client.post_calls[0]["json"]["receiver"] == "grafana"
-    assert update.call_args.kwargs["final_status"] == "analyzed"
+    assert update.call_args.kwargs["final_status"] == IncidentStatus.ESCALATED
 
 
 @pytest.mark.asyncio
@@ -93,7 +94,7 @@ async def test_call_agent_service_marks_resolved_when_actions_returned(
         "inc-123", sample_webhook, client_factory=make_client_factory(client), config=stub_config
     )
 
-    assert update.call_args.kwargs["final_status"] == "resolved"
+    assert update.call_args.kwargs["final_status"] == IncidentStatus.RESOLVED
 
 
 @pytest.mark.asyncio
@@ -122,7 +123,7 @@ async def test_call_agent_service_timeout_updates_error(sample_webhook, stub_con
         "inc-123", sample_webhook, client_factory=make_client_factory(client), config=stub_config
     )
 
-    assert update.call_args.kwargs["final_status"] == "error"
+    assert update.call_args.kwargs["final_status"] == IncidentStatus.FAILED
     assert (
         update.call_args.kwargs["summary"]
         == "Agent service timed out. Manual investigation required."
