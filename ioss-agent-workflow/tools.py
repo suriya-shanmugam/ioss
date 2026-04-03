@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 """
 tools.py — Stub DevOps tools with criticality metadata.
 
@@ -8,24 +10,12 @@ Criticality levels: SAFE | MEDIUM | HIGH | CRITICAL
 """
 
 from pathlib import Path
-from dataclasses import dataclass
 from typing import Any
 
-
-# ─────────────────────────────────────────────
-# Tool metadata registry
-# ─────────────────────────────────────────────
-
-@dataclass
-class ToolMeta:
-    name: str
-    description: str
-    criticality: str          # SAFE | MEDIUM | HIGH | CRITICAL
-    params: list[str]
-    criticality_note: str = ""
-
+from models import ToolMeta
 
 CONFIG_DIR = Path(__file__).parent / "config"
+REPO_ROOT = Path(__file__).parent
 
 
 def _load_yaml(path: Path) -> dict[str, Any]:
@@ -58,12 +48,30 @@ for tool_name, meta in (_TOOLS_YAML.get("tool_registry") or {}).items():
 _CRITICALITY_YAML = _load_yaml(CONFIG_DIR / "criticality.yaml").get("criticality", {})
 
 
-def get_effective_criticality(tool_name: str, params: dict) -> str:
+def build_effective_tool_registry(repo_root: Path | None = None) -> dict[str, ToolMeta]:
+    """Built-in tools from tools.yaml plus MCP tools discovered from config/mcp.yaml."""
+    from mcp_bridge import discover_mcp_tools
+
+    root = repo_root or REPO_ROOT
+    merged: dict[str, ToolMeta] = dict(TOOL_REGISTRY)
+    merged.update(discover_mcp_tools(root))
+    return merged
+
+
+def get_effective_criticality(
+    tool_name: str,
+    params: dict,
+    registry: dict[str, ToolMeta] | None = None,
+) -> str:
     """
     Some tools have dynamic criticality based on params.
     This function resolves the actual criticality for a specific call.
     """
-    base = TOOL_REGISTRY[tool_name].criticality
+    reg = registry if registry is not None else TOOL_REGISTRY
+    meta = reg.get(tool_name)
+    if not meta:
+        return "MEDIUM"
+    base = meta.criticality
 
     if tool_name == "scale_deployment":
         rules = (_CRITICALITY_YAML.get("dynamic_rules", {}) or {}).get("scale_deployment", {})
@@ -266,6 +274,10 @@ TOOL_FUNCTIONS = {
 
 def dispatch_tool(tool_name: str, params: dict) -> dict:
     """Execute a tool by name with given params."""
+    if tool_name.startswith("mcp:"):
+        from mcp_bridge import call_mcp_tool
+
+        return call_mcp_tool(REPO_ROOT, tool_name, params)
     if tool_name not in TOOL_FUNCTIONS:
         return {"error": f"Unknown tool: {tool_name}"}
     fn = TOOL_FUNCTIONS[tool_name]

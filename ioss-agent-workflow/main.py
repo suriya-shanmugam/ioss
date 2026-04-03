@@ -91,6 +91,7 @@ def main():
         "config_context": "",
         "runbook_context": "",
         "platform_context": "",   # filled by load_context node
+        "tool_registry": {},
         "tasks": [],
         "current_task_index": 0,
         "results": {},

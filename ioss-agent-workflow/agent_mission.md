@@ -1,4 +1,4 @@
-# Agent Steering
+# Agent mission
 
 Steering only. Tool definitions and criticality live in `config/`. Per-alert steps live in `run_book/`.
 

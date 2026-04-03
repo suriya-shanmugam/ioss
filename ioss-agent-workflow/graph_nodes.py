@@ -4,7 +4,7 @@ import re
 from hitl import ApprovalDecision, ApprovalRequest, request_approval
 from llm_factory import make_llm
 from models import AgentState, Task
-from tools import TOOL_REGISTRY, dispatch_tool, get_effective_criticality
+from tools import dispatch_tool, get_effective_criticality
 
 from prompts import ANALYZER_PROMPT, PLANNER_PROMPT, REPORT_PROMPT
 
@@ -12,9 +12,10 @@ from prompts import ANALYZER_PROMPT, PLANNER_PROMPT, REPORT_PROMPT
 def plan_tasks(state: AgentState) -> AgentState:
     llm = make_llm()
 
+    reg = state["tool_registry"]
     tool_list = "\n".join(
         f"- {name}: {meta.description} (base criticality: {meta.criticality})"
-        for name, meta in TOOL_REGISTRY.items()
+        for name, meta in sorted(reg.items(), key=lambda kv: kv[0])
     )
 
     prompt = PLANNER_PROMPT.format(
@@ -40,7 +41,7 @@ def plan_tasks(state: AgentState) -> AgentState:
     # Resolve effective criticality (deterministic override — LLM cannot lower it)
     tasks: list[Task] = []
     for t in task_dicts:
-        effective = get_effective_criticality(t["tool_name"], t["params"])
+        effective = get_effective_criticality(t["tool_name"], t["params"], state["tool_registry"])
         level_order = {"SAFE": 0, "MEDIUM": 1, "HIGH": 2, "CRITICAL": 3}
         llm_level = t.get("criticality", "MEDIUM")
         resolved = effective if level_order.get(effective, 1) >= level_order.get(llm_level, 1) else llm_level
@@ -80,7 +81,7 @@ def execute_next_task(state: AgentState) -> AgentState:
     needs_approval = task["criticality"] in ("MEDIUM", "HIGH", "CRITICAL")
 
     if needs_approval:
-        meta = TOOL_REGISTRY.get(task["tool_name"])
+        meta = state["tool_registry"].get(task["tool_name"])
         req = ApprovalRequest(
             task_id=task["id"],
             tool_name=task["tool_name"],
@@ -193,6 +194,17 @@ def analyze_and_replan(state: AgentState) -> AgentState:
 
     state["tasks"] = merged_tasks
     state["replanning_notes"] = replanning_notes
+
+    reg = state["tool_registry"]
+    level_order = {"SAFE": 0, "MEDIUM": 1, "HIGH": 2, "CRITICAL": 3}
+    for t in state["tasks"]:
+        if t.get("status") in ("done", "skipped", "rejected"):
+            continue
+        eff = get_effective_criticality(t["tool_name"], t.get("params") or {}, reg)
+        llm_level = t.get("criticality", "MEDIUM")
+        t["criticality"] = (
+            eff if level_order.get(eff, 1) >= level_order.get(llm_level, 1) else llm_level
+        )
 
     # Advance index to next unfinished task
     idx = state.get("current_task_index", 0)

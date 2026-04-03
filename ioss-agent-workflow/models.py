@@ -2,8 +2,19 @@
 Typed models shared across the agent code.
 """
 
+from dataclasses import dataclass
 from typing import Any
+
 from typing_extensions import TypedDict
+
+
+@dataclass
+class ToolMeta:
+    name: str
+    description: str
+    criticality: str  # SAFE | MEDIUM | HIGH | CRITICAL
+    params: list[str]
+    criticality_note: str = ""
 
 
 class Task(TypedDict):
@@ -24,7 +35,8 @@ class AgentState(TypedDict):
     alert: dict               # raw Grafana alert payload
     config_context: str       # config/*.yaml bundle (always)
     runbook_context: str      # run_book entry for this alert type
-    platform_context: str     # steering + config + runbook for LLM prompts
+    platform_context: str     # agent_mission.md + config + runbook for LLM prompts
+    tool_registry: dict[str, Any]  # builtins + MCP tools (ToolMeta values), filled in load_context
 
     # Planning
     tasks: list[Task]

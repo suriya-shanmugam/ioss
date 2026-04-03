@@ -14,7 +14,7 @@ Grafana Alert (webhook)
 │  LangGraph agent                                             │
 │                                                              │
 │  1. load_context                                             │
-│       • Steering: platform_context.md                        │
+│       • Mission: agent_mission.md                            │
 │       • Always: config/ (Environment, Observability,        │
 │         tools, criticality)                                  │
 │       • Per incident: run_book/ (mapped by alertname)      │
@@ -37,9 +37,11 @@ Grafana Alert (webhook)
 
 | What | Where | When |
 |------|--------|------|
-| Agent steering (behavior) | `platform_context.md` | Every run |
-| Environment, observability, tool registry, criticality | `config/*.yaml` | Every run |
+| Agent mission (behavior) | `agent_mission.md` | Every run |
+| Environment, observability, tool registry, criticality, MCP servers | `config/*.yaml` | Every run |
 | Runbook steps for this alert type | `run_book/` + `run_book/index.yaml` | Selected by `alertname` |
+
+**MCP tools** (optional): `config/mcp.yaml` defines MCP servers (**stdio** or **SSE**) and **per-tool criticality** under each server. Discovered tools are named `mcp:<server_id>:<mcp_tool_name>` and appear in the planner alongside built-in tools. Requires **Python 3.10+** and `pip install` of the `mcp` package. For remote Grafana (or similar), use `transport: sse` and `url: …/sse` — the same shape as LangChain’s `MultiServerMCPClient({ "grafana": { "transport": "sse", "url": "..." } })`. See `demo_mcp_server.py` for a minimal stdio server.
 
 ---
 
@@ -47,22 +49,25 @@ Grafana Alert (webhook)
 
 ```
 .
-├── platform_context.md     # Steering only (tools/criticality live in config/)
+├── agent_mission.md        # Mission / steering only (tools/criticality live in config/)
 ├── config/
 │   ├── Environment.yaml    # Cluster / topology (example)
 │   ├── Observability.yaml  # Logs, metrics, traces
-│   ├── tools.yaml          # Tool registry (names ↔ base criticality)
+│   ├── tools.yaml          # Built-in tool registry (names ↔ base criticality)
+│   ├── mcp.yaml            # MCP stdio servers + per-tool criticality
 │   └── criticality.yaml    # Levels + dynamic rules (e.g. scale_deployment)
 ├── run_book/
 │   ├── index.yaml          # Maps Grafana alertname → runbook file
 │   ├── default.md          # Fallback runbook
 │   └── …                   # One file per alert type (e.g. *.md)
+├── demo_mcp_server.py      # Example stdio MCP server (Python 3.10+)
+├── mcp_bridge.py           # MCP discovery + tool calls
 ├── context_loader.py       # Builds config + runbook + merged LLM context
 ├── runbook_resolver.py     # Resolves runbook path from alert
 ├── graph_builder.py        # LangGraph wiring
 ├── graph_nodes.py          # plan_tasks, execute, analyze, synthesize
 ├── prompts.py              # Planner / analyzer / report prompts
-├── models.py               # AgentState, Task
+├── models.py               # AgentState, Task, ToolMeta
 ├── llm_factory.py        # Gemini client
 ├── tools.py                # Stub tool implementations + dispatch
 ├── hitl.py                 # Human approval (CLI; swap for Slack/PD)
@@ -119,7 +124,8 @@ Base levels and tool metadata come from **`config/tools.yaml`**. Meaning of leve
 
 | Area | What to change |
 |------|----------------|
-| Tools | `tools.py` — real Kubernetes / observability clients or MCP |
+| Tools | `tools.py` — built-in stubs; wire real Kubernetes / observability clients |
+| MCP | `config/mcp.yaml` + `mcp_bridge.py` — stdio servers; per-tool criticality under each server |
 | HITL | `hitl.py` — Slack, PagerDuty, ticket workflow |
 | Config | `config/*.yaml` — environments, registry, criticality rules |
 | Runbooks | `run_book/` + `index.yaml` — new alert types |
