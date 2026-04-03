@@ -1,0 +1,8 @@
+# Map Grafana alert identifiers to runbook files in this folder.
+# Primary key: `alertname` from the alert payload (or labels.alertname).
+#
+# Values are filenames relative to run_book/
+by_alertname:
+  PaymentsAPIHighErrorRate: PaymentsAPIHighErrorRate.md
+
+default: default.md

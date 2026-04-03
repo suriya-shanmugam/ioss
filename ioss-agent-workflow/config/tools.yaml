@@ -1,0 +1,67 @@
+# Tool registry (names must match implementations in tools.py)
+tool_registry:
+  get_pod_status:
+    description: List pods and their status in a namespace
+    base_criticality: SAFE
+    params: ["namespace", "label_selector"]
+    criticality_note: ""
+
+  get_pod_logs:
+    description: Fetch recent logs from a specific pod
+    base_criticality: SAFE
+    params: ["namespace", "pod_name", "lines", "since"]
+    criticality_note: ""
+
+  get_deployment_info:
+    description: Get deployment spec, replica count, rollout status
+    base_criticality: SAFE
+    params: ["namespace", "deployment_name"]
+    criticality_note: ""
+
+  query_metrics:
+    description: Run a PromQL query against Prometheus (metrics backend per config/Observability.yaml)
+    base_criticality: SAFE
+    params: ["query", "time_range"]
+    criticality_note: ""
+
+  query_logs:
+    description: Run a LogQL query against Grafana Loki
+    base_criticality: SAFE
+    params: ["namespace", "app", "search_term", "since"]
+    criticality_note: ""
+
+  restart_deployment:
+    description: Rolling restart of all pods in a deployment (kubectl rollout restart)
+    base_criticality: MEDIUM
+    params: ["namespace", "deployment_name"]
+    criticality_note: "Causes brief rolling disruption; fully reversible via rollback"
+
+  scale_deployment:
+    description: Change replica count of a deployment
+    base_criticality: HIGH
+    params: ["namespace", "deployment_name", "replicas"]
+    criticality_note: "CRITICAL if replicas=0; otherwise handled by criticality rules"
+
+  rollback_deployment:
+    description: Roll back a deployment to the previous revision
+    base_criticality: HIGH
+    params: ["namespace", "deployment_name", "revision"]
+    criticality_note: "May cause data compatibility issues if schema changed"
+
+  cordon_node:
+    description: Mark a node as unschedulable (no new pods)
+    base_criticality: HIGH
+    params: ["node_name"]
+    criticality_note: "Existing pods unaffected; new pods will not schedule here"
+
+  delete_pod:
+    description: Force-delete a specific pod (it will be recreated by the deployment)
+    base_criticality: MEDIUM
+    params: ["namespace", "pod_name"]
+    criticality_note: "Pod restarts immediately; useful for stuck/zombie pods"
+
+  delete_deployment:
+    description: Permanently delete a deployment and all its pods
+    base_criticality: CRITICAL
+    params: ["namespace", "deployment_name"]
+    criticality_note: "IRREVERSIBLE without reapplying manifests. Avoid unless explicitly instructed."
