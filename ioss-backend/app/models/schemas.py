@@ -5,6 +5,8 @@ from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 # --- EXISTING GRAFANA MODELS ---
 class GrafanaLabels(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     alertname: str = "UnknownAlert"
     severity: str = "unknown"
     pod: Optional[str] = None
@@ -14,17 +16,13 @@ class GrafanaLabels(BaseModel):
     app: Optional[str] = None
     team: Optional[str] = None
 
-    class Config:
-        extra = "allow"
-
 
 class GrafanaAnnotation(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     summary: Optional[str] = None
     description: Optional[str] = None
     runbook: Optional[str] = None
-
-    class Config:
-        extra = "allow"
 
 
 class GrafanaAlert(BaseModel):

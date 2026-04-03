@@ -22,7 +22,9 @@ def get_dynamodb_resource():
     return boto3.resource("dynamodb", **config)
 
 
-# Initialize DynamoDB Resource
-dynamodb = get_dynamodb_resource()
-incidents_table = dynamodb.Table(settings.DYNAMODB_TABLE_NAME)
-users_table = dynamodb.Table(settings.USERS_TABLE_NAME)
+def get_incidents_table():
+    return get_dynamodb_resource().Table(settings.DYNAMODB_TABLE_NAME)
+
+
+def get_users_table():
+    return get_dynamodb_resource().Table(settings.USERS_TABLE_NAME)

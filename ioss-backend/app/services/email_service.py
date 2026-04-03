@@ -5,35 +5,35 @@ import boto3
 from app.config import settings
 
 
-def _get_client_config() -> dict:
-    config = {"region_name": settings.AWS_REGION}
+def _get_client_config(config=settings) -> dict:
+    client_config = {"region_name": config.AWS_REGION}
 
-    if settings.AWS_ACCESS_KEY_ID and settings.AWS_SECRET_ACCESS_KEY:
-        config["aws_access_key_id"] = settings.AWS_ACCESS_KEY_ID
-        config["aws_secret_access_key"] = settings.AWS_SECRET_ACCESS_KEY
+    if config.AWS_ACCESS_KEY_ID and config.AWS_SECRET_ACCESS_KEY:
+        client_config["aws_access_key_id"] = config.AWS_ACCESS_KEY_ID
+        client_config["aws_secret_access_key"] = config.AWS_SECRET_ACCESS_KEY
 
-    return config
-
-
-def get_ses_client():
-    return boto3.client("sesv2", **_get_client_config())
+    return client_config
 
 
-def _incident_url(incident_id: str) -> str:
-    base_url = settings.FRONTEND_BASE_URL.rstrip("/")
+def get_ses_client(config=settings):
+    return boto3.client("sesv2", **_get_client_config(config=config))
+
+
+def _incident_url(incident_id: str, config=settings) -> str:
+    base_url = config.FRONTEND_BASE_URL.rstrip("/")
     if not base_url:
         return incident_id
     return f"{base_url}/incidents/{incident_id}"
 
 
-def build_incident_email_content(incident: Dict) -> tuple[str, str]:
+def build_incident_email_content(incident: Dict, config=settings) -> tuple[str, str]:
     incident_id = incident["incident_id"]
     alert_name = incident.get("alert_name", "Incident")
     severity = incident.get("severity", "unknown")
     created_at = incident.get("created_at", "")
     annotations = incident.get("grafana_metadata", {}).get("annotations", {})
     summary = annotations.get("summary") or annotations.get("description") or "No summary provided."
-    incident_url = _incident_url(incident_id)
+    incident_url = _incident_url(incident_id, config=config)
 
     subject = f"[IOSS] Unresolved incident: {alert_name} ({severity})"
     body = "\n".join(
@@ -52,25 +52,25 @@ def build_incident_email_content(incident: Dict) -> tuple[str, str]:
     return subject, body
 
 
-def send_incident_notification_email(recipient_email: str, incident: Dict) -> None:
-    subject, body = build_incident_email_content(incident)
+def send_incident_notification_email(recipient_email: str, incident: Dict, config=settings) -> None:
+    subject, body = build_incident_email_content(incident, config=config)
     print(f"[Email] Preparing notification -> {recipient_email}\nSubject: {subject}\n\n{body}")
 
-    if settings.EMAIL_PROVIDER == "log":
+    if config.EMAIL_PROVIDER == "log":
         print(f"[Email] LOG provider sent notification for {recipient_email}")
         return
 
-    if settings.EMAIL_PROVIDER != "ses":
-        raise ValueError(f"Unsupported EMAIL_PROVIDER: {settings.EMAIL_PROVIDER}")
+    if config.EMAIL_PROVIDER != "ses":
+        raise ValueError(f"Unsupported EMAIL_PROVIDER: {config.EMAIL_PROVIDER}")
 
-    if not settings.AWS_SES_FROM_EMAIL:
+    if not config.AWS_SES_FROM_EMAIL:
         raise ValueError("AWS_SES_FROM_EMAIL must be configured when EMAIL_PROVIDER=ses")
 
-    from_email = settings.AWS_SES_FROM_EMAIL
-    if settings.AWS_SES_FROM_NAME:
-        from_email = f"{settings.AWS_SES_FROM_NAME} <{settings.AWS_SES_FROM_EMAIL}>"
+    from_email = config.AWS_SES_FROM_EMAIL
+    if config.AWS_SES_FROM_NAME:
+        from_email = f"{config.AWS_SES_FROM_NAME} <{config.AWS_SES_FROM_EMAIL}>"
 
-    get_ses_client().send_email(
+    get_ses_client(config=config).send_email(
         FromEmailAddress=from_email,
         Destination={"ToAddresses": [recipient_email]},
         Content={

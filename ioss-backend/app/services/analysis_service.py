@@ -5,25 +5,34 @@ from app.models.schemas import GrafanaWebhook
 from app.services.incident_service import update_incident_analysis
 
 
-async def call_agent_service(incident_id: str, payload: GrafanaWebhook):
+def get_agent_service_client(config=settings) -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=config.AGENT_SERVICE_TIMEOUT)
+
+
+async def call_agent_service(
+    incident_id: str,
+    payload: GrafanaWebhook,
+    client_factory=get_agent_service_client,
+    config=settings,
+):
     """
     Calls the external Agent Service for analysis.
     Runs as a background task.
     """
     print(f"[Agent Service] Analyzing incident {incident_id}...")
 
-    print(f"[Agent Service] AGENT_SERVICE_URL: {settings.AGENT_SERVICE_URL}")
-    print(f"[Agent Service] AGENT_SERVICE_TIMEOUT: {settings.AGENT_SERVICE_TIMEOUT}")
+    print(f"[Agent Service] AGENT_SERVICE_URL: {config.AGENT_SERVICE_URL}")
+    print(f"[Agent Service] AGENT_SERVICE_TIMEOUT: {config.AGENT_SERVICE_TIMEOUT}")
     print(f"[Agent Service] payload: {payload}")
-    if not settings.AGENT_SERVICE_URL:
+    if not config.AGENT_SERVICE_URL:
         print("[Agent Service] AGENT_SERVICE_URL not configured, skipping analysis")
         return
 
     body: dict = payload.model_dump(mode="json")
-    if settings.AGENT_REMEDIATE_ON_ALERT:
+    if config.AGENT_REMEDIATE_ON_ALERT:
         body["remediate"] = True
-        if settings.AGENT_REMEDIATION_NAMESPACE:
-            body["remediation_namespace"] = settings.AGENT_REMEDIATION_NAMESPACE
+        if config.AGENT_REMEDIATION_NAMESPACE:
+            body["remediation_namespace"] = config.AGENT_REMEDIATION_NAMESPACE
         else:
             ns = None
             if payload.alerts:
@@ -32,9 +41,9 @@ async def call_agent_service(incident_id: str, payload: GrafanaWebhook):
                 body["remediation_namespace"] = ns
 
     try:
-        async with httpx.AsyncClient(timeout=settings.AGENT_SERVICE_TIMEOUT) as client:
+        async with client_factory(config=config) as client:
             response = await client.post(
-                f"{settings.AGENT_SERVICE_URL}/webhook/sync",
+                f"{config.AGENT_SERVICE_URL}/webhook/sync",
                 json=body,
                 headers={"Content-Type": "application/json"},
             )
