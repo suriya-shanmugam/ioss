@@ -1,0 +1,10 @@
+# Minimal environment example (extend as needed)
+kubernetes:
+  cluster_name: example-cluster
+  region: us-east-1
+
+namespaces:
+  app:
+    services:
+      api:
+        replicas: 2

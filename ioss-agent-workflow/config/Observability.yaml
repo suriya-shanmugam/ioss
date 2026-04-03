@@ -1,0 +1,28 @@
+# Logs, metrics, traces (always loaded into agent context)
+observability:
+  logs:
+    system: Grafana Loki
+    query_language: LogQL
+    default_time_range: 30m
+    log_levels:
+      - ERROR
+      - WARN
+      - INFO
+      - DEBUG
+
+  metrics:
+    system: Prometheus
+    query_language: PromQL
+    key_metrics:
+      - container_cpu_usage_seconds_total
+      - container_memory_usage_bytes
+      - http_requests_total
+      - http_request_duration_seconds
+
+  traces:
+    system: Grafana Tempo
+    notes: Distributed tracing via OpenTelemetry
+    search_by:
+      - service.name
+      - http.status_code
+      - error=true
