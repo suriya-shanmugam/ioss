@@ -3,11 +3,16 @@ from typing import Any
 
 from app.config import settings
 from app.models.schemas import (
-    AgentDecision,
-    AgentResultMessage,
+    AnalyzeAgentResultMessage,
+    AnalyzeDecision,
+    BaseAgentResultMessage,
+    ExecuteAgentResultMessage,
+    ExecuteDecision,
     GrafanaWebhook,
     IncidentStatus,
     IncidentStepState,
+    VerifyAgentResultMessage,
+    VerifyDecision,
 )
 from app.services.agent_queue_service import enqueue_agent_work
 from app.services.incident_service import (
@@ -59,9 +64,9 @@ def enqueue_incident_for_analysis(payload: GrafanaWebhook, config=settings) -> s
     return incident_id
 
 
-def process_agent_result_message(message: AgentResultMessage | dict):
-    if not isinstance(message, AgentResultMessage):
-        message = AgentResultMessage.model_validate(message)
+def process_agent_result_message(message: BaseAgentResultMessage | dict):
+    if not isinstance(message, BaseAgentResultMessage):
+        message = _validate_agent_result_message(message)
 
     incident_id = message.incident_id
     step_id = message.step_id
@@ -131,11 +136,6 @@ def process_agent_result_message(message: AgentResultMessage | dict):
         return
 
     summary = (result_payload or {}).get("summary", "")
-    decision = (
-        AgentDecision((result_payload or {}).get("decision"))
-        if (result_payload or {}).get("decision") is not None
-        else None
-    )
     update_incident_step(
         step_id,
         state=IncidentStepState.COMPLETED,
@@ -145,7 +145,8 @@ def process_agent_result_message(message: AgentResultMessage | dict):
 
     current_status = IncidentStatus(status)
     if current_status is IncidentStatus.ANALYZING:
-        if decision is AgentDecision.EXECUTE:
+        decision = message.result_payload.decision if message.result_payload else None
+        if decision is AnalyzeDecision.EXECUTE:
             next_status = IncidentStatus.EXECUTING
             next_input = {"status": next_status.value, "analysis": result_payload}
             _create_and_queue_followup_step(
@@ -154,7 +155,7 @@ def process_agent_result_message(message: AgentResultMessage | dict):
                 next_input,
                 last_step_summary=summary,
             )
-        elif decision is AgentDecision.RESOLVE:
+        elif decision is AnalyzeDecision.RESOLVE:
             update_incident_status(
                 incident_id,
                 status=IncidentStatus.RESOLVED,
@@ -162,7 +163,7 @@ def process_agent_result_message(message: AgentResultMessage | dict):
                 resolution_summary=summary,
                 last_error="",
             )
-        elif decision is AgentDecision.ESCALATE:
+        elif decision is AnalyzeDecision.ESCALATE:
             update_incident_status(
                 incident_id,
                 status=IncidentStatus.ESCALATED,
@@ -174,7 +175,8 @@ def process_agent_result_message(message: AgentResultMessage | dict):
         return
 
     if current_status is IncidentStatus.EXECUTING:
-        if decision is AgentDecision.ESCALATE:
+        decision = message.result_payload.decision if message.result_payload else None
+        if decision is ExecuteDecision.ESCALATE:
             update_incident_status(
                 incident_id,
                 status=IncidentStatus.ESCALATED,
@@ -182,6 +184,8 @@ def process_agent_result_message(message: AgentResultMessage | dict):
                 last_error="",
             )
             return
+        if decision is not ExecuteDecision.VERIFY:
+            raise ValueError(f"Unsupported execute decision: {decision}")
 
         next_status = IncidentStatus.VERIFYING
         next_input = {"status": next_status.value, "execution": result_payload}
@@ -194,7 +198,8 @@ def process_agent_result_message(message: AgentResultMessage | dict):
         return
 
     if current_status is IncidentStatus.VERIFYING:
-        if decision is AgentDecision.RESOLVE:
+        decision = message.result_payload.decision if message.result_payload else None
+        if decision is VerifyDecision.RESOLVE:
             update_incident_status(
                 incident_id,
                 status=IncidentStatus.RESOLVED,
@@ -202,7 +207,7 @@ def process_agent_result_message(message: AgentResultMessage | dict):
                 resolution_summary=summary,
                 last_error="",
             )
-        elif decision is AgentDecision.REANALYZE:
+        elif decision is VerifyDecision.REANALYZE:
             next_status = IncidentStatus.ANALYZING
             next_input = {"status": next_status.value, "verification": result_payload}
             _create_and_queue_followup_step(
@@ -211,7 +216,7 @@ def process_agent_result_message(message: AgentResultMessage | dict):
                 next_input,
                 last_step_summary=summary,
             )
-        elif decision is AgentDecision.ESCALATE:
+        elif decision is VerifyDecision.ESCALATE:
             update_incident_status(
                 incident_id,
                 status=IncidentStatus.ESCALATED,
@@ -223,6 +228,22 @@ def process_agent_result_message(message: AgentResultMessage | dict):
         return
 
     raise ValueError(f"Unsupported incident status for result processing: {status}")
+
+
+def _validate_agent_result_message(message: dict[str, Any] | str) -> BaseAgentResultMessage:
+    if isinstance(message, str):
+        import json
+
+        message = json.loads(message)
+
+    status = IncidentStatus(message["status"])
+    if status is IncidentStatus.ANALYZING:
+        return AnalyzeAgentResultMessage.model_validate(message)
+    if status is IncidentStatus.EXECUTING:
+        return ExecuteAgentResultMessage.model_validate(message)
+    if status is IncidentStatus.VERIFYING:
+        return VerifyAgentResultMessage.model_validate(message)
+    raise ValueError(f"Unsupported agent result status: {status.value}")
 
 
 def _create_and_queue_followup_step(

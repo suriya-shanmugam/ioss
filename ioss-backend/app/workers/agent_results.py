@@ -1,13 +1,15 @@
 import time
 
 from app.config import settings
-from app.models.schemas import AgentResultMessage
-from app.services.agent_workflow_service import process_agent_result_message
+from app.services.agent_workflow_service import (
+    _validate_agent_result_message,
+    process_agent_result_message,
+)
 from app.services.sqs_service import get_sqs_client
 
 
 def _process_message(message: dict) -> None:
-    process_agent_result_message(AgentResultMessage.model_validate_json(message["Body"]))
+    process_agent_result_message(_validate_agent_result_message(message["Body"]))
 
 
 def process_available_messages_once(sqs_client, config=settings) -> int:

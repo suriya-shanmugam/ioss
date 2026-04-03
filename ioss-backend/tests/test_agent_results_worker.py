@@ -1,6 +1,6 @@
 from unittest.mock import Mock
 
-from app.models.schemas import AgentResultMessage, IncidentStatus
+from app.models.schemas import AnalyzeAgentResultMessage, IncidentStatus
 from app.workers import agent_results
 
 
@@ -10,7 +10,7 @@ def test_process_message_calls_workflow_service(monkeypatch):
 
     agent_results._process_message(
         {
-            "Body": AgentResultMessage(
+            "Body": AnalyzeAgentResultMessage(
                 incident_id="inc-123",
                 step_id="step-1",
                 status=IncidentStatus.ANALYZING,
@@ -21,7 +21,7 @@ def test_process_message_calls_workflow_service(monkeypatch):
     )
 
     process_result.assert_called_once()
-    assert process_result.call_args.args[0] == AgentResultMessage(
+    assert process_result.call_args.args[0] == AnalyzeAgentResultMessage(
         incident_id="inc-123",
         step_id="step-1",
         status=IncidentStatus.ANALYZING,

@@ -1,6 +1,11 @@
 from unittest.mock import Mock
 
-from app.models.schemas import AgentResultMessage, IncidentStatus, IncidentStepState
+from app.models.schemas import (
+    AnalyzeAgentResultMessage,
+    ExecuteAgentResultMessage,
+    IncidentStatus,
+    IncidentStepState,
+)
 from app.services import agent_workflow_service
 
 
@@ -62,7 +67,7 @@ def test_process_agent_result_message_moves_analyzing_to_executing(monkeypatch):
     monkeypatch.setattr(agent_workflow_service, "_create_and_queue_followup_step", create_followup)
 
     agent_workflow_service.process_agent_result_message(
-        AgentResultMessage.model_validate(
+        AnalyzeAgentResultMessage.model_validate(
             {
                 "incident_id": "inc-123",
                 "step_id": "step-123",
@@ -72,7 +77,10 @@ def test_process_agent_result_message_moves_analyzing_to_executing(monkeypatch):
                 "result_payload": {
                     "summary": "Need restart",
                     "decision": "execute",
-                    "execution_payload": {"action": "restart"},
+                    "execution_payload": {
+                        "action_type": "restart_deployment",
+                        "params": {"deployment_name": "api"},
+                    },
                 },
             }
         )
@@ -84,7 +92,10 @@ def test_process_agent_result_message_moves_analyzing_to_executing(monkeypatch):
         "result_payload": {
             "summary": "Need restart",
             "decision": "execute",
-            "execution_payload": {"action": "restart"},
+            "execution_payload": {
+                "action_type": "restart_deployment",
+                "params": {"deployment_name": "api"},
+            },
         },
         "error_payload": None,
     }
@@ -96,7 +107,10 @@ def test_process_agent_result_message_moves_analyzing_to_executing(monkeypatch):
             "analysis": {
                 "summary": "Need restart",
                 "decision": "execute",
-                "execution_payload": {"action": "restart"},
+                "execution_payload": {
+                    "action_type": "restart_deployment",
+                    "params": {"deployment_name": "api"},
+                },
             },
         },
         last_step_summary="Need restart",
@@ -128,7 +142,7 @@ def test_process_agent_result_message_marks_failed_on_non_retryable_error(monkey
     monkeypatch.setattr(agent_workflow_service, "update_incident_status", update_incident)
 
     agent_workflow_service.process_agent_result_message(
-        AgentResultMessage.model_validate(
+        AnalyzeAgentResultMessage.model_validate(
             {
                 "incident_id": "inc-123",
                 "step_id": "step-123",
@@ -149,4 +163,67 @@ def test_process_agent_result_message_marks_failed_on_non_retryable_error(monkey
         "inc-123",
         status=IncidentStatus.FAILED,
         last_error="boom",
+    )
+
+
+def test_process_agent_result_message_moves_executing_to_verifying(monkeypatch):
+    monkeypatch.setattr(
+        agent_workflow_service,
+        "get_incident_detail",
+        Mock(return_value={"incident_id": "inc-123", "status": "executing"}),
+    )
+    monkeypatch.setattr(
+        agent_workflow_service,
+        "get_incident_step",
+        Mock(
+            return_value={
+                "step_id": "step-123",
+                "incident_id": "inc-123",
+                "attempt": 1,
+                "max_attempts": 3,
+                "state": "queued",
+            }
+        ),
+    )
+    update_step = Mock()
+    create_followup = Mock()
+    monkeypatch.setattr(agent_workflow_service, "update_incident_step", update_step)
+    monkeypatch.setattr(agent_workflow_service, "_create_and_queue_followup_step", create_followup)
+
+    agent_workflow_service.process_agent_result_message(
+        ExecuteAgentResultMessage.model_validate(
+            {
+                "incident_id": "inc-123",
+                "step_id": "step-123",
+                "status": "executing",
+                "attempt": 1,
+                "result_status": "completed",
+                "result_payload": {
+                    "summary": "Restart finished",
+                    "decision": "verify",
+                },
+            }
+        )
+    )
+
+    assert update_step.call_args_list[0].kwargs == {"state": IncidentStepState.IN_PROGRESS}
+    assert update_step.call_args_list[1].kwargs == {
+        "state": IncidentStepState.COMPLETED,
+        "result_payload": {
+            "summary": "Restart finished",
+            "decision": "verify",
+        },
+        "error_payload": None,
+    }
+    create_followup.assert_called_once_with(
+        "inc-123",
+        IncidentStatus.VERIFYING,
+        {
+            "status": "verifying",
+            "execution": {
+                "summary": "Restart finished",
+                "decision": "verify",
+            },
+        },
+        last_step_summary="Restart finished",
     )

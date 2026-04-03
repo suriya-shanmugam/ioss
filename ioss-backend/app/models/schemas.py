@@ -32,6 +32,23 @@ class AgentDecision(StrEnum):
     REANALYZE = "reanalyze"
 
 
+class AnalyzeDecision(StrEnum):
+    EXECUTE = "execute"
+    RESOLVE = "resolve"
+    ESCALATE = "escalate"
+
+
+class ExecuteDecision(StrEnum):
+    VERIFY = "verify"
+    ESCALATE = "escalate"
+
+
+class VerifyDecision(StrEnum):
+    RESOLVE = "resolve"
+    REANALYZE = "reanalyze"
+    ESCALATE = "escalate"
+
+
 class GrafanaLabels(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -158,26 +175,55 @@ class AgentResultErrorPayload(BaseModel):
     retryable: bool = False
 
 
-class AgentResultPayload(BaseModel):
+class ExecutionRequestPayload(BaseModel):
+    action_type: str
+    params: Dict[str, Any] = Field(default_factory=dict)
+
+
+class AnalyzeResultPayload(BaseModel):
     summary: str = ""
-    decision: Optional[AgentDecision] = None
-    execution_payload: Optional[Dict[str, Any]] = None
-    analysis: Optional[Dict[str, Any]] = None
-    verification: Optional[Dict[str, Any]] = None
+    decision: AnalyzeDecision
+    execution_payload: Optional[ExecutionRequestPayload] = None
     data: Optional[Dict[str, Any]] = None
 
 
-class AgentResultMessage(BaseModel):
+class ExecuteResultPayload(BaseModel):
+    summary: str = ""
+    decision: ExecuteDecision
+    data: Optional[Dict[str, Any]] = None
+
+
+class VerifyResultPayload(BaseModel):
+    summary: str = ""
+    decision: VerifyDecision
+    data: Optional[Dict[str, Any]] = None
+
+
+class BaseAgentResultMessage(BaseModel):
     incident_id: str
     step_id: str
     status: IncidentStatus
     attempt: int
     result_status: str
     worker_id: Optional[str] = None
-    result_payload: Optional[AgentResultPayload] = None
     error_payload: Optional[AgentResultErrorPayload] = None
     started_at: Optional[str] = None
     finished_at: Optional[str] = None
+
+
+class AnalyzeAgentResultMessage(BaseAgentResultMessage):
+    status: IncidentStatus = IncidentStatus.ANALYZING
+    result_payload: Optional[AnalyzeResultPayload] = None
+
+
+class ExecuteAgentResultMessage(BaseAgentResultMessage):
+    status: IncidentStatus = IncidentStatus.EXECUTING
+    result_payload: Optional[ExecuteResultPayload] = None
+
+
+class VerifyAgentResultMessage(BaseAgentResultMessage):
+    status: IncidentStatus = IncidentStatus.VERIFYING
+    result_payload: Optional[VerifyResultPayload] = None
 
 
 class UserProfile(BaseModel):
