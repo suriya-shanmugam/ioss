@@ -1,0 +1,90 @@
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+
+@pytest.fixture
+def sample_claims():
+    return {
+        "sub": "user-123",
+        "email": "user@example.com",
+        "name": "Example User",
+    }
+
+
+@pytest.fixture
+def sample_incident():
+    return {
+        "incident_id": "inc-12345678",
+        "created_at": "2026-04-02T10:00:00Z",
+        "status": "inprogress",
+        "alert_name": "HighCPUUsage",
+        "severity": "critical",
+        "grafana_metadata": {
+            "fingerprint": "abc123",
+            "labels": {"alertname": "HighCPUUsage", "severity": "critical"},
+            "annotations": {"summary": "CPU usage is high"},
+        },
+        "insights": [],
+        "actions": [],
+        "resolution_summary": "",
+    }
+
+
+@pytest.fixture
+def sample_webhook():
+    from app.models.schemas import GrafanaWebhook
+
+    return GrafanaWebhook.model_validate(
+        {
+            "receiver": "grafana",
+            "status": "firing",
+            "groupKey": "alert-group",
+            "alerts": [
+                {
+                    "status": "firing",
+                    "labels": {
+                        "alertname": "HighCPUUsage",
+                        "severity": "critical",
+                        "namespace": "payments",
+                        "pod": "payments-api-123",
+                    },
+                    "annotations": {
+                        "summary": "CPU usage is high",
+                        "description": "Pod CPU exceeded threshold",
+                    },
+                    "startsAt": "2026-04-02T10:00:00Z",
+                    "fingerprint": "abc123",
+                }
+            ],
+        }
+    )
+
+
+@pytest.fixture
+def stub_config():
+    return SimpleNamespace(
+        AWS_REGION="us-east-1",
+        AWS_ACCESS_KEY_ID="test-access-key",
+        AWS_SECRET_ACCESS_KEY="test-secret-key",
+        FRONTEND_BASE_URL="https://frontend.example.com",
+        EMAIL_PROVIDER="log",
+        AWS_SES_FROM_EMAIL="alerts@example.com",
+        AWS_SES_FROM_NAME="IOSS Alerts",
+        EMAIL_NOTIFICATIONS_ENABLED=True,
+        EMAIL_NOTIFICATION_DELAY_SECONDS=60,
+        EMAIL_NOTIFICATION_LEASE_SECONDS=180,
+        SQS_EMAIL_QUEUE_URL="https://sqs.example.com/queue",
+        SQS_WAIT_TIME_SECONDS=20,
+        SQS_VISIBILITY_TIMEOUT_SECONDS=120,
+        AGENT_SERVICE_URL="https://agent.example.com",
+        AGENT_SERVICE_TIMEOUT=30,
+        AGENT_REMEDIATE_ON_ALERT=False,
+        AGENT_REMEDIATION_NAMESPACE="",
+    )

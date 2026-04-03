@@ -1,0 +1,111 @@
+from unittest.mock import Mock
+
+from botocore.exceptions import ClientError
+
+from app.services import incident_service
+
+
+def test_encode_decode_token_round_trip():
+    token = incident_service.encode_token({"incident_id": "inc-123"})
+
+    assert incident_service.decode_token(token) == {"incident_id": "inc-123"}
+
+
+def test_decode_token_returns_none_for_invalid_value():
+    assert incident_service.decode_token("not-a-token") is None
+
+
+def test_create_incident_in_db_writes_expected_item(sample_webhook, monkeypatch):
+    table = Mock()
+    monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
+    monkeypatch.setattr(incident_service.uuid, "uuid4", Mock(return_value="abcd1234efgh5678"))
+
+    incident_id = incident_service.create_incident_in_db(sample_webhook)
+
+    assert incident_id == "inc-abcd1234"
+    table.put_item.assert_called_once()
+    item = table.put_item.call_args.kwargs["Item"]
+    assert item["status"] == "inprogress"
+    assert item["alert_name"] == "HighCPUUsage"
+    assert item["severity"] == "critical"
+    assert item["grafana_metadata"]["labels"]["namespace"] == "payments"
+
+
+def test_update_incident_analysis_updates_expected_fields(monkeypatch):
+    table = Mock()
+    monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
+
+    incident_service.update_incident_analysis(
+        incident_id="inc-123",
+        new_insights=[{"type": "metric"}],
+        new_actions=[{"command": "kubectl get pods"}],
+        summary="summary",
+        final_status="resolved",
+    )
+
+    table.update_item.assert_called_once()
+    kwargs = table.update_item.call_args.kwargs
+    assert kwargs["Key"] == {"incident_id": "inc-123"}
+    assert kwargs["ExpressionAttributeValues"][":status"] == "resolved"
+    assert kwargs["ExpressionAttributeValues"][":summary"] == "summary"
+
+
+def test_list_incidents_uses_scan_without_status(monkeypatch):
+    table = Mock()
+    table.scan.return_value = {"Items": [{"incident_id": "inc-1"}]}
+    monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
+
+    result = incident_service.list_incidents(limit=5)
+
+    assert result == {"items": [{"incident_id": "inc-1"}], "next_token": None}
+    table.scan.assert_called_once()
+    table.query.assert_not_called()
+
+
+def test_list_incidents_uses_query_with_status(monkeypatch):
+    table = Mock()
+    table.query.return_value = {"Items": [{"incident_id": "inc-2"}]}
+    monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
+
+    result = incident_service.list_incidents(status="resolved", limit=3)
+
+    assert result == {"items": [{"incident_id": "inc-2"}], "next_token": None}
+    table.query.assert_called_once()
+    assert table.query.call_args.kwargs["IndexName"] == "StatusIndex"
+
+
+def test_acquire_incident_email_notification_lease_returns_false_on_conditional_failure(
+    monkeypatch,
+):
+    table = Mock()
+    table.update_item.side_effect = ClientError(
+        {"Error": {"Code": "ConditionalCheckFailedException", "Message": "condition failed"}},
+        "UpdateItem",
+    )
+    monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
+
+    result = incident_service.acquire_incident_email_notification_lease("inc-123", "owner", 30)
+
+    assert result is False
+
+
+def test_complete_incident_email_notification_adds_sent_at_for_recipients(monkeypatch):
+    table = Mock()
+    monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
+
+    incident_service.complete_incident_email_notification("inc-123", "owner", 2)
+
+    kwargs = table.update_item.call_args.kwargs
+    assert "email_notification_sent_at" in kwargs["UpdateExpression"]
+    assert kwargs["ExpressionAttributeValues"][":recipient_count"] == 2
+
+
+def test_release_incident_email_notification_lease_ignores_conditional_failure(monkeypatch):
+    table = Mock()
+    table.update_item.side_effect = ClientError(
+        {"Error": {"Code": "ConditionalCheckFailedException", "Message": "condition failed"}},
+        "UpdateItem",
+    )
+    monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
+
+    incident_service.release_incident_email_notification_lease("inc-123", "owner")
