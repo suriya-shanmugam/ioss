@@ -55,8 +55,8 @@ def create_incident_in_db(webhook: GrafanaWebhook) -> str:
             "severity": main_alert.labels.severity,
             "grafana_metadata": {
                 "fingerprint": main_alert.fingerprint,
-                "labels": main_alert.labels.dict(),
-                "annotations": main_alert.annotations.dict(),
+                "labels": main_alert.labels.model_dump(),
+                "annotations": main_alert.annotations.model_dump(),
             },
             "insights": [],
             "actions": [],

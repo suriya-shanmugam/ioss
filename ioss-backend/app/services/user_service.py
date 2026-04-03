@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict
 
 from app.db.dynamo import get_users_table
@@ -6,7 +6,7 @@ from app.models.schemas import UpdateUserProfileRequest
 
 
 def _now_iso() -> str:
-    return datetime.utcnow().isoformat() + "Z"
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def build_default_user_profile(claims: Dict[str, Any]) -> Dict[str, Any]:
