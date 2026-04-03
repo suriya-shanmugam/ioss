@@ -1,0 +1,123 @@
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import apiService from '../services/api'
+import { useIncidentDetail, useIncidents } from './useIncidents'
+
+vi.mock('../services/api', () => ({
+  default: {
+    getAlerts: vi.fn(),
+    getIncidentById: vi.fn(),
+  },
+}))
+
+describe('useIncidents', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('loads incidents for the current filter', async () => {
+    apiService.getAlerts.mockResolvedValue({
+      items: [{ incident_id: 'inc-1', status: 'resolved' }],
+      next_token: 'next-page',
+    })
+
+    const { result } = renderHook(() => useIncidents('resolved', 5))
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false)
+    })
+
+    expect(apiService.getAlerts).toHaveBeenCalledWith({
+      limit: 5,
+      status: 'resolved',
+    })
+    expect(result.current.incidents).toEqual([
+      { incident_id: 'inc-1', status: 'resolved' },
+    ])
+    expect(result.current.hasMore).toBe(true)
+  })
+
+  it('loads more incidents when pagination is available', async () => {
+    apiService.getAlerts
+      .mockResolvedValueOnce({
+        items: [{ incident_id: 'inc-1', status: 'resolved' }],
+        next_token: 'next-page',
+      })
+      .mockResolvedValueOnce({
+        items: [{ incident_id: 'inc-2', status: 'resolved' }],
+        next_token: null,
+      })
+
+    const { result } = renderHook(() => useIncidents('resolved'))
+
+    await waitFor(() => {
+      expect(result.current.hasMore).toBe(true)
+    })
+
+    await act(async () => {
+      result.current.loadMore()
+    })
+
+    await waitFor(() => {
+      expect(result.current.incidents).toHaveLength(2)
+    })
+
+    expect(apiService.getAlerts).toHaveBeenLastCalledWith({
+      limit: 10,
+      status: 'resolved',
+      next_token: 'next-page',
+    })
+  })
+
+  it('exposes fetch failures as hook state', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    apiService.getAlerts.mockRejectedValue(new Error('Request failed'))
+
+    const { result } = renderHook(() => useIncidents())
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false)
+    })
+
+    expect(result.current.error).toBe('Request failed')
+    expect(result.current.incidents).toEqual([])
+
+    errorSpy.mockRestore()
+  })
+})
+
+describe('useIncidentDetail', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('returns null and stops loading when no incident id is provided', async () => {
+    const { result } = renderHook(() => useIncidentDetail(null))
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false)
+    })
+
+    expect(apiService.getIncidentById).not.toHaveBeenCalled()
+    expect(result.current.incident).toBe(null)
+  })
+
+  it('loads a specific incident', async () => {
+    apiService.getIncidentById.mockResolvedValue({
+      incident_id: 'inc-42',
+      status: 'resolved',
+    })
+
+    const { result } = renderHook(() => useIncidentDetail('inc-42'))
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false)
+    })
+
+    expect(apiService.getIncidentById).toHaveBeenCalledWith('inc-42')
+    expect(result.current.incident).toEqual({
+      incident_id: 'inc-42',
+      status: 'resolved',
+    })
+  })
+})
