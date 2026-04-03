@@ -83,6 +83,8 @@ def stub_config():
         EMAIL_NOTIFICATION_DELAY_SECONDS=60,
         EMAIL_NOTIFICATION_LEASE_SECONDS=180,
         SQS_EMAIL_QUEUE_URL="https://sqs.example.com/queue",
+        SQS_AGENT_WORK_QUEUE_URL="https://sqs.example.com/agent-work",
+        SQS_AGENT_RESULTS_QUEUE_URL="https://sqs.example.com/agent-results",
         SQS_WAIT_TIME_SECONDS=20,
         SQS_VISIBILITY_TIMEOUT_SECONDS=120,
         AGENT_SERVICE_URL="https://agent.example.com",

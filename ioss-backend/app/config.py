@@ -55,6 +55,8 @@ class Settings:
 
     # SQS Settings
     SQS_EMAIL_QUEUE_URL: str = os.getenv("SQS_EMAIL_QUEUE_URL", "")
+    SQS_AGENT_WORK_QUEUE_URL: str = os.getenv("SQS_AGENT_WORK_QUEUE_URL", "")
+    SQS_AGENT_RESULTS_QUEUE_URL: str = os.getenv("SQS_AGENT_RESULTS_QUEUE_URL", "")
     SQS_WAIT_TIME_SECONDS: int = int(os.getenv("SQS_WAIT_TIME_SECONDS", "20"))
     SQS_VISIBILITY_TIMEOUT_SECONDS: int = int(os.getenv("SQS_VISIBILITY_TIMEOUT_SECONDS", "120"))
     EMAIL_NOTIFICATION_LEASE_SECONDS: int = int(

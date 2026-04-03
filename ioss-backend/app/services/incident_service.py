@@ -112,6 +112,53 @@ def update_incident_analysis(
         raise e
 
 
+def update_incident_status(
+    incident_id: str,
+    *,
+    status: str | IncidentStatus | None = None,
+    last_step_summary: str | None = None,
+    resolution_summary: str | None = None,
+    last_error: str | None = None,
+):
+    try:
+        incidents_table = get_incidents_table()
+
+        updates: list[str] = ["updated_at = :timestamp"]
+        values: dict[str, object] = {":timestamp": _now_iso()}
+        names: dict[str, str] = {}
+
+        if status is not None:
+            names["#status"] = "status"
+            updates.append("#status = :status")
+            values[":status"] = status.value if isinstance(status, IncidentStatus) else status
+
+        if last_step_summary is not None:
+            updates.append("last_step_summary = :last_step_summary")
+            values[":last_step_summary"] = last_step_summary
+
+        if resolution_summary is not None:
+            updates.append("resolution_summary = :resolution_summary")
+            values[":resolution_summary"] = resolution_summary
+
+        if last_error is not None:
+            updates.append("last_error = :last_error")
+            values[":last_error"] = last_error
+
+        kwargs = {
+            "Key": {"incident_id": incident_id},
+            "UpdateExpression": "SET " + ", ".join(updates),
+            "ExpressionAttributeValues": values,
+            "ReturnValues": "UPDATED_NEW",
+        }
+        if names:
+            kwargs["ExpressionAttributeNames"] = names
+
+        return incidents_table.update_item(**kwargs)
+    except Exception as e:
+        print(f"[DB Error] Status update failed: {e}")
+        raise e
+
+
 def acquire_incident_email_notification_lease(
     incident_id: str, lease_owner: str, lease_seconds: int
 ) -> bool:

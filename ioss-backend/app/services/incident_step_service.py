@@ -40,3 +40,59 @@ def create_incident_step(
 def get_incident_step(step_id: str) -> dict[str, Any] | None:
     response = get_incident_steps_table().get_item(Key={"step_id": step_id})
     return response.get("Item")
+
+
+def update_incident_step(
+    step_id: str,
+    *,
+    state: str | IncidentStepState | None = None,
+    attempt: int | None = None,
+    next_run_at: str | None = None,
+    result_payload: dict[str, Any] | None = None,
+    error_payload: dict[str, Any] | None = None,
+    claimed_until: str | None = None,
+    worker_message_id: str | None = None,
+):
+    updates: list[str] = ["updated_at = :updated_at"]
+    values: dict[str, Any] = {":updated_at": _now_iso()}
+    names: dict[str, str] = {}
+
+    if state is not None:
+        names["#state"] = "state"
+        updates.append("#state = :state")
+        values[":state"] = state.value if isinstance(state, IncidentStepState) else state
+
+    if attempt is not None:
+        updates.append("attempt = :attempt")
+        values[":attempt"] = attempt
+
+    if next_run_at is not None:
+        updates.append("next_run_at = :next_run_at")
+        values[":next_run_at"] = next_run_at
+
+    if result_payload is not None:
+        updates.append("result_payload = :result_payload")
+        values[":result_payload"] = result_payload
+
+    if error_payload is not None:
+        updates.append("error_payload = :error_payload")
+        values[":error_payload"] = error_payload
+
+    if claimed_until is not None:
+        updates.append("claimed_until = :claimed_until")
+        values[":claimed_until"] = claimed_until
+
+    if worker_message_id is not None:
+        updates.append("worker_message_id = :worker_message_id")
+        values[":worker_message_id"] = worker_message_id
+
+    kwargs = {
+        "Key": {"step_id": step_id},
+        "UpdateExpression": "SET " + ", ".join(updates),
+        "ExpressionAttributeValues": values,
+        "ReturnValues": "UPDATED_NEW",
+    }
+    if names:
+        kwargs["ExpressionAttributeNames"] = names
+
+    return get_incident_steps_table().update_item(**kwargs)

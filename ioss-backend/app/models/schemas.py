@@ -25,6 +25,13 @@ class IncidentStepState(StrEnum):
     CANCELLED = "cancelled"
 
 
+class AgentDecision(StrEnum):
+    EXECUTE = "execute"
+    RESOLVE = "resolve"
+    ESCALATE = "escalate"
+    REANALYZE = "reanalyze"
+
+
 class GrafanaLabels(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -137,6 +144,40 @@ class IncidentStep(BaseModel):
     worker_message_id: Optional[str] = None
     created_at: str
     updated_at: Optional[str] = None
+
+
+class AgentWorkMessage(BaseModel):
+    incident_id: str
+    step_id: str
+    status: IncidentStatus
+    attempt: int
+
+
+class AgentResultErrorPayload(BaseModel):
+    message: str
+    retryable: bool = False
+
+
+class AgentResultPayload(BaseModel):
+    summary: str = ""
+    decision: Optional[AgentDecision] = None
+    execution_payload: Optional[Dict[str, Any]] = None
+    analysis: Optional[Dict[str, Any]] = None
+    verification: Optional[Dict[str, Any]] = None
+    data: Optional[Dict[str, Any]] = None
+
+
+class AgentResultMessage(BaseModel):
+    incident_id: str
+    step_id: str
+    status: IncidentStatus
+    attempt: int
+    result_status: str
+    worker_id: Optional[str] = None
+    result_payload: Optional[AgentResultPayload] = None
+    error_payload: Optional[AgentResultErrorPayload] = None
+    started_at: Optional[str] = None
+    finished_at: Optional[str] = None
 
 
 class UserProfile(BaseModel):
