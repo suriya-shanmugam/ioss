@@ -113,8 +113,8 @@ module "ioss" {
   ses_from_email                   = var.ses_from_email
   ses_from_name                    = var.ses_from_name
 
-  agent_remediate_on_alert      = var.agent_remediate_on_alert
-  agent_remediation_namespace   = var.agent_remediation_namespace
+  agent_remediate_on_alert    = var.agent_remediate_on_alert
+  agent_remediation_namespace = var.agent_remediation_namespace
 
   depends_on = [
     module.eks
@@ -198,13 +198,13 @@ module "online_boutique" {
 module "kubernetes_mcp" {
   source = "./modules/kubernetes-mcp"
 
-  namespace               = "default"
-  read_only               = false
-  disable_destructive     = false
-  toolsets                = ["core", "config"]
-  remediation_namespace   = "online-boutique"
-  ghcr_username           = var.ghcr_username
-  ghcr_token              = var.ghcr_token
+  namespace             = "default"
+  read_only             = false
+  disable_destructive   = false
+  toolsets              = ["core", "config"]
+  remediation_namespace = "online-boutique"
+  ghcr_username         = var.ghcr_username
+  ghcr_token            = var.ghcr_token
 
   depends_on = [
     module.eks,

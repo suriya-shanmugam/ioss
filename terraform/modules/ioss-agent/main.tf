@@ -50,13 +50,13 @@ resource "kubernetes_config_map" "ioss_agent" {
   }
 
   data = {
-    SUPERVISOR_MODEL       = var.supervisor_model
-    WORKER_MODEL           = var.worker_model
-    MODEL_TEMPERATURE      = var.model_temperature
-    LOG_SERVICE_NAME       = var.log_service_name
-    LOG_QUERY_LIMIT        = var.log_query_limit
-    LOG_LEVEL              = var.log_level
-    REMEDIATION_NAMESPACE  = var.remediation_namespace
+    SUPERVISOR_MODEL      = var.supervisor_model
+    WORKER_MODEL          = var.worker_model
+    MODEL_TEMPERATURE     = var.model_temperature
+    LOG_SERVICE_NAME      = var.log_service_name
+    LOG_QUERY_LIMIT       = var.log_query_limit
+    LOG_LEVEL             = var.log_level
+    REMEDIATION_NAMESPACE = var.remediation_namespace
   }
 }
 
