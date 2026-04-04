@@ -484,6 +484,33 @@ async def test_engine_allows_fault_when_tools_will_be_injected(sample_scenario):
     assert engine.status == SimulationStatus.COMPLETED
 
 
+@pytest.mark.asyncio
+async def test_shutdown_waits_for_cancelled_background_cleanup():
+    engine = ScenarioEngine()
+    engine.k8s = AsyncMock()
+    events = []
+
+    async def simulated_run():
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            events.append("cleanup_started")
+            await asyncio.sleep(0)
+            events.append("cleanup_finished")
+            raise
+
+    async def mocked_k8s_shutdown():
+        assert events == ["cleanup_started", "cleanup_finished"]
+
+    engine.k8s.shutdown.side_effect = mocked_k8s_shutdown
+    engine.background_task = asyncio.create_task(simulated_run())
+    await asyncio.sleep(0)
+
+    await engine.shutdown()
+
+    engine.k8s.shutdown.assert_awaited_once()
+
+
 def test_build_alert_matchers_for_pod_state_fault():
     engine = ScenarioEngine()
     scenario = ScenarioDef(

@@ -86,6 +86,8 @@ class ScenarioEngine:
     async def shutdown(self):
         if self.background_task and not self.background_task.done():
             self.background_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self.background_task
         await self.k8s.shutdown()
 
     async def _publish_event(self, status: SimulationStatus, message: str):
