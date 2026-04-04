@@ -12,6 +12,7 @@ class IncidentStepState(StrEnum):
     IN_PROGRESS = "in_progress"
     COMPLETED = "completed"
     RETRY_SCHEDULED = "retry_scheduled"
+    LEASE_EXPIRED = "lease_expired"
     FAILED = "failed"
     CANCELLED = "cancelled"
 

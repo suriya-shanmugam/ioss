@@ -537,6 +537,38 @@ def test_process_agent_result_message_ignores_completed_step_duplicate(monkeypat
     assert outcome == agent_workflow_service.AgentResultProcessingOutcome.STALE_DUPLICATE
 
 
+def test_process_agent_result_message_ignores_lease_expired_step(monkeypatch):
+    monkeypatch.setattr(
+        agent_workflow_service,
+        "get_incident_detail",
+        Mock(return_value={"incident_id": "inc-123", "status": "escalated"}),
+    )
+    monkeypatch.setattr(
+        agent_workflow_service,
+        "get_incident_step",
+        Mock(return_value=_step(state=IncidentStepState.LEASE_EXPIRED)),
+    )
+
+    outcome = agent_workflow_service.process_agent_result_message(
+        AnalyzeAgentResultMessage.model_validate(
+            {
+                "incident_id": "inc-123",
+                "step_id": "step-123",
+                "status": "analyzing",
+                "attempt": 1,
+                "dispatch_id": "dispatch-123",
+                "result_status": "completed",
+                "result_payload": {
+                    "summary": "Late result after lease expiry",
+                    "decision": "resolve",
+                },
+            }
+        )
+    )
+
+    assert outcome == agent_workflow_service.AgentResultProcessingOutcome.STALE_DUPLICATE
+
+
 def test_process_agent_result_message_ignores_older_attempt(monkeypatch):
     monkeypatch.setattr(
         agent_workflow_service,

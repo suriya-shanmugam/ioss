@@ -136,6 +136,7 @@ def process_agent_result_message(
 
     if step.state in (
         IncidentStepState.COMPLETED,
+        IncidentStepState.LEASE_EXPIRED,
         IncidentStepState.FAILED,
         IncidentStepState.CANCELLED,
     ):

@@ -81,3 +81,42 @@ def test_process_due_steps_once_cancels_terminal_incident_steps(stub_config, mon
         state=IncidentStepState.CANCELLED,
         clear_claimed_until=True,
     )
+
+
+def test_process_due_steps_once_escalates_stale_in_progress_step(stub_config, monkeypatch):
+    monkeypatch.setattr(agent_scheduler_service, "list_due_retry_steps", Mock(return_value=[]))
+    monkeypatch.setattr(
+        agent_scheduler_service,
+        "list_stale_steps",
+        Mock(return_value=[_step(state=IncidentStepState.IN_PROGRESS)]),
+    )
+    monkeypatch.setattr(
+        agent_scheduler_service,
+        "get_incident_detail",
+        Mock(return_value={"incident_id": "inc-123", "status": "executing"}),
+    )
+    update_step = Mock()
+    update_incident = Mock()
+    queue_existing = Mock()
+    monkeypatch.setattr(agent_scheduler_service, "update_incident_step", update_step)
+    monkeypatch.setattr(agent_scheduler_service, "update_incident_status", update_incident)
+    monkeypatch.setattr(agent_scheduler_service, "queue_existing_step", queue_existing)
+
+    count = agent_scheduler_service.process_due_steps_once(config=stub_config)
+
+    assert count == 1
+    queue_existing.assert_not_called()
+    update_step.assert_called_once_with(
+        "step-123",
+        state=IncidentStepState.LEASE_EXPIRED,
+        clear_claimed_until=True,
+    )
+    update_incident.assert_called_once_with(
+        "inc-123",
+        status=IncidentStatus.ESCALATED,
+        last_step_summary="Escalated executing step after in-progress lease expiry.",
+        last_error=(
+            "Agent step lease expired while in progress; automatic replay skipped "
+            "to avoid duplicate execution."
+        ),
+    )

@@ -85,6 +85,26 @@ def process_due_steps_once(config=settings) -> int:
             processed += 1
             continue
 
+        if step.state is IncidentStepState.IN_PROGRESS:
+            update_incident_step(
+                step.step_id,
+                state=IncidentStepState.LEASE_EXPIRED,
+                clear_claimed_until=True,
+            )
+            update_incident_status(
+                step.incident_id,
+                status=IncidentStatus.ESCALATED,
+                last_step_summary=(
+                    f"Escalated {status.value} step after in-progress lease expiry."
+                ),
+                last_error=(
+                    "Agent step lease expired while in progress; automatic replay skipped "
+                    "to avoid duplicate execution."
+                ),
+            )
+            processed += 1
+            continue
+
         queue_existing_step(
             step.incident_id,
             step.step_id,
