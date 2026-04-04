@@ -7,12 +7,12 @@ from unittest.mock import patch
 
 import pytest
 
-from graph_builder_board import build_board_graph
+from graph_builder import build_graph
 from hitl import ApprovalDecision, ApprovalResponse
 from incident_board import IncidentBoard, parse_llm_response
 from incident_board.models import IncidentContext
 from incident_board.prompts import BOARD_REPLAN_SYSTEM
-from models import BoardAgentState
+from models import AgentState
 
 
 @pytest.fixture
@@ -96,7 +96,7 @@ def test_from_dict_roundtrip(sample_ctx: IncidentContext):
     assert b2.history[0] is b2._index["z"]
 
 
-def test_board_graph_one_step_mocked(sample_alert: dict, base_board_state: BoardAgentState):
+def test_board_graph_one_step_mocked(base_agent_state: AgentState):
     """Single SAFE tool: seed -> execute -> replan (resolved)."""
     seed_json = json.dumps(
         {
@@ -143,31 +143,13 @@ def test_board_graph_one_step_mocked(sample_alert: dict, base_board_state: Board
         patch("graph_board_nodes.make_llm", return_value=llm),
         patch("graph_board_nodes.request_approval", return_value=auto),
     ):
-        g = build_board_graph()
-        out = g.invoke(base_board_state)
+        g = build_graph()
+        out = g.invoke(base_agent_state)
 
     assert out["board_resolved"] is True
     hist = out["board"]["history"]
     assert len(hist) == 1
     assert hist[0]["insight"] == "Pods healthy."
-
-
-@pytest.fixture
-def base_board_state(sample_alert: dict) -> BoardAgentState:
-    return {
-        "alert": sample_alert,
-        "config_context": "",
-        "runbook_context": "",
-        "platform_context": "",
-        "tool_registry": {},
-        "board": {},
-        "board_last_completed_id": "",
-        "board_resolved": False,
-        "board_step_count": 0,
-        "board_max_steps": 40,
-        "board_stuck_reason": "",
-        "final_report": "",
-    }
 
 
 def test_prompts_export_board_replan_system():

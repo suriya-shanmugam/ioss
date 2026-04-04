@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Any, MutableMapping
 
-from models import AgentState, BoardAgentState
+from models import AgentState
 from mcp_bridge import mcp_tool_summary_lines
 from runbook_resolver import resolve_runbook
 from tools import build_effective_tool_registry
@@ -26,8 +26,7 @@ def _load_config_bundle(config_dir: Path) -> str:
 
 def populate_platform_context_fields(repo_root: Path, alert: dict, target: MutableMapping[str, Any]) -> None:
     """
-    Fill config_context, runbook_context, platform_context, tool_registry on any state-like dict.
-    Used by load_context and the IncidentBoard graph entrypoint.
+    Fill config_context, runbook_context, platform_context, tool_registry on state.
     """
     mission_path = repo_root / "agent_mission.md"
     mission_text = mission_path.read_text()
@@ -62,14 +61,8 @@ def populate_platform_context_fields(repo_root: Path, alert: dict, target: Mutab
 
 def load_context(state: AgentState) -> AgentState:
     """
-    Always load: agent mission + config/ (environment, observability, tools, criticality).
-    Per incident: run_book/ entry selected by alert type (alertname).
+    Load agent mission + config/ (environment, observability, tools, criticality)
+    and run_book/ for this alert.
     """
-    populate_platform_context_fields(Path(__file__).parent, state["alert"], state)
-    return state
-
-
-def load_board_context(state: BoardAgentState) -> BoardAgentState:
-    """Same platform bundle as load_context, for BoardAgentState."""
     populate_platform_context_fields(Path(__file__).parent, state["alert"], state)
     return state

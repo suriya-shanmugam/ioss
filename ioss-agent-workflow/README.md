@@ -1,6 +1,6 @@
 # DevOps Agent — Kubernetes Incident Resolver
 
-Human-in-the-loop (HITL) prototype using **LangGraph** and **Google Gemini**. A Grafana-style alert triggers a planner, tool execution with approval gates for non-SAFE work, an **analyze/replan** step after each task, and a final incident report.
+Human-in-the-loop (HITL) prototype using **LangGraph** and **Google Gemini**. A Grafana-style alert triggers an **IncidentBoard** agent: an ordered task queue, append-only execution history, **insight compression** after each tool (raw results stay on the board; the LLM sees insights in history plus **last_executed**), optional **`recall`** / **`$ref:task_id`** for selective memory, and a final incident report.
 
 ---
 
@@ -11,31 +11,29 @@ Grafana Alert (webhook)
         │
         ▼
 ┌──────────────────────────────────────────────────────────────┐
-│  LangGraph agent                                             │
+│  LangGraph agent (IncidentBoard)                             │
 │                                                              │
 │  1. load_context                                             │
 │       • Mission: agent_mission.md                            │
 │       • Always: config/ (Environment, Observability,        │
 │         tools, criticality)                                  │
-│       • Per incident: run_book/ (mapped by alertname)      │
+│       • Per incident: run_book/ (mapped by alertname)        │
 │                                                              │
-│  2. plan_tasks  ← Gemini proposes an ordered task list      │
+│  2. board_seed_plan ← Gemini proposes initial queue (JSON)    │
 │       • Effective criticality from config + rules engine     │
 │                                                              │
-│  3. execute_task  (one task)                                │
-│       • SAFE      → run tool immediately                     │
+│  3. board_execute_step (one task)                            │
+│       • SAFE      → run tool (or built-in recall)            │
 │       • MEDIUM+   → HITL gate → approve / modify / reject    │
 │                                                              │
-│  4. analyze_task ← Gemini reviews results, may update tasks  │
-│       └── loop to 3 until no remaining work                  │
+│  4. board_replan ← Gemini writes insight + full new queue     │
+│       └── loop to 3 until resolved or limits / stuck         │
 │                                                              │
-│  5. synthesize  ← Gemini writes the incident report          │
+│  5. board_synthesize_report ← Gemini writes incident report  │
 └──────────────────────────────────────────────────────────────┘
 ```
 
-### IncidentBoard flow (optional)
-
-Alternate graph: **ordered queue + append-only execution history**. After each tool, raw output stays on the board; the LLM only sees **insights** in history plus **last_executed** (with raw result) and the current queue. Use **`recall`** with `{"task_id": "<id>"}` to pull a past raw result on demand; use **`$ref:task_id`** in args to substitute stored results. Entrypoint: `python main_board.py` (same env as `main.py`). Implementation: `incident_board/`, `graph_builder_board.py`, `graph_board_nodes.py`.
+Details: `incident_board/`, `incident_board_instructions.md`, `graph_board_nodes.py`.
 
 **Context split**
 
@@ -45,7 +43,7 @@ Alternate graph: **ordered queue + append-only execution history**. After each t
 | Environment, observability, tool registry, criticality, MCP servers | `config/*.yaml` | Every run |
 | Runbook steps for this alert type | `run_book/` + `run_book/index.yaml` | Selected by `alertname` |
 
-**MCP tools** (optional): `config/mcp.yaml` defines MCP servers (**stdio** or **SSE**) and **per-tool criticality** under each server. Discovered tools are named `mcp:<server_id>:<mcp_tool_name>` and appear in the planner alongside built-in tools. Requires **Python 3.10+** and `pip install` of the `mcp` package. For remote Grafana (or similar), use `transport: sse` and `url: …/sse` — the same shape as LangChain’s `MultiServerMCPClient({ "grafana": { "transport": "sse", "url": "..." } })`. See `demo_mcp_server.py` for a minimal stdio server.
+**MCP tools** (optional): `config/mcp.yaml` defines MCP servers (**stdio** or **SSE**) and **per-tool criticality** under each server. Discovered tools are named `mcp:<server_id>:<mcp_tool_name>` and appear in seed/replan prompts alongside built-in tools. Requires **Python 3.10+** and `pip install` of the `mcp` package. For remote Grafana (or similar), use `transport: sse` and `url: …/sse` — the same shape as LangChain’s `MultiServerMCPClient({ "grafana": { "transport": "sse", "url": "..." } })`. See `demo_mcp_server.py` for a minimal stdio server.
 
 ---
 
@@ -68,10 +66,11 @@ Alternate graph: **ordered queue + append-only execution history**. After each t
 ├── mcp_bridge.py           # MCP discovery + tool calls
 ├── context_loader.py       # Builds config + runbook + merged LLM context
 ├── runbook_resolver.py     # Resolves runbook path from alert
-├── graph_builder.py        # LangGraph wiring
-├── graph_nodes.py          # plan_tasks, execute, analyze, synthesize
-├── prompts.py              # Planner / analyzer / report prompts
-├── models.py               # AgentState, Task, ToolMeta
+├── graph_builder.py        # LangGraph wiring (IncidentBoard)
+├── graph_board_nodes.py    # seed, execute, replan, synthesize
+├── incident_board/         # board model, prompts, parse_llm_response
+├── prompts.py              # Final report prompt
+├── models.py               # AgentState (board), ToolMeta
 ├── llm_factory.py        # Gemini client
 ├── tools.py                # Stub tool implementations + dispatch
 ├── hitl.py                 # Human approval (CLI; swap for Slack/PD)
@@ -79,7 +78,7 @@ Alternate graph: **ordered queue + append-only execution history**. After each t
 ├── requirements.txt
 ├── pytest.ini              # test paths for this package
 ├── tests/                  # Mocked graph scenarios (see README)
-└── agent.py                # Legacy shim / re-exports (optional import)
+└── agent.py                # Optional: `build_graph`, `AgentState`
 ```
 
 ---
@@ -98,21 +97,16 @@ Non-interactive smoke (auto-approve HITL prompts):
 echo -e "a\na\na" | python main.py
 ```
 
-### Graph flow tests (mocked LLM)
+### Tests (mocked LLM)
 
-End-to-end scenarios **without** `GEMINI_API_KEY`: the suite mocks `make_llm`, and selectively mocks HITL / `dispatch_tool`. Requires **Python 3.10+** (same as MCP).
+Run **without** `GEMINI_API_KEY`: mocks `graph_board_nodes.make_llm`, HITL, etc. Requires **Python 3.10+** (same as MCP).
 
 ```bash
 cd ioss-agent-workflow
-python3.10 -m pytest tests/test_graph_flows.py -v
+python3.10 -m pytest tests/ -v
 ```
 
-| Case | What is exercised |
-|------|---------------------|
-| 1 | Happy path: planned SAFE tasks execute and report succeeds |
-| 2 | MEDIUM task rejected; analyzer replans; follow-up SAFE task completes |
-| 3 | Tool returns error; analyzer adds recovery task; dispatch succeeds on retry |
-| 4 | Tasks complete; final report explicitly marks incident **UNRESOLVED** |
+`tests/test_incident_board.py` covers board primitives and a one-step mocked graph run.
 
 ---
 
@@ -122,7 +116,7 @@ For tasks whose **effective** criticality is **MEDIUM**, **HIGH**, or **CRITICAL
 
 - **[a] Approve** — run the tool with the proposed params  
 - **[m] Modify** — paste JSON params, then run  
-- **[r] Reject** — skip the task; results are still passed to **analyze_task**, which may replan or add follow-up work  
+- **[r] Reject** — skip the task; the next **board_replan** turn sees the skip result as **last_executed** and can enqueue follow-up work  
 
 SAFE tools run without this gate.
 
@@ -138,7 +132,7 @@ Params:     {"namespace": "app", "deployment_name": "api"}
 
 ## Criticality (config-driven)
 
-Base levels and tool metadata come from **`config/tools.yaml`**. Meaning of levels and dynamic overrides (for example `scale_deployment` when `replicas == 0`) live in **`config/criticality.yaml`**. The runtime resolves **effective** criticality before planning/execution; the model cannot assign a lower severity than the rules allow for that tool call.
+Base levels and tool metadata come from **`config/tools.yaml`**. Meaning of levels and dynamic overrides (for example `scale_deployment` when `replicas == 0`) live in **`config/criticality.yaml`**. The runtime resolves **effective** criticality before each queued task runs; the model cannot assign a lower severity than the rules allow for that tool call.
 
 ---
 

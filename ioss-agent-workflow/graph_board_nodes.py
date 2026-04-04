@@ -10,7 +10,7 @@ from incident_board import IncidentBoard, parse_llm_response
 from incident_board.models import IncidentContext
 from incident_board.prompts import BOARD_INITIAL_SYSTEM, BOARD_REPLAN_SYSTEM
 from llm_factory import make_llm
-from models import BoardAgentState
+from models import AgentState
 from prompts import REPORT_PROMPT
 from tools import dispatch_tool, get_effective_criticality
 
@@ -44,7 +44,7 @@ def _resolve_board_criticality(task_tool: str, args: dict, llm_level: str, reg: 
     )
 
 
-def board_seed_plan(state: BoardAgentState) -> BoardAgentState:
+def board_seed_plan(state: AgentState) -> AgentState:
     state["board_stuck_reason"] = ""
     ctx = _incident_context_from_alert(state["alert"])
     board = IncidentBoard(ctx)
@@ -86,7 +86,7 @@ def board_seed_plan(state: BoardAgentState) -> BoardAgentState:
     return state
 
 
-def board_execute_step(state: BoardAgentState) -> BoardAgentState:
+def board_execute_step(state: AgentState) -> AgentState:
     board = IncidentBoard.from_dict(state["board"])
     task = board.start_next()
     if task is None:
@@ -152,7 +152,7 @@ def board_execute_step(state: BoardAgentState) -> BoardAgentState:
     return state
 
 
-def board_replan(state: BoardAgentState) -> BoardAgentState:
+def board_replan(state: AgentState) -> AgentState:
     state["board_stuck_reason"] = state.get("board_stuck_reason") or ""
     board = IncidentBoard.from_dict(state["board"])
     last_id = state.get("board_last_completed_id") or ""
@@ -200,7 +200,7 @@ def board_replan(state: BoardAgentState) -> BoardAgentState:
     return state
 
 
-def board_synthesize_report(state: BoardAgentState) -> BoardAgentState:
+def board_synthesize_report(state: AgentState) -> AgentState:
     llm = make_llm()
     board_dict = state["board"]
     history = board_dict.get("history") or []
@@ -231,7 +231,7 @@ def board_synthesize_report(state: BoardAgentState) -> BoardAgentState:
     return state
 
 
-def board_route_after_seed(state: BoardAgentState) -> str:
+def board_route_after_seed(state: AgentState) -> str:
     if state.get("board_stuck_reason"):
         return "synthesize"
     if state.get("board_resolved"):
@@ -239,7 +239,7 @@ def board_route_after_seed(state: BoardAgentState) -> str:
     return "execute"
 
 
-def board_route_after_replan(state: BoardAgentState) -> str:
+def board_route_after_replan(state: AgentState) -> str:
     if state.get("board_stuck_reason"):
         return "synthesize"
     if state.get("board_resolved"):

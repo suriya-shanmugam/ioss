@@ -1,38 +1,49 @@
 from langgraph.graph import END, START, StateGraph
 
 from context_loader import load_context
-from graph_nodes import analyze_and_replan, execute_next_task, plan_tasks, synthesize_report
+from graph_board_nodes import (
+    board_execute_step,
+    board_replan,
+    board_route_after_replan,
+    board_route_after_seed,
+    board_seed_plan,
+    board_synthesize_report,
+)
 from models import AgentState
-
-
-def should_continue(state: AgentState) -> str:
-    idx = state["current_task_index"]
-    return "done" if idx >= len(state["tasks"]) else "continue"
 
 
 def build_graph() -> "StateGraph[AgentState]":
     g = StateGraph(AgentState)
 
     g.add_node("load_context", load_context)
-    g.add_node("plan_tasks", plan_tasks)
-    g.add_node("execute_task", execute_next_task)
-    g.add_node("analyze_task", analyze_and_replan)
-    g.add_node("synthesize", synthesize_report)
+    g.add_node("board_seed_plan", board_seed_plan)
+    g.add_node("board_execute_step", board_execute_step)
+    g.add_node("board_replan", board_replan)
+    g.add_node("board_synthesize_report", board_synthesize_report)
 
     g.add_edge(START, "load_context")
-    g.add_edge("load_context", "plan_tasks")
-    g.add_edge("plan_tasks", "execute_task")
-    g.add_edge("execute_task", "analyze_task")
+    g.add_edge("load_context", "board_seed_plan")
 
     g.add_conditional_edges(
-        "analyze_task",
-        should_continue,
+        "board_seed_plan",
+        board_route_after_seed,
         {
-            "continue": "execute_task",
-            "done": "synthesize",
+            "execute": "board_execute_step",
+            "synthesize": "board_synthesize_report",
         },
     )
-    g.add_edge("synthesize", END)
+
+    g.add_edge("board_execute_step", "board_replan")
+
+    g.add_conditional_edges(
+        "board_replan",
+        board_route_after_replan,
+        {
+            "execute": "board_execute_step",
+            "synthesize": "board_synthesize_report",
+        },
+    )
+
+    g.add_edge("board_synthesize_report", END)
 
     return g.compile()
-

@@ -45,7 +45,7 @@ def sample_alert() -> dict:
 
 
 @pytest.fixture
-def base_initial_state(sample_alert: dict) -> dict:
+def base_agent_state(sample_alert: dict) -> dict:
     from models import AgentState
 
     s: AgentState = {
@@ -54,12 +54,12 @@ def base_initial_state(sample_alert: dict) -> dict:
         "runbook_context": "",
         "platform_context": "",
         "tool_registry": {},
-        "tasks": [],
-        "current_task_index": 0,
-        "results": {},
-        "diagnostic_summary": "",
-        "destructive_history": [],
-        "replanning_notes": "",
+        "board": {},
+        "board_last_completed_id": "",
+        "board_resolved": False,
+        "board_step_count": 0,
+        "board_max_steps": 40,
+        "board_stuck_reason": "",
         "final_report": "",
     }
     return s
