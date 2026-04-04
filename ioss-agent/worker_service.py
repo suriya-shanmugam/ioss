@@ -25,6 +25,7 @@ from ioss_common.workflow import (
     VerifyResultPayload,
 )
 from logger import api_logger
+from retryability import NonRetryableWorkflowError, is_retryable_error
 
 
 def _now_iso() -> str:
@@ -43,10 +44,10 @@ async def process_work_message(message: AgentWorkMessage):
         elif message.status is IncidentStatus.VERIFYING:
             result = await _process_verify(message, worker_id, started_at)
         else:
-            raise ValueError(f"Unsupported work status: {message.status.value}")
+            raise NonRetryableWorkflowError(f"Unsupported work status: {message.status.value}")
     except Exception as exc:
         api_logger.error(f"Agent work failed for step {message.step_id}: {exc}")
-        return _build_failed_result(message, worker_id, started_at, str(exc))
+        return _build_failed_result(message, worker_id, started_at, exc)
 
     return result
 
@@ -103,7 +104,7 @@ async def _process_execute(
 ) -> ExecuteAgentResultMessage:
     execution_payload = get_execution_payload(message.input_payload)
     if not execution_payload:
-        raise ValueError("execution stage requires analysis.execution_payload")
+        raise NonRetryableWorkflowError("execution stage requires analysis.execution_payload")
 
     context = build_context_from_input(message.input_payload, message.status.value)
     execution = await run_graph_task(
@@ -207,9 +208,9 @@ def _build_failed_result(
     message: AgentWorkMessage,
     worker_id: str,
     started_at: str,
-    error: str,
+    exc: BaseException,
 ):
-    error_payload = AgentResultErrorPayload(message=error, retryable=True)
+    error_payload = AgentResultErrorPayload(message=str(exc), retryable=is_retryable_error(exc))
     common_kwargs = {
         "incident_id": message.incident_id,
         "step_id": message.step_id,
