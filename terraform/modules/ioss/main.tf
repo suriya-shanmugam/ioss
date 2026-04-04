@@ -7,9 +7,15 @@ locals {
   cognito_domain_prefix = substr("${var.cloudflare_ioss_subdomain}-auth", 0, 63)
   cognito_domain_host   = "${local.cognito_domain_prefix}.auth.${var.region}.amazoncognito.com"
   common_source_path    = "${dirname(var.backend_source_path)}/ioss-common"
-  backend_image         = "${aws_ecr_repository.backend.repository_url}@${docker_registry_image.backend_push.sha256_digest}"
-  frontend_image        = "${aws_ecr_repository.frontend.repository_url}@${docker_registry_image.frontend_push.sha256_digest}"
-  resource_name_prefix  = replace(var.ioss_hostname, ".", "-")
+  backend_hash_files = concat(
+    sort(tolist(fileset(var.backend_source_path, "**/*.py"))),
+    sort(tolist(fileset(var.backend_source_path, "requirements*.txt"))),
+    sort(tolist(fileset(var.backend_source_path, "Dockerfile"))),
+  )
+  common_hash_files    = sort(tolist(fileset(local.common_source_path, "**/*.py")))
+  backend_image        = "${aws_ecr_repository.backend.repository_url}@${docker_registry_image.backend_push.sha256_digest}"
+  frontend_image       = "${aws_ecr_repository.frontend.repository_url}@${docker_registry_image.frontend_push.sha256_digest}"
+  resource_name_prefix = replace(var.ioss_hostname, ".", "-")
 }
 
 resource "aws_acm_certificate" "ioss" {
@@ -449,7 +455,8 @@ resource "aws_iam_role_policy" "worker_agent_results_policy" {
         Action = [
           "dynamodb:PutItem",
           "dynamodb:GetItem",
-          "dynamodb:UpdateItem"
+          "dynamodb:UpdateItem",
+          "dynamodb:Scan"
         ]
         Resource = [
           aws_dynamodb_table.incidents.arn,
@@ -599,8 +606,8 @@ resource "docker_image" "backend" {
       join(
         "",
         concat(
-          [for f in fileset(var.backend_source_path, "**") : filesha1("${var.backend_source_path}/${f}")],
-          [for f in fileset(local.common_source_path, "**") : filesha1("${local.common_source_path}/${f}")]
+          [for f in local.backend_hash_files : filesha1("${var.backend_source_path}/${f}")],
+          [for f in local.common_hash_files : filesha1("${local.common_source_path}/${f}")]
         )
       )
     )
