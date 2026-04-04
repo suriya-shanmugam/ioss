@@ -130,7 +130,7 @@ def test_process_agent_result_message_moves_analyzing_to_executing(monkeypatch):
     monkeypatch.setattr(agent_workflow_service, "update_incident_step", update_step)
     monkeypatch.setattr(agent_workflow_service, "_create_and_queue_followup_step", create_followup)
 
-    agent_workflow_service.process_agent_result_message(
+    outcome = agent_workflow_service.process_agent_result_message(
         AnalyzeAgentResultMessage.model_validate(
             {
                 "incident_id": "inc-123",
@@ -150,6 +150,7 @@ def test_process_agent_result_message_moves_analyzing_to_executing(monkeypatch):
         )
     )
 
+    assert outcome == agent_workflow_service.AgentResultProcessingOutcome.APPLIED
     assert update_step.call_args_list[0].kwargs == {"state": IncidentStepState.IN_PROGRESS}
     assert update_step.call_args_list[1].kwargs == {
         "state": IncidentStepState.COMPLETED,
@@ -198,7 +199,7 @@ def test_process_agent_result_message_marks_failed_on_non_retryable_error(monkey
     monkeypatch.setattr(agent_workflow_service, "update_incident_step", update_step)
     monkeypatch.setattr(agent_workflow_service, "update_incident_status", update_incident)
 
-    agent_workflow_service.process_agent_result_message(
+    outcome = agent_workflow_service.process_agent_result_message(
         AnalyzeAgentResultMessage.model_validate(
             {
                 "incident_id": "inc-123",
@@ -211,6 +212,7 @@ def test_process_agent_result_message_marks_failed_on_non_retryable_error(monkey
         )
     )
 
+    assert outcome == agent_workflow_service.AgentResultProcessingOutcome.APPLIED
     assert update_step.call_args_list[0].kwargs == {"state": IncidentStepState.IN_PROGRESS}
     assert update_step.call_args_list[1].kwargs == {
         "state": IncidentStepState.FAILED,
@@ -278,7 +280,7 @@ def test_process_agent_result_message_retryable_failure_schedules_retry(monkeypa
         agent_workflow_service, "_retry_time", Mock(return_value="2026-04-03T18:05:00Z")
     )
 
-    agent_workflow_service.process_agent_result_message(
+    outcome = agent_workflow_service.process_agent_result_message(
         AnalyzeAgentResultMessage.model_validate(
             {
                 "incident_id": "inc-123",
@@ -291,6 +293,7 @@ def test_process_agent_result_message_retryable_failure_schedules_retry(monkeypa
         )
     )
 
+    assert outcome == agent_workflow_service.AgentResultProcessingOutcome.APPLIED
     assert update_step.call_args_list[0].kwargs == {"state": IncidentStepState.IN_PROGRESS}
     assert update_step.call_args_list[1].kwargs == {
         "state": IncidentStepState.RETRY_SCHEDULED,
@@ -318,7 +321,7 @@ def test_process_agent_result_message_moves_executing_to_verifying(monkeypatch):
     monkeypatch.setattr(agent_workflow_service, "update_incident_step", update_step)
     monkeypatch.setattr(agent_workflow_service, "_create_and_queue_followup_step", create_followup)
 
-    agent_workflow_service.process_agent_result_message(
+    outcome = agent_workflow_service.process_agent_result_message(
         ExecuteAgentResultMessage.model_validate(
             {
                 "incident_id": "inc-123",
@@ -334,6 +337,7 @@ def test_process_agent_result_message_moves_executing_to_verifying(monkeypatch):
         )
     )
 
+    assert outcome == agent_workflow_service.AgentResultProcessingOutcome.APPLIED
     assert update_step.call_args_list[0].kwargs == {"state": IncidentStepState.IN_PROGRESS}
     assert update_step.call_args_list[1].kwargs == {
         "state": IncidentStepState.COMPLETED,
@@ -382,7 +386,7 @@ def test_process_agent_result_message_reanalyze_increments_workflow_cycle_count(
 
     from ioss_common.workflow import VerifyAgentResultMessage
 
-    agent_workflow_service.process_agent_result_message(
+    outcome = agent_workflow_service.process_agent_result_message(
         VerifyAgentResultMessage.model_validate(
             {
                 "incident_id": "inc-123",
@@ -398,6 +402,7 @@ def test_process_agent_result_message_reanalyze_increments_workflow_cycle_count(
         )
     )
 
+    assert outcome == agent_workflow_service.AgentResultProcessingOutcome.APPLIED
     create_followup.assert_called_once_with(
         "inc-123",
         IncidentStatus.ANALYZING,
@@ -439,7 +444,7 @@ def test_process_agent_result_message_escalates_when_analysis_cycle_limit_reache
 
     from ioss_common.workflow import VerifyAgentResultMessage
 
-    agent_workflow_service.process_agent_result_message(
+    outcome = agent_workflow_service.process_agent_result_message(
         VerifyAgentResultMessage.model_validate(
             {
                 "incident_id": "inc-123",
@@ -455,6 +460,7 @@ def test_process_agent_result_message_escalates_when_analysis_cycle_limit_reache
         )
     )
 
+    assert outcome == agent_workflow_service.AgentResultProcessingOutcome.APPLIED
     create_followup.assert_not_called()
     update_incident.assert_called_once_with(
         "inc-123",
@@ -463,3 +469,98 @@ def test_process_agent_result_message_escalates_when_analysis_cycle_limit_reache
         last_step_summary="Issue still unresolved after multiple cycles",
         last_error="Reached maximum analysis cycles (3) without resolution.",
     )
+
+
+def test_process_agent_result_message_ignores_completed_step_duplicate(monkeypatch):
+    monkeypatch.setattr(
+        agent_workflow_service,
+        "get_incident_detail",
+        Mock(return_value={"incident_id": "inc-123", "status": "resolved"}),
+    )
+    monkeypatch.setattr(
+        agent_workflow_service,
+        "get_incident_step",
+        Mock(return_value=_step(state=IncidentStepState.COMPLETED)),
+    )
+    update_step = Mock()
+    monkeypatch.setattr(agent_workflow_service, "update_incident_step", update_step)
+
+    outcome = agent_workflow_service.process_agent_result_message(
+        AnalyzeAgentResultMessage.model_validate(
+            {
+                "incident_id": "inc-123",
+                "step_id": "step-123",
+                "status": "analyzing",
+                "attempt": 1,
+                "result_status": "completed",
+                "result_payload": {
+                    "summary": "Already handled",
+                    "decision": "resolve",
+                },
+            }
+        )
+    )
+
+    assert outcome == agent_workflow_service.AgentResultProcessingOutcome.STALE_DUPLICATE
+    update_step.assert_not_called()
+
+
+def test_process_agent_result_message_ignores_older_attempt(monkeypatch):
+    monkeypatch.setattr(
+        agent_workflow_service,
+        "get_incident_detail",
+        Mock(return_value={"incident_id": "inc-123", "status": "analyzing"}),
+    )
+    monkeypatch.setattr(
+        agent_workflow_service,
+        "get_incident_step",
+        Mock(return_value=_step(attempt=2, state=IncidentStepState.QUEUED)),
+    )
+    update_step = Mock()
+    monkeypatch.setattr(agent_workflow_service, "update_incident_step", update_step)
+
+    outcome = agent_workflow_service.process_agent_result_message(
+        AnalyzeAgentResultMessage.model_validate(
+            {
+                "incident_id": "inc-123",
+                "step_id": "step-123",
+                "status": "analyzing",
+                "attempt": 1,
+                "result_status": "completed",
+                "result_payload": {
+                    "summary": "Late result",
+                    "decision": "resolve",
+                },
+            }
+        )
+    )
+
+    assert outcome == agent_workflow_service.AgentResultProcessingOutcome.STALE_DUPLICATE
+    update_step.assert_not_called()
+
+
+def test_process_agent_result_message_marks_missing_step_invalid(monkeypatch):
+    monkeypatch.setattr(
+        agent_workflow_service,
+        "get_incident_detail",
+        Mock(return_value={"incident_id": "inc-123", "status": "analyzing"}),
+    )
+    monkeypatch.setattr(agent_workflow_service, "get_incident_step", Mock(return_value=None))
+
+    outcome = agent_workflow_service.process_agent_result_message(
+        AnalyzeAgentResultMessage.model_validate(
+            {
+                "incident_id": "inc-123",
+                "step_id": "step-missing",
+                "status": "analyzing",
+                "attempt": 1,
+                "result_status": "completed",
+                "result_payload": {
+                    "summary": "Missing step",
+                    "decision": "resolve",
+                },
+            }
+        )
+    )
+
+    assert outcome == agent_workflow_service.AgentResultProcessingOutcome.INVALID

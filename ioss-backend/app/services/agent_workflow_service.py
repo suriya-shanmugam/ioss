@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from enum import StrEnum
 from typing import Any
 
 from ioss_common.workflow import (
@@ -31,6 +32,12 @@ from app.services.incident_step_service import (
 )
 
 MAX_ANALYSIS_CYCLES = 3
+
+
+class AgentResultProcessingOutcome(StrEnum):
+    APPLIED = "applied"
+    STALE_DUPLICATE = "stale_duplicate"
+    INVALID = "invalid"
 
 
 def _retry_time(seconds: int = 60) -> str:
@@ -82,7 +89,9 @@ def enqueue_incident_for_analysis(payload: GrafanaWebhook, config=settings) -> s
     return incident_id
 
 
-def process_agent_result_message(message: BaseAgentResultMessage | dict):
+def process_agent_result_message(
+    message: BaseAgentResultMessage | dict,
+) -> AgentResultProcessingOutcome:
     if not isinstance(message, BaseAgentResultMessage):
         message = _validate_agent_result_message(message)
 
@@ -106,21 +115,31 @@ def process_agent_result_message(message: BaseAgentResultMessage | dict):
     step = get_incident_step(step_id)
 
     if not incident:
-        raise ValueError(f"Incident not found: {incident_id}")
+        return AgentResultProcessingOutcome.INVALID
     if not step:
-        raise ValueError(f"Step not found: {step_id}")
+        return AgentResultProcessingOutcome.INVALID
     if step.incident_id != incident_id:
-        raise ValueError(f"Step {step_id} does not belong to incident {incident_id}")
+        return AgentResultProcessingOutcome.INVALID
+
+    if step.attempt > attempt:
+        return AgentResultProcessingOutcome.STALE_DUPLICATE
+    if step.attempt < attempt:
+        return AgentResultProcessingOutcome.INVALID
+
+    if step.state in (
+        IncidentStepState.COMPLETED,
+        IncidentStepState.FAILED,
+        IncidentStepState.CANCELLED,
+    ):
+        return AgentResultProcessingOutcome.STALE_DUPLICATE
+
     if incident["status"] != status:
-        raise ValueError(
-            f"Status mismatch for incident {incident_id}: expected {incident['status']}, got {status}"
-        )
-    if step.attempt != attempt:
-        raise ValueError(
-            f"Attempt mismatch for step {step_id}: expected {step.attempt}, got {attempt}"
-        )
+        if step.state in (IncidentStepState.QUEUED, IncidentStepState.IN_PROGRESS):
+            return AgentResultProcessingOutcome.INVALID
+        return AgentResultProcessingOutcome.STALE_DUPLICATE
+
     if step.state not in (IncidentStepState.QUEUED, IncidentStepState.IN_PROGRESS):
-        raise ValueError(f"Step {step_id} is not runnable; current state is {step.state.value}")
+        return AgentResultProcessingOutcome.INVALID
 
     update_incident_step(step_id, state=IncidentStepState.IN_PROGRESS)
 
@@ -140,7 +159,7 @@ def process_agent_result_message(message: BaseAgentResultMessage | dict):
                 incident_id,
                 last_error=error_payload.get("message", "Agent step failed"),
             )
-            return
+            return AgentResultProcessingOutcome.APPLIED
 
         update_incident_step(
             step_id,
@@ -153,7 +172,7 @@ def process_agent_result_message(message: BaseAgentResultMessage | dict):
             status=IncidentStatus.FAILED,
             last_error=(error_payload or {}).get("message", "Agent step failed"),
         )
-        return
+        return AgentResultProcessingOutcome.APPLIED
 
     summary = (result_payload or {}).get("summary", "")
     update_incident_step(
@@ -193,7 +212,7 @@ def process_agent_result_message(message: BaseAgentResultMessage | dict):
             )
         else:
             raise ValueError(f"Unsupported analyze decision: {decision}")
-        return
+        return AgentResultProcessingOutcome.APPLIED
 
     if current_status is IncidentStatus.EXECUTING:
         decision = message.result_payload.decision if message.result_payload else None
@@ -204,7 +223,7 @@ def process_agent_result_message(message: BaseAgentResultMessage | dict):
                 last_step_summary=summary,
                 last_error="",
             )
-            return
+            return AgentResultProcessingOutcome.APPLIED
         if decision is not ExecuteDecision.VERIFY:
             raise ValueError(f"Unsupported execute decision: {decision}")
 
@@ -216,7 +235,7 @@ def process_agent_result_message(message: BaseAgentResultMessage | dict):
             next_input,
             last_step_summary=summary,
         )
-        return
+        return AgentResultProcessingOutcome.APPLIED
 
     if current_status is IncidentStatus.VERIFYING:
         decision = message.result_payload.decision if message.result_payload else None
@@ -240,7 +259,7 @@ def process_agent_result_message(message: BaseAgentResultMessage | dict):
                         f"Reached maximum analysis cycles ({MAX_ANALYSIS_CYCLES}) without resolution."
                     ),
                 )
-                return
+                return AgentResultProcessingOutcome.APPLIED
             next_status = IncidentStatus.ANALYZING
             next_input = {"status": next_status.value, "verification": result_payload}
             _create_and_queue_followup_step(
@@ -259,7 +278,7 @@ def process_agent_result_message(message: BaseAgentResultMessage | dict):
             )
         else:
             raise ValueError(f"Unsupported verify decision: {decision}")
-        return
+        return AgentResultProcessingOutcome.APPLIED
 
     raise ValueError(f"Unsupported incident status for result processing: {status}")
 

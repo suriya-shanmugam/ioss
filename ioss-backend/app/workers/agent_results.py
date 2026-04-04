@@ -4,13 +4,14 @@ from ioss_common.sqs import get_sqs_client
 
 from app.config import settings
 from app.services.agent_workflow_service import (
+    AgentResultProcessingOutcome,
     _validate_agent_result_message,
     process_agent_result_message,
 )
 
 
-def _process_message(message: dict) -> None:
-    process_agent_result_message(_validate_agent_result_message(message["Body"]))
+def _process_message(message: dict) -> AgentResultProcessingOutcome:
+    return process_agent_result_message(_validate_agent_result_message(message["Body"]))
 
 
 def process_available_messages_once(sqs_client, config=settings) -> int:
@@ -24,7 +25,18 @@ def process_available_messages_once(sqs_client, config=settings) -> int:
 
     for message in messages:
         try:
-            _process_message(message)
+            outcome = _process_message(message)
+            sqs_client.delete_message(
+                QueueUrl=config.SQS_AGENT_RESULTS_QUEUE_URL,
+                ReceiptHandle=message["ReceiptHandle"],
+            )
+            if outcome != AgentResultProcessingOutcome.APPLIED:
+                print(
+                    "[Agent Results Worker] Acknowledged non-actionable message "
+                    f"as {outcome.value} for receipt {message['ReceiptHandle']}"
+                )
+        except ValueError as exc:
+            print(f"[Agent Results Worker] Dropping invalid message: {exc}")
             sqs_client.delete_message(
                 QueueUrl=config.SQS_AGENT_RESULTS_QUEUE_URL,
                 ReceiptHandle=message["ReceiptHandle"],
