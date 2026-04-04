@@ -11,6 +11,12 @@ repos:
         files: ^(k8s_outage_orchestrator|ioss-agent|ioss-backend)/.*\.py$
   - repo: local
     hooks:
+      - id: terraform-fmt
+        name: terraform-fmt
+        entry: terraform fmt -recursive terraform
+        language: system
+        pass_filenames: false
+        files: ^terraform/.*\.tf$
       - id: eslint-frontend
         name: eslint-frontend
         entry: bash -lc 'cd ioss-frontend && ./node_modules/.bin/eslint .'
