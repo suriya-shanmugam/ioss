@@ -17,10 +17,19 @@ import { formatDate } from '../../utils/dateFormatter'
 import { useIncidentDetail } from '../../hooks/useIncidents'
 
 const formatPayload = (payload) => JSON.stringify(payload, null, 2)
+const formatLabel = (value) => value.replaceAll('_', ' ')
 
 const IncidentDetailModal = ({ incidentId, onClose }) => {
   const { incident, loading, error } = useIncidentDetail(incidentId)
   const [stepsExpanded, setStepsExpanded] = useState(false)
+  const [expandedAttempts, setExpandedAttempts] = useState({})
+
+  const toggleAttempts = (stepId) => {
+    setExpandedAttempts((current) => ({
+      ...current,
+      [stepId]: !current[stepId],
+    }))
+  }
 
   if (loading) {
     return (
@@ -253,6 +262,124 @@ const IncidentDetailModal = ({ incidentId, onClose }) => {
                           <span>Next Run: {formatDate(step.next_run_at)}</span>
                         )}
                       </div>
+                      {step.attempts && step.attempts.length > 0 && (
+                        <div className="mb-4 rounded-lg border border-gray-200 bg-gray-50">
+                          <button
+                            type="button"
+                            onClick={() => toggleAttempts(step.step_id)}
+                            className="flex w-full items-center justify-between px-3 py-2 text-left"
+                          >
+                            <div className="flex items-center gap-2">
+                              <span className="text-sm font-semibold text-gray-900">
+                                Attempt History
+                              </span>
+                              <span className="text-xs text-gray-500">
+                                ({step.attempts.length})
+                              </span>
+                            </div>
+                            {expandedAttempts[step.step_id] ? (
+                              <ChevronDown
+                                className="text-gray-500"
+                                size={16}
+                              />
+                            ) : (
+                              <ChevronRight
+                                className="text-gray-500"
+                                size={16}
+                              />
+                            )}
+                          </button>
+                          {expandedAttempts[step.step_id] && (
+                            <div className="border-t border-gray-200 px-3 py-3 space-y-3">
+                              {step.attempts.map((attempt) => (
+                                <div
+                                  key={`${attempt.step_id}-${attempt.attempt}`}
+                                  className="rounded-md border border-gray-200 bg-white p-3"
+                                >
+                                  <div className="mb-2 flex flex-wrap items-center gap-2">
+                                    <span className="text-sm font-semibold text-gray-900">
+                                      Attempt {attempt.attempt}
+                                    </span>
+                                    <Badge variant={attempt.step_state}>
+                                      {formatLabel(attempt.step_state)}
+                                    </Badge>
+                                    {attempt.result_status && (
+                                      <Badge variant={attempt.result_status}>
+                                        {attempt.result_status}
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  <div className="mb-3 grid gap-2 text-sm text-gray-600 md:grid-cols-2">
+                                    <span>
+                                      Stage:{' '}
+                                      {formatLabel(attempt.workflow_status)}
+                                    </span>
+                                    <span>
+                                      Dispatch:{' '}
+                                      <span className="font-mono text-xs">
+                                        {attempt.dispatch_id}
+                                      </span>
+                                    </span>
+                                    <span>
+                                      Created: {formatDate(attempt.created_at)}
+                                    </span>
+                                    {attempt.started_at && (
+                                      <span>
+                                        Started:{' '}
+                                        {formatDate(attempt.started_at)}
+                                      </span>
+                                    )}
+                                    {attempt.finished_at && (
+                                      <span>
+                                        Finished:{' '}
+                                        {formatDate(attempt.finished_at)}
+                                      </span>
+                                    )}
+                                    {attempt.claimed_until && (
+                                      <span>
+                                        Lease Until:{' '}
+                                        {formatDate(attempt.claimed_until)}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="space-y-3">
+                                    <div>
+                                      <h4 className="mb-1 text-sm font-semibold text-gray-900">
+                                        Input
+                                      </h4>
+                                      <pre className="overflow-x-auto rounded-md bg-gray-50 p-3 text-xs text-gray-700">
+                                        {formatPayload(attempt.input_payload)}
+                                      </pre>
+                                    </div>
+                                    {attempt.result_payload && (
+                                      <div>
+                                        <h4 className="mb-1 text-sm font-semibold text-gray-900">
+                                          Result
+                                        </h4>
+                                        <pre className="overflow-x-auto rounded-md bg-green-50 p-3 text-xs text-gray-700">
+                                          {formatPayload(
+                                            attempt.result_payload
+                                          )}
+                                        </pre>
+                                      </div>
+                                    )}
+                                    {attempt.error_payload && (
+                                      <div>
+                                        <h4 className="mb-1 text-sm font-semibold text-gray-900">
+                                          Error
+                                        </h4>
+                                        <pre className="overflow-x-auto rounded-md bg-red-50 p-3 text-xs text-gray-700">
+                                          {formatPayload(attempt.error_payload)}
+                                        </pre>
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
                       <div className="space-y-3">
                         <div>
                           <h4 className="text-sm font-semibold text-gray-900 mb-1">

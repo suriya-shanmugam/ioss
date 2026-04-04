@@ -252,6 +252,30 @@ resource "aws_dynamodb_table" "incident_steps" {
   }
 }
 
+resource "aws_dynamodb_table" "incident_step_attempts" {
+  name           = "IncidentStepAttempts"
+  billing_mode   = "PROVISIONED"
+  read_capacity  = 5
+  write_capacity = 5
+  hash_key       = "step_id"
+  range_key      = "attempt"
+
+  attribute {
+    name = "step_id"
+    type = "S"
+  }
+
+  attribute {
+    name = "attempt"
+    type = "N"
+  }
+
+  tags = {
+    Environment = "dev"
+    Application = "backend"
+  }
+}
+
 resource "aws_sqs_queue" "email_notifications_dlq" {
   name = "${local.resource_name_prefix}-email-notifications-dlq"
 }
@@ -763,6 +787,10 @@ resource "kubernetes_deployment" "backend" {
             value = aws_dynamodb_table.incident_steps.name
           }
           env {
+            name  = "INCIDENT_STEP_ATTEMPTS_TABLE_NAME"
+            value = aws_dynamodb_table.incident_step_attempts.name
+          }
+          env {
             name  = "AWS_REGION"
             value = var.region
           }
@@ -945,6 +973,10 @@ resource "kubernetes_deployment" "backend_agent_results_worker" {
             value = aws_dynamodb_table.incident_steps.name
           }
           env {
+            name  = "INCIDENT_STEP_ATTEMPTS_TABLE_NAME"
+            value = aws_dynamodb_table.incident_step_attempts.name
+          }
+          env {
             name  = "AWS_REGION"
             value = var.region
           }
@@ -1002,6 +1034,10 @@ resource "kubernetes_deployment" "backend_agent_scheduler_worker" {
           env {
             name  = "INCIDENT_STEPS_TABLE_NAME"
             value = aws_dynamodb_table.incident_steps.name
+          }
+          env {
+            name  = "INCIDENT_STEP_ATTEMPTS_TABLE_NAME"
+            value = aws_dynamodb_table.incident_step_attempts.name
           }
           env {
             name  = "AWS_REGION"

@@ -33,11 +33,13 @@ from app.services.incident_service import (
 from app.services.incident_step_service import (
     create_incident_step,
     get_incident_step,
-    mark_step_completed,
-    mark_step_dispatched,
-    mark_step_failed,
-    mark_step_in_progress,
-    mark_step_retry_scheduled,
+)
+from app.services.incident_step_transition_service import (
+    mark_step_and_attempt_completed,
+    mark_step_and_attempt_dispatched,
+    mark_step_and_attempt_failed,
+    mark_step_and_attempt_in_progress,
+    mark_step_and_attempt_retry_scheduled,
 )
 
 MAX_ANALYSIS_CYCLES = 3
@@ -154,20 +156,21 @@ def process_agent_result_message(
     if step.state not in (IncidentStepState.QUEUED, IncidentStepState.IN_PROGRESS):
         return AgentResultProcessingOutcome.INVALID
 
-    if not mark_step_in_progress(step_id, attempt=attempt, dispatch_id=dispatch_id):
+    if not mark_step_and_attempt_in_progress(step_id, attempt=attempt, dispatch_id=dispatch_id):
         return AgentResultProcessingOutcome.STALE_DUPLICATE
 
     if result_status is AgentResultStatus.FAILED:
         retryable = bool(error_payload and error_payload.get("retryable"))
         if retryable and step.attempt < step.max_attempts:
             next_attempt = step.attempt + 1
-            updated = mark_step_retry_scheduled(
+            updated = mark_step_and_attempt_retry_scheduled(
                 step_id,
                 attempt=attempt,
                 dispatch_id=dispatch_id,
                 next_attempt=next_attempt,
                 next_run_at=_retry_time(settings.AGENT_STEP_RETRY_DELAY_SECONDS),
                 error_payload=error_payload,
+                result_status=result_status.value,
             )
             if not updated:
                 return AgentResultProcessingOutcome.STALE_DUPLICATE
@@ -177,11 +180,12 @@ def process_agent_result_message(
             )
             return AgentResultProcessingOutcome.APPLIED
 
-        if not mark_step_failed(
+        if not mark_step_and_attempt_failed(
             step_id,
             attempt=attempt,
             dispatch_id=dispatch_id,
             error_payload=error_payload,
+            result_status=result_status.value,
         ):
             return AgentResultProcessingOutcome.STALE_DUPLICATE
         update_incident_status(
@@ -192,11 +196,12 @@ def process_agent_result_message(
         return AgentResultProcessingOutcome.APPLIED
 
     summary = message.result_payload.summary if message.result_payload else ""
-    if not mark_step_completed(
+    if not mark_step_and_attempt_completed(
         step_id,
         attempt=attempt,
         dispatch_id=dispatch_id,
         result_payload=result_payload,
+        result_status=result_status.value,
     ):
         return AgentResultProcessingOutcome.STALE_DUPLICATE
 
@@ -370,6 +375,7 @@ def queue_existing_step(
         raise ValueError(f"Step not found for queue dispatch: {step_id}")
 
     dispatch_id = f"dispatch-{uuid.uuid4().hex[:12]}"
+    claimed_until = _lease_expiry(config.AGENT_STEP_LEASE_SECONDS)
     message_id = enqueue_agent_work(
         incident_id,
         step_id,
@@ -379,11 +385,13 @@ def queue_existing_step(
         input_payload=step.input_payload.model_dump(mode="json", exclude_none=True),
         config=config,
     )
-    if not mark_step_dispatched(
-        step_id,
+    if not mark_step_and_attempt_dispatched(
+        step,
+        incident_id=incident_id,
+        workflow_status=status.value,
         attempt=attempt,
         dispatch_id=dispatch_id,
-        claimed_until=_lease_expiry(config.AGENT_STEP_LEASE_SECONDS),
+        claimed_until=claimed_until,
         worker_message_id=message_id,
         expected_states=(
             IncidentStepState.PENDING,

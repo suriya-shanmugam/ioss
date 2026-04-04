@@ -3,7 +3,7 @@ from unittest.mock import Mock
 from botocore.exceptions import ClientError
 from ioss_common.workflow import IncidentStatus
 
-from app.models.schemas import IncidentStep, IncidentStepState
+from app.models.schemas import IncidentStep, IncidentStepAttempt, IncidentStepState
 from app.services import incident_service
 
 
@@ -142,10 +142,33 @@ def test_get_incident_detail_includes_steps(monkeypatch):
             ]
         ),
     )
+    monkeypatch.setattr(
+        incident_service,
+        "list_incident_step_attempts",
+        Mock(
+            return_value=[
+                IncidentStepAttempt(
+                    step_id="step-1",
+                    attempt=1,
+                    incident_id="inc-123",
+                    dispatch_id="dispatch-123",
+                    workflow_status=IncidentStatus.ANALYZING,
+                    step_state=IncidentStepState.QUEUED,
+                    input_payload={"status": "analyzing", "alert": {"receiver": "grafana"}},
+                    worker_message_id="msg-123",
+                    claimed_until="2026-04-03T18:03:00Z",
+                    created_at="2026-04-03T18:00:00Z",
+                    updated_at="2026-04-03T18:00:00Z",
+                )
+            ]
+        ),
+    )
 
     detail = incident_service.get_incident_detail("inc-123")
 
     assert detail["steps"][0]["step_id"] == "step-1"
+    assert detail["steps"][0]["attempts"][0]["attempt"] == 1
+    assert detail["steps"][0]["attempts"][0]["dispatch_id"] == "dispatch-123"
 
 
 def test_acquire_incident_email_notification_lease_returns_false_on_conditional_failure(
