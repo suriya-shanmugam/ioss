@@ -1,0 +1,274 @@
+import json
+from typing import Any, Optional
+
+from alert_handler import parse_alert_data, parse_webhook
+from config import get_config
+from graph import build_static_graph
+from langchain_core.messages import AIMessage, HumanMessage
+from nodes import stringify_ai_content
+
+from app import connect_to_mcp
+from models import AnalysisContext
+
+_mcp_tools = None
+
+
+async def get_mcp_tools():
+    global _mcp_tools
+    if _mcp_tools is None:
+        _mcp_tools = await connect_to_mcp()
+    return _mcp_tools
+
+
+def build_context_from_input(input_payload: dict[str, Any], status: str) -> AnalysisContext:
+    config = get_config()
+
+    if status == "analyzing" and input_payload.get("alert"):
+        contexts = parse_webhook(input_payload["alert"])
+        if contexts:
+            return contexts[0]
+
+    summary_source = (
+        input_payload.get("analysis")
+        or input_payload.get("execution")
+        or input_payload.get("verification")
+        or input_payload
+    )
+    summary_json = json.dumps(summary_source, indent=2, default=str)
+    context = parse_alert_data(
+        {
+            "summary": f"{status.capitalize()} stage context",
+            "details": summary_source,
+        }
+    )
+    context.alert_summary = (
+        f"## Workflow Context\n\nCurrent status: {status}\n\n```json\n{summary_json[:4000]}\n```"
+    )
+    if status == "executing":
+        params = ((input_payload.get("analysis") or {}).get("execution_payload") or {}).get(
+            "params", {}
+        )
+        context.remediate = True
+        context.remediation_namespace = (
+            params.get("namespace")
+            or params.get("remediation_namespace")
+            or config.remediation_namespace
+        )
+    return context
+
+
+async def run_graph_task(task: str, context: AnalysisContext) -> dict[str, Any]:
+    mcp_tools = await get_mcp_tools()
+    static_graph = build_static_graph(mcp_tools, context)
+
+    inputs = {
+        "messages": [HumanMessage(content=task)],
+        "context": context,
+    }
+
+    log_tool_results = []
+    metric_tool_results = []
+    kubernetes_tool_results = []
+    log_analysis = None
+    metric_analysis = None
+    kubernetes_analysis = None
+    final_summary = None
+
+    async for output in static_graph.astream(inputs):
+        for node_name, value in output.items():
+            if value.get("tool_results"):
+                tool_res = value["tool_results"]
+                is_k8s_node = node_name == "KubernetesAgent"
+                if tool_res.get("log"):
+                    log_tool_results.extend(tool_res["log"])
+                if tool_res.get("metric"):
+                    if is_k8s_node:
+                        kubernetes_tool_results.extend(tool_res["metric"])
+                    else:
+                        metric_tool_results.extend(tool_res["metric"])
+                if tool_res.get("kubernetes"):
+                    kubernetes_tool_results.extend(tool_res["kubernetes"])
+
+            if value.get("messages"):
+                for msg in value["messages"]:
+                    if isinstance(msg, AIMessage) and msg.content:
+                        content = stringify_ai_content(msg.content)
+                        if not getattr(msg, "tool_calls", None):
+                            if "LogAgent" in node_name:
+                                log_analysis = content
+                            elif "MetricsAgent" in node_name:
+                                metric_analysis = content
+                            elif "KubernetesAgent" in node_name:
+                                kubernetes_analysis = content
+                            elif node_name == "Supervisor":
+                                final_summary = content
+
+    insights = []
+    if log_analysis or log_tool_results:
+        insights.append(
+            {
+                "type": "log",
+                "key": _extract_action_title(log_analysis, "log"),
+                "value": _extract_action_result(log_analysis),
+                "result": _format_tool_results(log_tool_results),
+                "description": _clean_agent_description(log_analysis),
+            }
+        )
+    if metric_analysis or metric_tool_results:
+        insights.append(
+            {
+                "type": "metric",
+                "key": _extract_action_title(metric_analysis, "metric"),
+                "value": _extract_action_result(metric_analysis),
+                "result": _format_tool_results(metric_tool_results),
+                "description": _clean_agent_description(metric_analysis),
+            }
+        )
+    if kubernetes_analysis or kubernetes_tool_results:
+        insights.append(
+            {
+                "type": "kubernetes",
+                "key": _extract_action_title(kubernetes_analysis, "kubernetes")
+                if kubernetes_analysis
+                else "Kubernetes API actions",
+                "value": _extract_action_result(kubernetes_analysis)
+                if kubernetes_analysis
+                else (
+                    f"{len(kubernetes_tool_results)} tool response(s) from Kubernetes MCP"
+                    if kubernetes_tool_results
+                    else "No agent summary"
+                ),
+                "result": _format_tool_results(kubernetes_tool_results),
+                "description": _clean_agent_description(kubernetes_analysis)
+                if kubernetes_analysis
+                else "Raw Kubernetes MCP tool output below.",
+            }
+        )
+
+    return {
+        "insights": insights,
+        "resolution_summary": _clean_summary(final_summary),
+    }
+
+
+def build_analysis_task(context: AnalysisContext) -> str:
+    return f"""Investigate this incident and decide whether a concrete remediation action should be attempted.
+
+{context.alert_summary}
+
+Instructions:
+1. Use whatever logs, metrics, and Kubernetes inspection are relevant.
+2. Identify the most likely root cause.
+3. If the system already appears healthy or no action is required, make that clear.
+4. If a specific Kubernetes remediation should be attempted next, gather enough detail to name the action and parameters.
+"""
+
+
+def build_execution_task(context: AnalysisContext, execution_payload: dict[str, Any]) -> str:
+    return f"""Execute the following remediation action, limited to the allowed namespace if one is configured:
+
+```json
+{json.dumps(execution_payload, indent=2, default=str)}
+```
+
+Context:
+{context.alert_summary}
+
+Instructions:
+1. Attempt exactly this remediation if it is safe and supported.
+2. Do not choose unrelated alternative actions unless execution is impossible.
+3. Summarize what was attempted and any immediate Kubernetes outcome.
+"""
+
+
+def build_verification_task(context: AnalysisContext) -> str:
+    return f"""Verify whether the previously attempted remediation resolved the incident.
+
+Context:
+{context.alert_summary}
+
+Instructions:
+1. Check current workload health, recent logs, and metrics as needed.
+2. Decide whether the issue is resolved, needs more analysis, or should be escalated.
+3. Summarize the evidence for that decision.
+"""
+
+
+def _parse_structured_output(content: str) -> dict:
+    import re
+
+    result = {"key": None, "value": None, "description": None}
+    if not content:
+        return result
+    content = re.sub(r"^\[.*?\]\s*", "", content)
+    key_match = re.search(
+        r"KEY:\s*(.+?)(?=\n(?:VALUE:|DESCRIPTION:)|$)", content, re.IGNORECASE | re.DOTALL
+    )
+    if key_match:
+        result["key"] = key_match.group(1).strip()
+    value_match = re.search(
+        r"VALUE:\s*(.+?)(?=\n(?:DESCRIPTION:)|$)", content, re.IGNORECASE | re.DOTALL
+    )
+    if value_match:
+        result["value"] = value_match.group(1).strip()
+    desc_match = re.search(r"DESCRIPTION:\s*(.+)", content, re.IGNORECASE | re.DOTALL)
+    if desc_match:
+        result["description"] = desc_match.group(1).strip()
+    return result
+
+
+def _extract_action_title(content: str, insight_type: str) -> str:
+    if not content:
+        return f"No {insight_type} data available"
+    parsed = _parse_structured_output(content)
+    if parsed["key"]:
+        return parsed["key"]
+    return f"{insight_type.capitalize()} Analysis"
+
+
+def _extract_action_result(content: str) -> str:
+    if not content:
+        return "No data available"
+    parsed = _parse_structured_output(content)
+    if parsed["value"]:
+        value = parsed["value"]
+        return value[:150] + "..." if len(value) > 150 else value
+    content = stringify_ai_content(content)
+    return content[:150] + "..." if len(content) > 150 else content
+
+
+def _format_tool_results(results: list) -> str:
+    if not results:
+        return "No tool results"
+    combined = "\n---\n".join(str(r) for r in results)
+    if len(combined) > 3000:
+        return combined[:3000] + "\n... (truncated)"
+    return combined
+
+
+def _clean_agent_description(content: str) -> str:
+    if not content:
+        return "No analysis available"
+    parsed = _parse_structured_output(content)
+    if parsed["description"]:
+        desc = parsed["description"]
+        return desc[:1500] + "..." if len(desc) > 1500 else desc
+    content = stringify_ai_content(content)
+    return content[:1500] + "..." if len(content) > 1500 else content
+
+
+def _clean_summary(content: Optional[str]) -> str:
+    if not content:
+        return "Analysis complete - review insights for details"
+    import re
+
+    content = re.sub(r"^\[.*?\]\s*", "", content)
+    summary_match = re.search(r"RESOLUTION SUMMARY:\s*(.+)", content, re.IGNORECASE | re.DOTALL)
+    if summary_match:
+        summary = summary_match.group(1).strip()
+        return summary[:500] + "..." if len(summary) > 500 else summary
+    paragraphs = content.split("\n\n")
+    if paragraphs:
+        summary = paragraphs[0].strip()
+        return summary[:500] + "..." if len(summary) > 500 else summary
+    return content[:500] if len(content) > 500 else content

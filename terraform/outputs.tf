@@ -54,7 +54,17 @@ output "ioss_agent_work_queue_url" {
   value       = module.ioss.agent_work_queue_url
 }
 
+output "ioss_agent_work_queue_arn" {
+  description = "SQS queue ARN for backend -> agent work dispatch."
+  value       = module.ioss.agent_work_queue_arn
+}
+
 output "ioss_agent_results_queue_url" {
   description = "SQS queue URL for agent -> backend result ingestion."
   value       = module.ioss.agent_results_queue_url
+}
+
+output "ioss_agent_results_queue_arn" {
+  description = "SQS queue ARN for agent -> backend result ingestion."
+  value       = module.ioss.agent_results_queue_arn
 }

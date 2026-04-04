@@ -1,0 +1,41 @@
+**
+
+!ioss-backend/
+!ioss-backend/**
+!ioss-agent/
+!ioss-agent/**
+!ioss-common/
+!ioss-common/**
+
+# VCS / editor
+.git/
+.github/
+.gitignore
+.pre-commit-config.yaml
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Python caches / envs
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/*.pyd
+**/.venv/
+**/venv/
+**/env/
+
+# Service-local extras not needed in image builds
+ioss-backend/tests/
+ioss-backend/temp/
+ioss-backend/flow.png
+ioss-backend/data_base_sample_data.json
+ioss-backend/grafana_mock_data_swagger.json
+ioss-backend/response_from_agent_service.json
+
+# Frontend and terraform are not part of these root-context image builds
+ioss-frontend/
+terraform/
+k8s/
+k8s_outage_orchestrator/

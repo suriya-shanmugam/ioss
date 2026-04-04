@@ -1,6 +1,7 @@
+from ioss_common.sqs import get_sqs_client
+from ioss_common.workflow import AgentWorkMessage, IncidentStatus
+
 from app.config import settings
-from app.models.schemas import AgentWorkMessage, IncidentStatus
-from app.services.sqs_service import get_sqs_client
 
 
 def enqueue_agent_work(
@@ -8,6 +9,7 @@ def enqueue_agent_work(
     step_id: str,
     status: str | IncidentStatus,
     attempt: int,
+    input_payload: dict | None = None,
     config=settings,
 ) -> str | None:
     if not config.SQS_AGENT_WORK_QUEUE_URL:
@@ -18,6 +20,7 @@ def enqueue_agent_work(
         step_id=step_id,
         status=status,
         attempt=attempt,
+        input_payload=input_payload or {},
     )
     response = get_sqs_client(config=config).send_message(
         QueueUrl=config.SQS_AGENT_WORK_QUEUE_URL,

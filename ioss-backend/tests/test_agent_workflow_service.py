@@ -1,9 +1,12 @@
 from unittest.mock import Mock
 
-from app.models.schemas import (
+from ioss_common.workflow import (
     AnalyzeAgentResultMessage,
     ExecuteAgentResultMessage,
     IncidentStatus,
+)
+
+from app.models.schemas import (
     IncidentStep,
     IncidentStepState,
 )
@@ -24,6 +27,7 @@ def _step(
         state=state,
         attempt=attempt,
         max_attempts=max_attempts,
+        input_payload={"status": IncidentStatus.ANALYZING.value, "alert": {"receiver": "grafana"}},
         created_at="2026-04-03T18:00:00Z",
     )
 
@@ -176,6 +180,7 @@ def test_queue_existing_step_sets_queue_lease(stub_config, monkeypatch):
     enqueue = Mock(return_value="msg-123")
     update_step = Mock()
     monkeypatch.setattr(agent_workflow_service, "enqueue_agent_work", enqueue)
+    monkeypatch.setattr(agent_workflow_service, "get_incident_step", Mock(return_value=_step()))
     monkeypatch.setattr(agent_workflow_service, "update_incident_step", update_step)
     monkeypatch.setattr(
         agent_workflow_service, "_lease_expiry", Mock(return_value="2026-04-03T18:03:00Z")
@@ -194,6 +199,7 @@ def test_queue_existing_step_sets_queue_lease(stub_config, monkeypatch):
         "step-123",
         IncidentStatus.ANALYZING,
         attempt=2,
+        input_payload={"status": "analyzing", "alert": {"receiver": "grafana"}},
         config=stub_config,
     )
     update_step.assert_called_once_with(

@@ -1,9 +1,10 @@
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from ioss_common.workflow import IncidentStatus
 
 from app.auth import get_current_user
-from app.models.schemas import GrafanaWebhook, IncidentDetail, IncidentListResponse, IncidentStatus
+from app.models.schemas import GrafanaWebhook, IncidentDetail, IncidentListResponse
 from app.services.agent_workflow_service import enqueue_incident_for_analysis
 from app.services.incident_service import get_incident_detail, list_incidents
 from app.services.notification_queue_service import enqueue_incident_email_notification

@@ -1,6 +1,7 @@
 from unittest.mock import Mock
 
-from app.models.schemas import AnalyzeAgentResultMessage, IncidentStatus
+from ioss_common.workflow import AnalyzeAgentResultMessage, IncidentStatus
+
 from app.workers import agent_results
 
 

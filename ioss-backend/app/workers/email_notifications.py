@@ -2,9 +2,10 @@ import json
 import time
 import uuid
 
+from ioss_common.sqs import get_sqs_client
+
 from app.config import settings
 from app.services.notification_service import process_incident_email_notification
-from app.services.sqs_service import get_sqs_client
 
 
 def _process_message(message: dict, config=settings) -> None:

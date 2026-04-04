@@ -43,7 +43,17 @@ output "agent_work_queue_url" {
   value       = aws_sqs_queue.agent_work.id
 }
 
+output "agent_work_queue_arn" {
+  description = "SQS queue ARN for agent work dispatch."
+  value       = aws_sqs_queue.agent_work.arn
+}
+
 output "agent_results_queue_url" {
   description = "SQS queue URL for agent result ingestion."
   value       = aws_sqs_queue.agent_results.id
+}
+
+output "agent_results_queue_arn" {
+  description = "SQS queue ARN for agent result ingestion."
+  value       = aws_sqs_queue.agent_results.arn
 }

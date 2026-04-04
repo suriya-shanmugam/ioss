@@ -8,11 +8,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements first for better caching
-COPY requirements.txt .
+COPY ioss-agent/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy application code
-COPY . .
+COPY ioss-agent/ .
+COPY ioss-common/ioss_common/ ./ioss_common/
 
 # Environment variables (override at runtime)
 ENV PYTHONUNBUFFERED=1
@@ -27,4 +28,3 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
 
 # Run the API server
 CMD ["python", "app.py", "--serve", "--port", "8000"]
-

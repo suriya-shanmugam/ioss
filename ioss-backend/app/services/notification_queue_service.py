@@ -1,7 +1,8 @@
 import json
 
+from ioss_common.sqs import get_sqs_client
+
 from app.config import settings
-from app.services.sqs_service import get_sqs_client
 
 
 def enqueue_incident_email_notification(incident_id: str, config=settings) -> None:

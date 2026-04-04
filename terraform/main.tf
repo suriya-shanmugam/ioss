@@ -228,9 +228,16 @@ locals {
 module "ioss_agent" {
   source = "./modules/ioss-agent"
 
-  namespace = "default"
+  namespace         = "default"
+  oidc_provider_arn = module.eks.oidc_provider_arn
+  oidc_provider_url = module.eks.oidc_provider_url
+  region            = var.region
 
-  agent_source_path = "${path.module}/../ioss-agent"
+  agent_source_path       = "${path.module}/../ioss-agent"
+  agent_work_queue_url    = module.ioss.agent_work_queue_url
+  agent_work_queue_arn    = module.ioss.agent_work_queue_arn
+  agent_results_queue_url = module.ioss.agent_results_queue_url
+  agent_results_queue_arn = module.ioss.agent_results_queue_arn
 
   grafana_mcp_url           = local.ioss_agent_grafana_mcp_url_effective
   kubernetes_mcp_url        = local.ioss_agent_kubernetes_mcp_url_effective

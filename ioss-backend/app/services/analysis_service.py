@@ -1,7 +1,8 @@
 import httpx
+from ioss_common.workflow import IncidentStatus
 
 from app.config import settings
-from app.models.schemas import GrafanaWebhook, IncidentStatus
+from app.models.schemas import GrafanaWebhook
 from app.services.incident_service import update_incident_analysis
 
 

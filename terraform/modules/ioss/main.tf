@@ -6,6 +6,7 @@ data "cloudflare_zone" "ioss" {
 locals {
   cognito_domain_prefix = substr("${var.cloudflare_ioss_subdomain}-auth", 0, 63)
   cognito_domain_host   = "${local.cognito_domain_prefix}.auth.${var.region}.amazoncognito.com"
+  common_source_path    = "${dirname(var.backend_source_path)}/ioss-common"
   backend_image         = "${aws_ecr_repository.backend.repository_url}@${docker_registry_image.backend_push.sha256_digest}"
   frontend_image        = "${aws_ecr_repository.frontend.repository_url}@${docker_registry_image.frontend_push.sha256_digest}"
   resource_name_prefix  = replace(var.ioss_hostname, ".", "-")
@@ -588,13 +589,21 @@ resource "docker_image" "backend" {
   name = "${aws_ecr_repository.backend.repository_url}:latest"
 
   build {
-    context    = var.backend_source_path
-    dockerfile = "Dockerfile"
+    context    = dirname(var.backend_source_path)
+    dockerfile = "ioss-backend/Dockerfile"
     platform   = "linux/amd64"
   }
 
   triggers = {
-    dir_sha1 = sha1(join("", [for f in fileset(var.backend_source_path, "**") : filesha1("${var.backend_source_path}/${f}")]))
+    dir_sha1 = sha1(
+      join(
+        "",
+        concat(
+          [for f in fileset(var.backend_source_path, "**") : filesha1("${var.backend_source_path}/${f}")],
+          [for f in fileset(local.common_source_path, "**") : filesha1("${local.common_source_path}/${f}")]
+        )
+      )
+    )
   }
 }
 

@@ -1,8 +1,8 @@
 from unittest.mock import Mock
 
 import pytest
+from ioss_common.workflow import AgentWorkMessage, IncidentStatus
 
-from app.models.schemas import AgentWorkMessage, IncidentStatus
 from app.services import agent_queue_service
 
 
@@ -33,6 +33,7 @@ def test_enqueue_agent_work_sends_message(stub_config, monkeypatch):
         "step-123",
         IncidentStatus.ANALYZING,
         attempt=2,
+        input_payload={"status": "analyzing", "alert": {"receiver": "grafana"}},
         config=stub_config,
     )
 
@@ -44,4 +45,5 @@ def test_enqueue_agent_work_sends_message(stub_config, monkeypatch):
         step_id="step-123",
         status=IncidentStatus.ANALYZING,
         attempt=2,
+        input_payload={"status": "analyzing", "alert": {"receiver": "grafana"}},
     )

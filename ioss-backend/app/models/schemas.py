@@ -1,20 +1,11 @@
 from enum import StrEnum
 from typing import Any, Dict, List, Optional
 
+from ioss_common.workflow import IncidentStatus
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 # --- EXISTING GRAFANA MODELS ---
-class IncidentStatus(StrEnum):
-    NEW = "new"
-    ANALYZING = "analyzing"
-    EXECUTING = "executing"
-    VERIFYING = "verifying"
-    RESOLVED = "resolved"
-    ESCALATED = "escalated"
-    FAILED = "failed"
-
-
 class IncidentStepState(StrEnum):
     PENDING = "pending"
     QUEUED = "queued"
@@ -23,30 +14,6 @@ class IncidentStepState(StrEnum):
     RETRY_SCHEDULED = "retry_scheduled"
     FAILED = "failed"
     CANCELLED = "cancelled"
-
-
-class AgentDecision(StrEnum):
-    EXECUTE = "execute"
-    RESOLVE = "resolve"
-    ESCALATE = "escalate"
-    REANALYZE = "reanalyze"
-
-
-class AnalyzeDecision(StrEnum):
-    EXECUTE = "execute"
-    RESOLVE = "resolve"
-    ESCALATE = "escalate"
-
-
-class ExecuteDecision(StrEnum):
-    VERIFY = "verify"
-    ESCALATE = "escalate"
-
-
-class VerifyDecision(StrEnum):
-    RESOLVE = "resolve"
-    REANALYZE = "reanalyze"
-    ESCALATE = "escalate"
 
 
 class GrafanaLabels(BaseModel):
@@ -161,69 +128,6 @@ class IncidentStep(BaseModel):
     worker_message_id: Optional[str] = None
     created_at: str
     updated_at: Optional[str] = None
-
-
-class AgentWorkMessage(BaseModel):
-    incident_id: str
-    step_id: str
-    status: IncidentStatus
-    attempt: int
-
-
-class AgentResultErrorPayload(BaseModel):
-    message: str
-    retryable: bool = False
-
-
-class ExecutionRequestPayload(BaseModel):
-    action_type: str
-    params: Dict[str, Any] = Field(default_factory=dict)
-
-
-class AnalyzeResultPayload(BaseModel):
-    summary: str = ""
-    decision: AnalyzeDecision
-    execution_payload: Optional[ExecutionRequestPayload] = None
-    data: Optional[Dict[str, Any]] = None
-
-
-class ExecuteResultPayload(BaseModel):
-    summary: str = ""
-    decision: ExecuteDecision
-    data: Optional[Dict[str, Any]] = None
-
-
-class VerifyResultPayload(BaseModel):
-    summary: str = ""
-    decision: VerifyDecision
-    data: Optional[Dict[str, Any]] = None
-
-
-class BaseAgentResultMessage(BaseModel):
-    incident_id: str
-    step_id: str
-    status: IncidentStatus
-    attempt: int
-    result_status: str
-    worker_id: Optional[str] = None
-    error_payload: Optional[AgentResultErrorPayload] = None
-    started_at: Optional[str] = None
-    finished_at: Optional[str] = None
-
-
-class AnalyzeAgentResultMessage(BaseAgentResultMessage):
-    status: IncidentStatus = IncidentStatus.ANALYZING
-    result_payload: Optional[AnalyzeResultPayload] = None
-
-
-class ExecuteAgentResultMessage(BaseAgentResultMessage):
-    status: IncidentStatus = IncidentStatus.EXECUTING
-    result_payload: Optional[ExecuteResultPayload] = None
-
-
-class VerifyAgentResultMessage(BaseAgentResultMessage):
-    status: IncidentStatus = IncidentStatus.VERIFYING
-    result_payload: Optional[VerifyResultPayload] = None
 
 
 class UserProfile(BaseModel):

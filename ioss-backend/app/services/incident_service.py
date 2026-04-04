@@ -5,9 +5,10 @@ from datetime import datetime, timedelta, timezone
 
 from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
+from ioss_common.workflow import IncidentStatus
 
 from app.db.dynamo import get_incidents_table
-from app.models.schemas import GrafanaWebhook, IncidentStatus
+from app.models.schemas import GrafanaWebhook
 
 
 # --- HELPER: Pagination Token Handling ---

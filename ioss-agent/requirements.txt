@@ -19,3 +19,6 @@ uvicorn[standard]>=0.27.0
 
 # HTTP client
 httpx>=0.26.0
+
+# AWS
+boto3>=1.28.0

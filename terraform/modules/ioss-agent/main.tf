@@ -12,17 +12,29 @@ resource "docker_image" "agent" {
   name = "${aws_ecr_repository.agent.repository_url}:latest"
 
   build {
-    context    = var.agent_source_path
-    dockerfile = "Dockerfile"
+    context    = dirname(var.agent_source_path)
+    dockerfile = "ioss-agent/Dockerfile"
     platform   = "linux/amd64"
   }
 
   triggers = {
-    dir_sha1 = sha1(join("", [
-      for f in fileset(var.agent_source_path, "**") :
-      filesha1("${var.agent_source_path}/${f}")
-      if !endswith(f, ".tfstate") && !startswith(f, ".terraform/") && !strcontains(f, "__pycache__")
-    ]))
+    dir_sha1 = sha1(
+      join(
+        "",
+        concat(
+          [
+            for f in fileset(var.agent_source_path, "**") :
+            filesha1("${var.agent_source_path}/${f}")
+            if !endswith(f, ".tfstate") && !startswith(f, ".terraform/") && !strcontains(f, "__pycache__")
+          ],
+          [
+            for f in fileset(local.common_source_path, "**") :
+            filesha1("${local.common_source_path}/${f}")
+            if !endswith(f, ".tfstate") && !startswith(f, ".terraform/") && !strcontains(f, "__pycache__")
+          ]
+        )
+      )
+    )
   }
 }
 
@@ -36,8 +48,59 @@ resource "docker_registry_image" "agent_push" {
 }
 
 locals {
+  common_source_path = "${dirname(var.agent_source_path)}/ioss-common"
   # Pin by digest so the Deployment pod template changes when a new image is pushed to :latest
   ioss_agent_image = "${aws_ecr_repository.agent.repository_url}@${docker_registry_image.agent_push.sha256_digest}"
+}
+
+resource "aws_iam_role" "ioss_agent_queue_worker_role" {
+  name = "ioss-agent-queue-worker-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action    = "sts:AssumeRoleWithWebIdentity"
+      Effect    = "Allow"
+      Principal = { Federated = var.oidc_provider_arn }
+      Condition = {
+        StringEquals = {
+          "${replace(var.oidc_provider_url, "https://", "")}:sub" : "system:serviceaccount:${var.namespace}:ioss-agent-queue-worker-service-account"
+        }
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "ioss_agent_queue_worker_policy" {
+  name = "ioss-agent-queue-worker-access"
+  role = aws_iam_role.ioss_agent_queue_worker_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "sqs:ReceiveMessage",
+          "sqs:DeleteMessage",
+          "sqs:ChangeMessageVisibility",
+          "sqs:GetQueueAttributes"
+        ]
+        Resource = [
+          var.agent_work_queue_arn
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "sqs:SendMessage"
+        ]
+        Resource = [
+          var.agent_results_queue_arn
+        ]
+      }
+    ]
+  })
 }
 
 resource "kubernetes_config_map" "ioss_agent" {
@@ -103,6 +166,16 @@ resource "kubernetes_service" "ioss_agent" {
       port        = 8000
       target_port = "http"
       protocol    = "TCP"
+    }
+  }
+}
+
+resource "kubernetes_service_account" "ioss_agent_queue_worker" {
+  metadata {
+    name      = "ioss-agent-queue-worker-service-account"
+    namespace = var.namespace
+    annotations = {
+      "eks.amazonaws.com/role-arn" = aws_iam_role.ioss_agent_queue_worker_role.arn
     }
   }
 }
@@ -234,6 +307,141 @@ resource "kubernetes_deployment" "ioss_agent" {
             period_seconds        = 5
             timeout_seconds       = 3
             failure_threshold     = 3
+          }
+        }
+      }
+    }
+  }
+
+  depends_on = [docker_registry_image.agent_push]
+}
+
+resource "kubernetes_deployment" "ioss_agent_queue_worker" {
+  metadata {
+    name      = "ioss-agent-queue-worker"
+    namespace = var.namespace
+    labels = {
+      app     = "ioss-agent-queue-worker"
+      version = "v1"
+    }
+  }
+
+  spec {
+    replicas = 1
+
+    selector {
+      match_labels = {
+        app = "ioss-agent-queue-worker"
+      }
+    }
+
+    template {
+      metadata {
+        labels = {
+          app     = "ioss-agent-queue-worker"
+          version = "v1"
+        }
+      }
+
+      spec {
+        service_account_name = kubernetes_service_account.ioss_agent_queue_worker.metadata[0].name
+        container {
+          name    = "ioss-agent-queue-worker"
+          image   = local.ioss_agent_image
+          command = ["python", "queue_worker.py"]
+
+          image_pull_policy = "Always"
+
+          env_from {
+            config_map_ref {
+              name = kubernetes_config_map.ioss_agent.metadata[0].name
+            }
+          }
+
+          env {
+            name = "GOOGLE_API_KEY"
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret.ioss_agent.metadata[0].name
+                key  = "GOOGLE_API_KEY"
+              }
+            }
+          }
+
+          env {
+            name = "GRAFANA_MCP_URL"
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret.ioss_agent.metadata[0].name
+                key  = "GRAFANA_MCP_URL"
+              }
+            }
+          }
+
+          env {
+            name = "LOKI_DATASOURCE_UID"
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret.ioss_agent.metadata[0].name
+                key  = "LOKI_DATASOURCE_UID"
+              }
+            }
+          }
+
+          env {
+            name = "PROMETHEUS_DATASOURCE_UID"
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret.ioss_agent.metadata[0].name
+                key  = "PROMETHEUS_DATASOURCE_UID"
+              }
+            }
+          }
+
+          env {
+            name = "KUBERNETES_MCP_URL"
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret.ioss_agent.metadata[0].name
+                key  = "KUBERNETES_MCP_URL"
+              }
+            }
+          }
+
+          env {
+            name  = "AWS_REGION"
+            value = var.region
+          }
+
+          env {
+            name  = "SQS_AGENT_WORK_QUEUE_URL"
+            value = var.agent_work_queue_url
+          }
+
+          env {
+            name  = "SQS_AGENT_RESULTS_QUEUE_URL"
+            value = var.agent_results_queue_url
+          }
+
+          env {
+            name  = "SQS_WAIT_TIME_SECONDS"
+            value = "20"
+          }
+
+          env {
+            name  = "SQS_VISIBILITY_TIMEOUT_SECONDS"
+            value = "120"
+          }
+
+          resources {
+            requests = {
+              memory = "256Mi"
+              cpu    = "100m"
+            }
+            limits = {
+              memory = "512Mi"
+              cpu    = "500m"
+            }
           }
         }
       }

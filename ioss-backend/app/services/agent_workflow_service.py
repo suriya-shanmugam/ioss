@@ -1,18 +1,21 @@
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from app.config import settings
-from app.models.schemas import (
+from ioss_common.workflow import (
     AnalyzeAgentResultMessage,
     AnalyzeDecision,
     BaseAgentResultMessage,
     ExecuteAgentResultMessage,
     ExecuteDecision,
-    GrafanaWebhook,
     IncidentStatus,
-    IncidentStepState,
     VerifyAgentResultMessage,
     VerifyDecision,
+)
+
+from app.config import settings
+from app.models.schemas import (
+    GrafanaWebhook,
+    IncidentStepState,
 )
 from app.services.agent_queue_service import enqueue_agent_work
 from app.services.incident_service import (
@@ -281,11 +284,16 @@ def queue_existing_step(
     attempt: int,
     config=settings,
 ):
+    step = get_incident_step(step_id)
+    if not step:
+        raise ValueError(f"Step not found for queue dispatch: {step_id}")
+
     message_id = enqueue_agent_work(
         incident_id,
         step_id,
         status,
         attempt=attempt,
+        input_payload=step.input_payload,
         config=config,
     )
     update_incident_step(

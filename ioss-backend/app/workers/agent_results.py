@@ -1,11 +1,12 @@
 import time
 
+from ioss_common.sqs import get_sqs_client
+
 from app.config import settings
 from app.services.agent_workflow_service import (
     _validate_agent_result_message,
     process_agent_result_message,
 )
-from app.services.sqs_service import get_sqs_client
 
 
 def _process_message(message: dict) -> None:

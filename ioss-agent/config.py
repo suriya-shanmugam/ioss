@@ -37,12 +37,20 @@ class ModelConfig:
 class AppConfig:
     """Main application configuration."""
 
+    aws_region: str
+    aws_access_key_id: Optional[str]
+    aws_secret_access_key: Optional[str]
     grafana: GrafanaConfig
     kubernetes: KubernetesConfig
     model: ModelConfig
     log_service_name: str
     log_query_limit: int
+    log_level: str
     remediation_namespace: str
+    sqs_agent_work_queue_url: Optional[str]
+    sqs_agent_results_queue_url: Optional[str]
+    sqs_wait_time_seconds: int
+    sqs_visibility_timeout_seconds: int
 
 
 def load_config() -> AppConfig:
@@ -91,12 +99,20 @@ def load_config() -> AppConfig:
     )
 
     return AppConfig(
+        aws_region=os.getenv("AWS_REGION", "us-east-1"),
+        aws_access_key_id=os.getenv("AWS_ACCESS_KEY_ID") or None,
+        aws_secret_access_key=os.getenv("AWS_SECRET_ACCESS_KEY") or None,
         grafana=grafana_config,
         kubernetes=kubernetes_config,
         model=model_config,
         log_service_name=os.getenv("LOG_SERVICE_NAME", "python-log-service"),
         log_query_limit=int(os.getenv("LOG_QUERY_LIMIT", "5")),
+        log_level=os.getenv("LOG_LEVEL", "INFO"),
         remediation_namespace=os.getenv("REMEDIATION_NAMESPACE", "online-boutique"),
+        sqs_agent_work_queue_url=os.getenv("SQS_AGENT_WORK_QUEUE_URL") or None,
+        sqs_agent_results_queue_url=os.getenv("SQS_AGENT_RESULTS_QUEUE_URL") or None,
+        sqs_wait_time_seconds=int(os.getenv("SQS_WAIT_TIME_SECONDS", "20")),
+        sqs_visibility_timeout_seconds=int(os.getenv("SQS_VISIBILITY_TIMEOUT_SECONDS", "120")),
     )
 
 

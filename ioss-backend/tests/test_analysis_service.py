@@ -2,8 +2,8 @@ from unittest.mock import Mock
 
 import httpx
 import pytest
+from ioss_common.workflow import IncidentStatus
 
-from app.models.schemas import IncidentStatus
 from app.services import analysis_service
 
 

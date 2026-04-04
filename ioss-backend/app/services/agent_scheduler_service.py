@@ -1,10 +1,11 @@
 from datetime import datetime, timezone
 
 from boto3.dynamodb.conditions import Attr
+from ioss_common.workflow import IncidentStatus
 
 from app.config import settings
 from app.db.dynamo import get_incident_steps_table
-from app.models.schemas import IncidentStatus, IncidentStep, IncidentStepState
+from app.models.schemas import IncidentStep, IncidentStepState
 from app.services.agent_workflow_service import queue_existing_step
 from app.services.incident_service import get_incident_detail, update_incident_status
 from app.services.incident_step_service import update_incident_step
