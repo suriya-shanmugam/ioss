@@ -97,6 +97,22 @@ class AgentServiceResponse(BaseModel):
     updated_at: Optional[str] = None
 
 
+class IncidentStep(BaseModel):
+    step_id: str
+    incident_id: str
+    state: IncidentStepState
+    attempt: int
+    max_attempts: int
+    next_run_at: Optional[str] = None
+    input_payload: Dict[str, Any] = Field(default_factory=dict)
+    result_payload: Optional[Dict[str, Any]] = None
+    error_payload: Optional[Dict[str, Any]] = None
+    claimed_until: Optional[str] = None
+    worker_message_id: Optional[str] = None
+    created_at: str
+    updated_at: Optional[str] = None
+
+
 class IncidentDetail(BaseModel):
     incident_id: str
     created_at: str
@@ -112,22 +128,7 @@ class IncidentDetail(BaseModel):
     insights: List[InsightItem] = Field(default_factory=list)
     actions: List[ActionItem] = Field(default_factory=list)
     resolution_summary: Optional[str] = ""
-
-
-class IncidentStep(BaseModel):
-    step_id: str
-    incident_id: str
-    state: IncidentStepState
-    attempt: int
-    max_attempts: int
-    next_run_at: Optional[str] = None
-    input_payload: Dict[str, Any] = Field(default_factory=dict)
-    result_payload: Optional[Dict[str, Any]] = None
-    error_payload: Optional[Dict[str, Any]] = None
-    claimed_until: Optional[str] = None
-    worker_message_id: Optional[str] = None
-    created_at: str
-    updated_at: Optional[str] = None
+    steps: List[IncidentStep] = Field(default_factory=list)
 
 
 class UserProfile(BaseModel):

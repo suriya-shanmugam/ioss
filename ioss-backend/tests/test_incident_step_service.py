@@ -61,3 +61,46 @@ def test_get_incident_step_returns_item(monkeypatch):
         created_at="2026-04-03T18:00:00Z",
         updated_at="2026-04-03T18:00:00Z",
     )
+
+
+def test_list_incident_steps_returns_sorted_steps(monkeypatch):
+    table = Mock()
+    table.scan.return_value = {
+        "Items": [
+            {
+                "step_id": "step-2",
+                "incident_id": "inc-123",
+                "state": "completed",
+                "attempt": 1,
+                "max_attempts": 3,
+                "next_run_at": None,
+                "input_payload": {},
+                "result_payload": None,
+                "error_payload": None,
+                "claimed_until": None,
+                "worker_message_id": None,
+                "created_at": "2026-04-03T18:05:00Z",
+                "updated_at": "2026-04-03T18:05:00Z",
+            },
+            {
+                "step_id": "step-1",
+                "incident_id": "inc-123",
+                "state": "queued",
+                "attempt": 1,
+                "max_attempts": 3,
+                "next_run_at": None,
+                "input_payload": {},
+                "result_payload": None,
+                "error_payload": None,
+                "claimed_until": None,
+                "worker_message_id": None,
+                "created_at": "2026-04-03T18:00:00Z",
+                "updated_at": "2026-04-03T18:00:00Z",
+            },
+        ]
+    }
+    monkeypatch.setattr(incident_step_service, "get_incident_steps_table", Mock(return_value=table))
+
+    steps = incident_step_service.list_incident_steps("inc-123")
+
+    assert [step.step_id for step in steps] == ["step-1", "step-2"]

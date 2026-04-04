@@ -9,6 +9,7 @@ from ioss_common.workflow import IncidentStatus
 
 from app.db.dynamo import get_incidents_table
 from app.models.schemas import GrafanaWebhook
+from app.services.incident_step_service import list_incident_steps
 
 
 # --- HELPER: Pagination Token Handling ---
@@ -294,6 +295,10 @@ def get_incident_detail(incident_id: str) -> dict:
         incidents_table = get_incidents_table()
         response = incidents_table.get_item(Key={"incident_id": incident_id})
         item = response.get("Item")
+        if item:
+            item["steps"] = [
+                step.model_dump(mode="json") for step in list_incident_steps(incident_id)
+            ]
         return item
     except Exception as e:
         print(f"[DB Error] Get Detail failed: {e}")

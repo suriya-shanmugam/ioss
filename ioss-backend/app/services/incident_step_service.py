@@ -2,6 +2,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
+from boto3.dynamodb.conditions import Attr
+
 from app.db.dynamo import get_incident_steps_table
 from app.models.schemas import IncidentStep, IncidentStepState
 
@@ -43,6 +45,13 @@ def get_incident_step(step_id: str) -> IncidentStep | None:
     if not item:
         return None
     return IncidentStep.model_validate(item)
+
+
+def list_incident_steps(incident_id: str) -> list[IncidentStep]:
+    response = get_incident_steps_table().scan(FilterExpression=Attr("incident_id").eq(incident_id))
+    items = response.get("Items", [])
+    steps = [IncidentStep.model_validate(item) for item in items]
+    return sorted(steps, key=lambda step: step.created_at)
 
 
 def update_incident_step(

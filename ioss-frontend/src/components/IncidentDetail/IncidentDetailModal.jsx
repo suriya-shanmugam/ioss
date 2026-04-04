@@ -1,5 +1,12 @@
-import React from 'react'
-import { X, Lightbulb, Terminal, Loader2 } from 'lucide-react'
+import React, { useState } from 'react'
+import {
+  X,
+  Lightbulb,
+  Terminal,
+  Loader2,
+  ChevronDown,
+  ChevronRight,
+} from 'lucide-react'
 import Badge from '../UI/Badge'
 import InsightItem from './InsightItem'
 import ActionItem from './ActionItem'
@@ -9,8 +16,11 @@ import ErrorMessage from '../UI/ErrorMessage'
 import { formatDate } from '../../utils/dateFormatter'
 import { useIncidentDetail } from '../../hooks/useIncidents'
 
+const formatPayload = (payload) => JSON.stringify(payload, null, 2)
+
 const IncidentDetailModal = ({ incidentId, onClose }) => {
   const { incident, loading, error } = useIncidentDetail(incidentId)
+  const [stepsExpanded, setStepsExpanded] = useState(false)
 
   if (loading) {
     return (
@@ -50,6 +60,7 @@ const IncidentDetailModal = ({ incidentId, onClose }) => {
     insights,
     actions,
     resolution_summary,
+    steps,
     created_at,
     updated_at,
   } = incident
@@ -188,6 +199,96 @@ const IncidentDetailModal = ({ incidentId, onClose }) => {
             <span>Created: {formatDate(created_at)}</span>
             <span>Updated: {formatDate(updated_at)}</span>
           </div>
+
+          {steps && steps.length > 0 && (
+            <section className="mt-6">
+              <button
+                type="button"
+                onClick={() => setStepsExpanded((expanded) => !expanded)}
+                className="flex w-full items-center justify-between rounded-lg border border-gray-200 bg-white px-4 py-3 text-left hover:bg-gray-50 transition-colors"
+              >
+                <div className="flex items-center gap-2">
+                  <Loader2 className="text-indigo-600" size={20} />
+                  <h3 className="text-lg font-bold text-gray-900">
+                    Incident Steps
+                  </h3>
+                  <span className="text-sm text-gray-500">
+                    ({steps.length})
+                  </span>
+                </div>
+                {stepsExpanded ? (
+                  <ChevronDown className="text-gray-500" size={18} />
+                ) : (
+                  <ChevronRight className="text-gray-500" size={18} />
+                )}
+              </button>
+
+              {stepsExpanded && (
+                <div className="mt-4 space-y-4">
+                  {steps.map((step) => (
+                    <div
+                      key={step.step_id}
+                      className="bg-white rounded-lg border border-gray-200 p-4"
+                    >
+                      <div className="flex flex-wrap items-center gap-3 mb-3">
+                        <span className="font-mono text-sm text-gray-900">
+                          {step.step_id}
+                        </span>
+                        <Badge variant={step.state}>{step.state}</Badge>
+                        <span className="text-sm text-gray-500">
+                          Attempt {step.attempt} / {step.max_attempts}
+                        </span>
+                      </div>
+                      <div className="grid gap-2 text-sm text-gray-600 mb-3 md:grid-cols-2">
+                        <span>Created: {formatDate(step.created_at)}</span>
+                        {step.updated_at && (
+                          <span>Updated: {formatDate(step.updated_at)}</span>
+                        )}
+                        {step.claimed_until && (
+                          <span>
+                            Claimed Until: {formatDate(step.claimed_until)}
+                          </span>
+                        )}
+                        {step.next_run_at && (
+                          <span>Next Run: {formatDate(step.next_run_at)}</span>
+                        )}
+                      </div>
+                      <div className="space-y-3">
+                        <div>
+                          <h4 className="text-sm font-semibold text-gray-900 mb-1">
+                            Input
+                          </h4>
+                          <pre className="bg-gray-50 rounded-md p-3 text-xs text-gray-700 overflow-x-auto">
+                            {formatPayload(step.input_payload)}
+                          </pre>
+                        </div>
+                        {step.result_payload && (
+                          <div>
+                            <h4 className="text-sm font-semibold text-gray-900 mb-1">
+                              Result
+                            </h4>
+                            <pre className="bg-green-50 rounded-md p-3 text-xs text-gray-700 overflow-x-auto">
+                              {formatPayload(step.result_payload)}
+                            </pre>
+                          </div>
+                        )}
+                        {step.error_payload && (
+                          <div>
+                            <h4 className="text-sm font-semibold text-gray-900 mb-1">
+                              Error
+                            </h4>
+                            <pre className="bg-red-50 rounded-md p-3 text-xs text-gray-700 overflow-x-auto">
+                              {formatPayload(step.error_payload)}
+                            </pre>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
         </div>
       </div>
     </div>
