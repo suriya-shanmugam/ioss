@@ -43,3 +43,18 @@ output "ioss_agent_public_url" {
   description = "Public URL when ioss_agent_create_public_ingress is true"
   value       = module.ioss_agent.public_url
 }
+
+output "ioss_incident_steps_table_name" {
+  description = "DynamoDB table name for incident workflow steps."
+  value       = module.ioss.incident_steps_table_name
+}
+
+output "ioss_agent_work_queue_url" {
+  description = "SQS queue URL for backend -> agent work dispatch."
+  value       = module.ioss.agent_work_queue_url
+}
+
+output "ioss_agent_results_queue_url" {
+  description = "SQS queue URL for agent -> backend result ingestion."
+  value       = module.ioss.agent_results_queue_url
+}
