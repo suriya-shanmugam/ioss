@@ -64,6 +64,7 @@ class IncidentSummary(BaseModel):
     alert_name: str
     severity: str
     grafana_metadata: Dict[str, Any]  # Included as per DB format request
+    workflow_cycle_count: int = 1
     last_step_summary: Optional[str] = None
     last_error: Optional[str] = None
 
@@ -121,6 +122,7 @@ class IncidentDetail(BaseModel):
     alert_name: str
     severity: str
     grafana_metadata: Dict[str, Any]
+    workflow_cycle_count: int = 1
     last_step_summary: Optional[str] = None
     last_error: Optional[str] = None
 

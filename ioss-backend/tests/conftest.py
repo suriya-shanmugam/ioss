@@ -35,6 +35,7 @@ def sample_incident():
             "labels": {"alertname": "HighCPUUsage", "severity": "critical"},
             "annotations": {"summary": "CPU usage is high"},
         },
+        "workflow_cycle_count": 1,
         "last_step_summary": "",
         "last_error": "",
         "insights": [],

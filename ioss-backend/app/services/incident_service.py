@@ -68,6 +68,7 @@ def create_incident_in_db(webhook: GrafanaWebhook) -> str:
                 "labels": main_alert.labels.model_dump(),
                 "annotations": main_alert.annotations.model_dump(),
             },
+            "workflow_cycle_count": 1,
             "last_step_summary": "",
             "last_error": "",
             "insights": [],
@@ -142,6 +143,7 @@ def update_incident_status(
     incident_id: str,
     *,
     status: str | IncidentStatus | None = None,
+    workflow_cycle_count: int | None = None,
     last_step_summary: str | None = None,
     resolution_summary: str | None = None,
     last_error: str | None = None,
@@ -157,6 +159,10 @@ def update_incident_status(
             names["#status"] = "status"
             updates.append("#status = :status")
             values[":status"] = status.value if isinstance(status, IncidentStatus) else status
+
+        if workflow_cycle_count is not None:
+            updates.append("workflow_cycle_count = :workflow_cycle_count")
+            values[":workflow_cycle_count"] = workflow_cycle_count
 
         if last_step_summary is not None:
             updates.append("last_step_summary = :last_step_summary")
@@ -281,7 +287,7 @@ def list_incidents(status: str = None, limit: int = 10, next_token: str = None) 
     scan_params = {
         "Limit": limit,
         "ProjectionExpression": (
-            "incident_id, created_at, updated_at, #s, alert_name, severity, "
+            "incident_id, created_at, updated_at, #s, alert_name, severity, workflow_cycle_count, "
             "grafana_metadata, last_step_summary, last_error"
         ),
         "ExpressionAttributeNames": {"#s": "status"},

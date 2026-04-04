@@ -30,6 +30,7 @@ def test_create_incident_in_db_writes_expected_item(sample_webhook, monkeypatch)
     assert item["status"] == IncidentStatus.NEW.value
     assert item["alert_name"] == "HighCPUUsage"
     assert item["severity"] == "critical"
+    assert item["workflow_cycle_count"] == 1
     assert item["last_step_summary"] == ""
     assert item["last_error"] == ""
     assert item["grafana_metadata"]["labels"]["namespace"] == "payments"

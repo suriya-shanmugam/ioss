@@ -30,6 +30,8 @@ from app.services.incident_step_service import (
     update_incident_step,
 )
 
+MAX_ANALYSIS_CYCLES = 3
+
 
 def _retry_time(seconds: int = 60) -> str:
     return (
@@ -227,6 +229,18 @@ def process_agent_result_message(message: BaseAgentResultMessage | dict):
                 last_error="",
             )
         elif decision is VerifyDecision.REANALYZE:
+            next_cycle_count = int(incident.get("workflow_cycle_count", 1)) + 1
+            if next_cycle_count > MAX_ANALYSIS_CYCLES:
+                update_incident_status(
+                    incident_id,
+                    status=IncidentStatus.ESCALATED,
+                    workflow_cycle_count=int(incident.get("workflow_cycle_count", 1)),
+                    last_step_summary=summary,
+                    last_error=(
+                        f"Reached maximum analysis cycles ({MAX_ANALYSIS_CYCLES}) without resolution."
+                    ),
+                )
+                return
             next_status = IncidentStatus.ANALYZING
             next_input = {"status": next_status.value, "verification": result_payload}
             _create_and_queue_followup_step(
@@ -234,6 +248,7 @@ def process_agent_result_message(message: BaseAgentResultMessage | dict):
                 next_status,
                 next_input,
                 last_step_summary=summary,
+                workflow_cycle_count=next_cycle_count,
             )
         elif decision is VerifyDecision.ESCALATE:
             update_incident_status(
@@ -271,6 +286,7 @@ def _create_and_queue_followup_step(
     input_payload: dict[str, Any],
     *,
     last_step_summary: str,
+    workflow_cycle_count: int | None = None,
 ):
     step_id = create_incident_step(incident_id, input_payload=input_payload)
     queue_existing_step(
@@ -283,6 +299,7 @@ def _create_and_queue_followup_step(
     update_incident_status(
         incident_id,
         status=status,
+        workflow_cycle_count=workflow_cycle_count,
         last_step_summary=last_step_summary,
         last_error="",
     )

@@ -356,3 +356,110 @@ def test_process_agent_result_message_moves_executing_to_verifying(monkeypatch):
         },
         last_step_summary="Restart finished",
     )
+
+
+def test_process_agent_result_message_reanalyze_increments_workflow_cycle_count(monkeypatch):
+    monkeypatch.setattr(
+        agent_workflow_service,
+        "get_incident_detail",
+        Mock(
+            return_value={
+                "incident_id": "inc-123",
+                "status": "verifying",
+                "workflow_cycle_count": 1,
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        agent_workflow_service,
+        "get_incident_step",
+        Mock(return_value=_step()),
+    )
+    update_step = Mock()
+    create_followup = Mock()
+    monkeypatch.setattr(agent_workflow_service, "update_incident_step", update_step)
+    monkeypatch.setattr(agent_workflow_service, "_create_and_queue_followup_step", create_followup)
+
+    from ioss_common.workflow import VerifyAgentResultMessage
+
+    agent_workflow_service.process_agent_result_message(
+        VerifyAgentResultMessage.model_validate(
+            {
+                "incident_id": "inc-123",
+                "step_id": "step-123",
+                "status": "verifying",
+                "attempt": 1,
+                "result_status": "completed",
+                "result_payload": {
+                    "summary": "Issue persists after verification",
+                    "decision": "reanalyze",
+                },
+            }
+        )
+    )
+
+    create_followup.assert_called_once_with(
+        "inc-123",
+        IncidentStatus.ANALYZING,
+        {
+            "status": "analyzing",
+            "verification": {
+                "summary": "Issue persists after verification",
+                "decision": "reanalyze",
+            },
+        },
+        last_step_summary="Issue persists after verification",
+        workflow_cycle_count=2,
+    )
+
+
+def test_process_agent_result_message_escalates_when_analysis_cycle_limit_reached(monkeypatch):
+    monkeypatch.setattr(
+        agent_workflow_service,
+        "get_incident_detail",
+        Mock(
+            return_value={
+                "incident_id": "inc-123",
+                "status": "verifying",
+                "workflow_cycle_count": 3,
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        agent_workflow_service,
+        "get_incident_step",
+        Mock(return_value=_step()),
+    )
+    update_step = Mock()
+    update_incident = Mock()
+    create_followup = Mock()
+    monkeypatch.setattr(agent_workflow_service, "update_incident_step", update_step)
+    monkeypatch.setattr(agent_workflow_service, "update_incident_status", update_incident)
+    monkeypatch.setattr(agent_workflow_service, "_create_and_queue_followup_step", create_followup)
+
+    from ioss_common.workflow import VerifyAgentResultMessage
+
+    agent_workflow_service.process_agent_result_message(
+        VerifyAgentResultMessage.model_validate(
+            {
+                "incident_id": "inc-123",
+                "step_id": "step-123",
+                "status": "verifying",
+                "attempt": 1,
+                "result_status": "completed",
+                "result_payload": {
+                    "summary": "Issue still unresolved after multiple cycles",
+                    "decision": "reanalyze",
+                },
+            }
+        )
+    )
+
+    create_followup.assert_not_called()
+    update_incident.assert_called_once_with(
+        "inc-123",
+        status=IncidentStatus.ESCALATED,
+        workflow_cycle_count=3,
+        last_step_summary="Issue still unresolved after multiple cycles",
+        last_error="Reached maximum analysis cycles (3) without resolution.",
+    )
