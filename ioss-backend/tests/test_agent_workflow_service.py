@@ -36,6 +36,11 @@ def test_enqueue_incident_for_analysis_creates_step_and_updates_incident(
     sample_webhook, stub_config, monkeypatch
 ):
     monkeypatch.setattr(
+        agent_workflow_service,
+        "find_active_incident_by_fingerprint",
+        Mock(return_value=None),
+    )
+    monkeypatch.setattr(
         agent_workflow_service, "create_incident_in_db", Mock(return_value="inc-123")
     )
     monkeypatch.setattr(
@@ -64,6 +69,49 @@ def test_enqueue_incident_for_analysis_creates_step_and_updates_incident(
         last_step_summary="Analysis queued.",
         last_error="",
     )
+
+
+def test_enqueue_incident_for_analysis_ignores_non_firing_webhook(
+    sample_webhook, stub_config, monkeypatch
+):
+    payload = sample_webhook.model_copy(deep=True)
+    payload.status = "resolved"
+
+    create_incident = Mock()
+    monkeypatch.setattr(agent_workflow_service, "create_incident_in_db", create_incident)
+
+    incident_id = agent_workflow_service.enqueue_incident_for_analysis(payload, config=stub_config)
+
+    assert incident_id is None
+    create_incident.assert_not_called()
+
+
+def test_enqueue_incident_for_analysis_reuses_existing_fingerprint_match(
+    sample_webhook, stub_config, monkeypatch
+):
+    monkeypatch.setattr(
+        agent_workflow_service,
+        "find_active_incident_by_fingerprint",
+        Mock(return_value={"incident_id": "inc-existing"}),
+    )
+    create_incident = Mock()
+    create_step = Mock()
+    queue_existing = Mock()
+    update_incident = Mock()
+    monkeypatch.setattr(agent_workflow_service, "create_incident_in_db", create_incident)
+    monkeypatch.setattr(agent_workflow_service, "create_incident_step", create_step)
+    monkeypatch.setattr(agent_workflow_service, "queue_existing_step", queue_existing)
+    monkeypatch.setattr(agent_workflow_service, "update_incident_status", update_incident)
+
+    incident_id = agent_workflow_service.enqueue_incident_for_analysis(
+        sample_webhook, config=stub_config
+    )
+
+    assert incident_id == "inc-existing"
+    create_incident.assert_not_called()
+    create_step.assert_not_called()
+    queue_existing.assert_not_called()
+    update_incident.assert_not_called()
 
 
 def test_process_agent_result_message_moves_analyzing_to_executing(monkeypatch):

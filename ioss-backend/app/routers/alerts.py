@@ -58,6 +58,11 @@ async def handle_alert(payload: GrafanaWebhook):
     """
     try:
         incident_id = enqueue_incident_for_analysis(payload)
+        if incident_id is None:
+            return {
+                "message": "Alert ignored",
+                "status": "ignored",
+            }
         enqueue_incident_email_notification(incident_id)
 
         return {

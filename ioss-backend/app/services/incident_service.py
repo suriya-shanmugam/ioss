@@ -3,7 +3,7 @@ import json
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from boto3.dynamodb.conditions import Key
+from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 from ioss_common.workflow import IncidentStatus
 
@@ -42,6 +42,14 @@ def _lease_expiry_iso(lease_seconds: int) -> str:
     )
 
 
+ACTIVE_INCIDENT_STATUSES = {
+    IncidentStatus.NEW.value,
+    IncidentStatus.ANALYZING.value,
+    IncidentStatus.EXECUTING.value,
+    IncidentStatus.VERIFYING.value,
+}
+
+
 # --- WRITE FUNCTIONS ---
 def create_incident_in_db(webhook: GrafanaWebhook) -> str:
     try:
@@ -73,6 +81,22 @@ def create_incident_in_db(webhook: GrafanaWebhook) -> str:
     except Exception as e:
         print(f"[DB Error] Create failed: {e}")
         raise e
+
+
+def find_active_incident_by_fingerprint(fingerprint: str | None) -> dict | None:
+    if not fingerprint:
+        return None
+
+    incidents_table = get_incidents_table()
+    response = incidents_table.scan(
+        FilterExpression=Attr("grafana_metadata.fingerprint").eq(fingerprint)
+        & Attr("status").is_in(list(ACTIVE_INCIDENT_STATUSES))
+    )
+    items = response.get("Items", [])
+    if not items:
+        return None
+
+    return max(items, key=lambda item: item.get("updated_at") or item.get("created_at") or "")
 
 
 def update_incident_analysis(

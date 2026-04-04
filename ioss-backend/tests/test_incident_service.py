@@ -35,6 +35,35 @@ def test_create_incident_in_db_writes_expected_item(sample_webhook, monkeypatch)
     assert item["grafana_metadata"]["labels"]["namespace"] == "payments"
 
 
+def test_find_active_incident_by_fingerprint_returns_newest_active_match(monkeypatch):
+    table = Mock()
+    table.scan.return_value = {
+        "Items": [
+            {
+                "incident_id": "inc-older",
+                "status": IncidentStatus.ANALYZING.value,
+                "created_at": "2026-04-03T10:00:00Z",
+            },
+            {
+                "incident_id": "inc-newer",
+                "status": IncidentStatus.EXECUTING.value,
+                "updated_at": "2026-04-03T11:00:00Z",
+                "created_at": "2026-04-03T09:00:00Z",
+            },
+        ]
+    }
+    monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
+
+    incident = incident_service.find_active_incident_by_fingerprint("abc123")
+
+    assert incident["incident_id"] == "inc-newer"
+    table.scan.assert_called_once()
+
+
+def test_find_active_incident_by_fingerprint_returns_none_without_fingerprint():
+    assert incident_service.find_active_incident_by_fingerprint(None) is None
+
+
 def test_update_incident_analysis_updates_expected_fields(monkeypatch):
     table = Mock()
     monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))

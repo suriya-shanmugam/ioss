@@ -20,6 +20,7 @@ from app.models.schemas import (
 from app.services.agent_queue_service import enqueue_agent_work
 from app.services.incident_service import (
     create_incident_in_db,
+    find_active_incident_by_fingerprint,
     get_incident_detail,
     update_incident_status,
 )
@@ -42,7 +43,18 @@ def _lease_expiry(seconds: int) -> str:
     )
 
 
-def enqueue_incident_for_analysis(payload: GrafanaWebhook, config=settings) -> str:
+def enqueue_incident_for_analysis(payload: GrafanaWebhook, config=settings) -> str | None:
+    if payload.status != "firing":
+        return None
+
+    main_alert = payload.alerts[0]
+    if main_alert.status != "firing":
+        return None
+
+    existing_incident = find_active_incident_by_fingerprint(main_alert.fingerprint)
+    if existing_incident:
+        return existing_incident["incident_id"]
+
     incident_id = create_incident_in_db(payload)
     step_id = create_incident_step(
         incident_id,
