@@ -31,6 +31,7 @@ class ModelConfig:
     supervisor_model: str
     worker_model: str
     temperature: float
+    max_retries: int
 
 
 @dataclass
@@ -68,6 +69,7 @@ def load_config() -> AppConfig:
         - WORKER_MODEL: Model name for workers (default: gemini-2.0-flash)
         - KUBERNETES_MODEL: Model name for Kubernetes (default: gemini-2.5-flash)
         - MODEL_TEMPERATURE: Temperature for LLM (default: 0)
+        - MODEL_MAX_RETRIES: Max Gemini client retries per request (default: 3)
         - LOG_SERVICE_NAME: Service name to query logs for (default: sample-logger)
         - LOG_QUERY_LIMIT: Default limit for log queries (default: 5)
         - REMEDIATION_NAMESPACE: Default namespace allowed for mutating Kubernetes tools when remediate=true (default: online-boutique)
@@ -96,6 +98,7 @@ def load_config() -> AppConfig:
         supervisor_model=os.getenv("SUPERVISOR_MODEL", "gemini-3.1-flash-lite-preview"),
         worker_model=os.getenv("WORKER_MODEL", "gemini-2.5-flash"),
         temperature=float(os.getenv("MODEL_TEMPERATURE", "0")),
+        max_retries=int(os.getenv("MODEL_MAX_RETRIES", "3")),
     )
 
     return AppConfig(

@@ -275,6 +275,7 @@ curl "$PORTAL_URL/simulate-traffic?count=20"
 | `GOOGLE_API_KEY` | Yes | - | Google API key for Gemini |
 | `SUPERVISOR_MODEL` | No | `gemini-2.5-flash` | LLM for supervisor |
 | `WORKER_MODEL` | No | `gemini-2.0-flash` | LLM for workers |
+| `MODEL_MAX_RETRIES` | No | `3` | Max Gemini client retries per request |
 | `LOG_SERVICE_NAME` | No | `python-log-service` | Default service name |
 | `LOG_QUERY_LIMIT` | No | `5` | Default log query limit |
 | `LOG_LEVEL` | No | `INFO` | Logging level |
@@ -321,5 +322,4 @@ MIT
 2. Create a feature branch
 3. Make your changes
 4. Submit a pull request
-
 

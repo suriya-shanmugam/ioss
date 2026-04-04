@@ -20,6 +20,7 @@ def get_worker_llm() -> ChatGoogleGenerativeAI:
     return ChatGoogleGenerativeAI(
         model=config.model.worker_model,
         temperature=config.model.temperature,
+        max_retries=config.model.max_retries,
     )
 
 
@@ -29,6 +30,7 @@ def get_supervisor_llm() -> ChatGoogleGenerativeAI:
     return ChatGoogleGenerativeAI(
         model=config.model.supervisor_model,
         temperature=config.model.temperature,
+        max_retries=config.model.max_retries,
     )
 
 
