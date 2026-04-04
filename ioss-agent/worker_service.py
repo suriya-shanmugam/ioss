@@ -9,10 +9,12 @@ from analysis_runner import (
     build_context_from_input,
     build_execution_task,
     build_verification_task,
+    get_execution_payload,
     run_graph_task,
 )
 from ioss_common.workflow import (
     AgentResultErrorPayload,
+    AgentResultStatus,
     AgentWorkMessage,
     AnalyzeAgentResultMessage,
     AnalyzeResultPayload,
@@ -81,7 +83,7 @@ Rules:
         status=IncidentStatus.ANALYZING,
         attempt=message.attempt,
         dispatch_id=message.dispatch_id,
-        result_status="completed",
+        result_status=AgentResultStatus.COMPLETED,
         worker_id=worker_id,
         started_at=started_at,
         finished_at=_now_iso(),
@@ -99,8 +101,7 @@ Rules:
 async def _process_execute(
     message: AgentWorkMessage, worker_id: str, started_at: str
 ) -> ExecuteAgentResultMessage:
-    analysis = message.input_payload.get("analysis") or {}
-    execution_payload = analysis.get("execution_payload")
+    execution_payload = get_execution_payload(message.input_payload)
     if not execution_payload:
         raise ValueError("execution stage requires analysis.execution_payload")
 
@@ -137,7 +138,7 @@ Rules:
         status=IncidentStatus.EXECUTING,
         attempt=message.attempt,
         dispatch_id=message.dispatch_id,
-        result_status="completed",
+        result_status=AgentResultStatus.COMPLETED,
         worker_id=worker_id,
         started_at=started_at,
         finished_at=_now_iso(),
@@ -182,7 +183,7 @@ Rules:
         status=IncidentStatus.VERIFYING,
         attempt=message.attempt,
         dispatch_id=message.dispatch_id,
-        result_status="completed",
+        result_status=AgentResultStatus.COMPLETED,
         worker_id=worker_id,
         started_at=started_at,
         finished_at=_now_iso(),
@@ -215,7 +216,7 @@ def _build_failed_result(
         "status": message.status,
         "attempt": message.attempt,
         "dispatch_id": message.dispatch_id,
-        "result_status": "failed",
+        "result_status": AgentResultStatus.FAILED,
         "worker_id": worker_id,
         "started_at": started_at,
         "finished_at": _now_iso(),

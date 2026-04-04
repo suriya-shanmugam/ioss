@@ -1,3 +1,5 @@
+from typing import Any
+
 from ioss_common.sqs import get_sqs_client
 from ioss_common.workflow import AgentWorkMessage, IncidentStatus
 
@@ -10,7 +12,7 @@ def enqueue_agent_work(
     status: str | IncidentStatus,
     attempt: int,
     dispatch_id: str,
-    input_payload: dict | None = None,
+    input_payload: Any | None = None,
     config=settings,
 ) -> str | None:
     if not config.SQS_AGENT_WORK_QUEUE_URL:

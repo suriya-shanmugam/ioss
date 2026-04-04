@@ -3,8 +3,11 @@ from unittest.mock import Mock
 
 from ioss_common.workflow import (
     AnalyzeAgentResultMessage,
+    AnalyzeStepInput,
     ExecuteAgentResultMessage,
+    ExecuteStepInput,
     IncidentStatus,
+    VerifyStepInput,
 )
 
 from app.models.schemas import (
@@ -174,17 +177,20 @@ def test_process_agent_result_message_moves_analyzing_to_executing(monkeypatch):
     create_followup.assert_called_once_with(
         "inc-123",
         IncidentStatus.EXECUTING,
-        {
-            "status": "executing",
-            "analysis": {
-                "summary": "Need restart",
-                "decision": "execute",
-                "execution_payload": {
-                    "action_type": "restart_deployment",
-                    "params": {"deployment_name": "api"},
+        ExecuteStepInput.model_validate(
+            {
+                "status": "executing",
+                "analysis": {
+                    "summary": "Need restart",
+                    "decision": "execute",
+                    "execution_payload": {
+                        "action_type": "restart_deployment",
+                        "params": {"deployment_name": "api"},
+                    },
                 },
-            },
-        },
+                "workflow_cycle_count": 1,
+            }
+        ),
         last_step_summary="Need restart",
     )
 
@@ -380,13 +386,16 @@ def test_process_agent_result_message_moves_executing_to_verifying(monkeypatch):
     create_followup.assert_called_once_with(
         "inc-123",
         IncidentStatus.VERIFYING,
-        {
-            "status": "verifying",
-            "execution": {
-                "summary": "Restart finished",
-                "decision": "verify",
-            },
-        },
+        VerifyStepInput.model_validate(
+            {
+                "status": "verifying",
+                "execution": {
+                    "summary": "Restart finished",
+                    "decision": "verify",
+                },
+                "workflow_cycle_count": 1,
+            }
+        ),
         last_step_summary="Restart finished",
     )
 
@@ -438,13 +447,20 @@ def test_process_agent_result_message_reanalyze_increments_workflow_cycle_count(
     create_followup.assert_called_once_with(
         "inc-123",
         IncidentStatus.ANALYZING,
-        {
-            "status": "analyzing",
-            "verification": {
-                "summary": "Issue persists after verification",
-                "decision": "reanalyze",
-            },
-        },
+        AnalyzeStepInput.model_validate(
+            {
+                "status": "analyzing",
+                "alert": {
+                    "workflow_cycle_count": 2,
+                    "verification": {
+                        "summary": "Issue persists after verification",
+                        "decision": "reanalyze",
+                    },
+                },
+                "workflow_cycle_count": 2,
+                "trigger_reason": "verification_reanalyze",
+            }
+        ),
         last_step_summary="Issue persists after verification",
         workflow_cycle_count=2,
     )

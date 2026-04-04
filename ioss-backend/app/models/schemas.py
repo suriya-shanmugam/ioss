@@ -1,7 +1,16 @@
 from enum import StrEnum
 from typing import Any, Dict, List, Optional
 
-from ioss_common.workflow import IncidentStatus
+from ioss_common.workflow import (
+    AgentResultErrorPayload,
+    AnalyzeResultPayload,
+    ExecuteResultPayload,
+    IncidentStatus,
+    StepInputPayload,
+    StepResultPayload,
+    VerifyResultPayload,
+    validate_step_input_payload,
+)
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
@@ -106,14 +115,49 @@ class IncidentStep(BaseModel):
     attempt: int
     max_attempts: int
     next_run_at: Optional[str] = None
-    input_payload: Dict[str, Any] = Field(default_factory=dict)
-    result_payload: Optional[Dict[str, Any]] = None
-    error_payload: Optional[Dict[str, Any]] = None
+    input_payload: StepInputPayload
+    result_payload: Optional[StepResultPayload] = None
+    error_payload: Optional[AgentResultErrorPayload] = None
     claimed_until: Optional[str] = None
     dispatch_id: Optional[str] = None
     worker_message_id: Optional[str] = None
     created_at: str
     updated_at: Optional[str] = None
+
+    @field_validator("input_payload", mode="before")
+    @classmethod
+    def validate_input_payload(cls, value):
+        return validate_step_input_payload(value)
+
+    @field_validator("result_payload", mode="before")
+    @classmethod
+    def validate_result_payload(cls, value):
+        if value is None or isinstance(
+            value,
+            (AnalyzeResultPayload, ExecuteResultPayload, VerifyResultPayload),
+        ):
+            return value
+        if not isinstance(value, dict):
+            raise TypeError("result_payload must be a dict or typed workflow result payload")
+        return value
+
+    @field_validator("error_payload", mode="before")
+    @classmethod
+    def validate_error_payload(cls, value):
+        if value is None or isinstance(value, AgentResultErrorPayload):
+            return value
+        return AgentResultErrorPayload.model_validate(value)
+
+    @model_validator(mode="after")
+    def validate_payload_types(self):
+        if isinstance(self.result_payload, dict):
+            if self.input_payload.status == IncidentStatus.ANALYZING.value:
+                self.result_payload = AnalyzeResultPayload.model_validate(self.result_payload)
+            elif self.input_payload.status == IncidentStatus.EXECUTING.value:
+                self.result_payload = ExecuteResultPayload.model_validate(self.result_payload)
+            elif self.input_payload.status == IncidentStatus.VERIFYING.value:
+                self.result_payload = VerifyResultPayload.model_validate(self.result_payload)
+        return self
 
 
 class IncidentDetail(BaseModel):

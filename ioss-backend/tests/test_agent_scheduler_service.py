@@ -20,6 +20,7 @@ def _step(
         state=state,
         attempt=attempt,
         max_attempts=max_attempts,
+        input_payload={"status": IncidentStatus.ANALYZING.value, "alert": {"receiver": "grafana"}},
         created_at="2026-04-03T18:00:00Z",
     )
 

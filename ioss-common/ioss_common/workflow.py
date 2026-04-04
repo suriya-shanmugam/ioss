@@ -1,7 +1,7 @@
 from enum import StrEnum
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class IncidentStatus(StrEnum):
@@ -31,13 +31,38 @@ class VerifyDecision(StrEnum):
     ESCALATE = "escalate"
 
 
+class AgentResultStatus(StrEnum):
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class AnalyzeStepInput(BaseModel):
+    status: Literal["analyzing"]
+    alert: Dict[str, Any]
+    workflow_cycle_count: Optional[int] = None
+    trigger_reason: Optional[str] = None
+
+
 class AgentWorkMessage(BaseModel):
     incident_id: str
     step_id: str
     status: IncidentStatus
     attempt: int
     dispatch_id: str
-    input_payload: Dict[str, Any] = Field(default_factory=dict)
+    input_payload: "StepInputPayload"
+
+    @field_validator("input_payload", mode="before")
+    @classmethod
+    def validate_input_payload(cls, value: Any) -> "StepInputPayload":
+        return validate_step_input_payload(value)
+
+    @model_validator(mode="after")
+    def validate_input_matches_status(self):
+        if self.input_payload.status != self.status.value:
+            raise ValueError(
+                f"input_payload.status must match status ({self.status.value}), got {self.input_payload.status}"
+            )
+        return self
 
 
 class AgentResultErrorPayload(BaseModel):
@@ -77,13 +102,45 @@ class VerifyResultPayload(BaseModel):
     data: Optional[Dict[str, Any]] = None
 
 
+class ExecuteStepInput(BaseModel):
+    status: Literal["executing"]
+    analysis: AnalyzeResultPayload
+    workflow_cycle_count: Optional[int] = None
+
+
+class VerifyStepInput(BaseModel):
+    status: Literal["verifying"]
+    execution: ExecuteResultPayload
+    workflow_cycle_count: Optional[int] = None
+
+
+StepInputPayload = AnalyzeStepInput | ExecuteStepInput | VerifyStepInput
+StepResultPayload = AnalyzeResultPayload | ExecuteResultPayload | VerifyResultPayload
+
+
+def validate_step_input_payload(value: Any) -> StepInputPayload:
+    if isinstance(value, (AnalyzeStepInput, ExecuteStepInput, VerifyStepInput)):
+        return value
+    if not isinstance(value, dict):
+        raise TypeError("step input payload must be a dict or typed step input model")
+
+    status = value.get("status")
+    if status == IncidentStatus.ANALYZING.value:
+        return AnalyzeStepInput.model_validate(value)
+    if status == IncidentStatus.EXECUTING.value:
+        return ExecuteStepInput.model_validate(value)
+    if status == IncidentStatus.VERIFYING.value:
+        return VerifyStepInput.model_validate(value)
+    raise ValueError(f"Unsupported step input status: {status}")
+
+
 class BaseAgentResultMessage(BaseModel):
     incident_id: str
     step_id: str
     status: IncidentStatus
     attempt: int
     dispatch_id: str
-    result_status: str
+    result_status: AgentResultStatus
     worker_id: Optional[str] = None
     error_payload: Optional[AgentResultErrorPayload] = None
     started_at: Optional[str] = None

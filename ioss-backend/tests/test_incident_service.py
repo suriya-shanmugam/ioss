@@ -130,7 +130,7 @@ def test_get_incident_detail_includes_steps(monkeypatch):
                     attempt=1,
                     max_attempts=3,
                     next_run_at=None,
-                    input_payload={},
+                    input_payload={"status": "analyzing", "alert": {"receiver": "grafana"}},
                     result_payload=None,
                     error_payload=None,
                     claimed_until=None,

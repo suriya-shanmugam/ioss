@@ -4,14 +4,18 @@ from enum import StrEnum
 from typing import Any
 
 from ioss_common.workflow import (
+    AgentResultStatus,
     AnalyzeAgentResultMessage,
     AnalyzeDecision,
+    AnalyzeStepInput,
     BaseAgentResultMessage,
     ExecuteAgentResultMessage,
     ExecuteDecision,
+    ExecuteStepInput,
     IncidentStatus,
     VerifyAgentResultMessage,
     VerifyDecision,
+    VerifyStepInput,
 )
 
 from app.config import settings
@@ -72,10 +76,10 @@ def enqueue_incident_for_analysis(payload: GrafanaWebhook, config=settings) -> s
     incident_id = create_incident_in_db(payload)
     step_id = create_incident_step(
         incident_id,
-        input_payload={
-            "status": IncidentStatus.ANALYZING.value,
-            "alert": payload.model_dump(mode="json"),
-        },
+        input_payload=AnalyzeStepInput(
+            status=IncidentStatus.ANALYZING.value,
+            alert=payload.model_dump(mode="json"),
+        ),
     )
 
     queue_existing_step(
@@ -153,7 +157,7 @@ def process_agent_result_message(
     if not mark_step_in_progress(step_id, attempt=attempt, dispatch_id=dispatch_id):
         return AgentResultProcessingOutcome.STALE_DUPLICATE
 
-    if result_status == "failed":
+    if result_status is AgentResultStatus.FAILED:
         retryable = bool(error_payload and error_payload.get("retryable"))
         if retryable and step.attempt < step.max_attempts:
             next_attempt = step.attempt + 1
@@ -187,7 +191,7 @@ def process_agent_result_message(
         )
         return AgentResultProcessingOutcome.APPLIED
 
-    summary = (result_payload or {}).get("summary", "")
+    summary = message.result_payload.summary if message.result_payload else ""
     if not mark_step_completed(
         step_id,
         attempt=attempt,
@@ -201,7 +205,11 @@ def process_agent_result_message(
         decision = message.result_payload.decision if message.result_payload else None
         if decision is AnalyzeDecision.EXECUTE:
             next_status = IncidentStatus.EXECUTING
-            next_input = {"status": next_status.value, "analysis": result_payload}
+            next_input = ExecuteStepInput(
+                status=next_status.value,
+                analysis=message.result_payload,
+                workflow_cycle_count=int(incident.get("workflow_cycle_count", 1)),
+            )
             _create_and_queue_followup_step(
                 incident_id,
                 next_status,
@@ -241,7 +249,11 @@ def process_agent_result_message(
             raise ValueError(f"Unsupported execute decision: {decision}")
 
         next_status = IncidentStatus.VERIFYING
-        next_input = {"status": next_status.value, "execution": result_payload}
+        next_input = VerifyStepInput(
+            status=next_status.value,
+            execution=message.result_payload,
+            workflow_cycle_count=int(incident.get("workflow_cycle_count", 1)),
+        )
         _create_and_queue_followup_step(
             incident_id,
             next_status,
@@ -274,7 +286,15 @@ def process_agent_result_message(
                 )
                 return AgentResultProcessingOutcome.APPLIED
             next_status = IncidentStatus.ANALYZING
-            next_input = {"status": next_status.value, "verification": result_payload}
+            next_input = AnalyzeStepInput(
+                status=next_status.value,
+                alert={
+                    "workflow_cycle_count": next_cycle_count,
+                    "verification": result_payload,
+                },
+                workflow_cycle_count=next_cycle_count,
+                trigger_reason="verification_reanalyze",
+            )
             _create_and_queue_followup_step(
                 incident_id,
                 next_status,
@@ -315,7 +335,7 @@ def _validate_agent_result_message(message: dict[str, Any] | str) -> BaseAgentRe
 def _create_and_queue_followup_step(
     incident_id: str,
     status: IncidentStatus,
-    input_payload: dict[str, Any],
+    input_payload: Any,
     *,
     last_step_summary: str,
     workflow_cycle_count: int | None = None,
@@ -356,7 +376,7 @@ def queue_existing_step(
         status,
         attempt=attempt,
         dispatch_id=dispatch_id,
-        input_payload=step.input_payload,
+        input_payload=step.input_payload.model_dump(mode="json", exclude_none=True),
         config=config,
     )
     if not mark_step_dispatched(

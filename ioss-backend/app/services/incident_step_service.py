@@ -4,6 +4,7 @@ from typing import Any
 
 from boto3.dynamodb.conditions import Attr
 from botocore.exceptions import ClientError
+from pydantic import BaseModel
 
 from app.db.dynamo import get_incident_steps_table
 from app.models.schemas import IncidentStep, IncidentStepState
@@ -13,10 +14,16 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def _serialize_payload(value: Any) -> Any:
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json", exclude_none=True)
+    return value
+
+
 def create_incident_step(
     incident_id: str,
     *,
-    input_payload: dict[str, Any] | None = None,
+    input_payload: Any | None = None,
     max_attempts: int = 3,
 ) -> str:
     step_id = f"step-{str(uuid.uuid4())[:8]}"
@@ -28,7 +35,7 @@ def create_incident_step(
         "attempt": 1,
         "max_attempts": max_attempts,
         "next_run_at": None,
-        "input_payload": input_payload or {},
+        "input_payload": _serialize_payload(input_payload) or {},
         "result_payload": None,
         "error_payload": None,
         "claimed_until": None,
@@ -62,8 +69,8 @@ def update_incident_step(
     state: str | IncidentStepState | None = None,
     attempt: int | None = None,
     next_run_at: str | None = None,
-    result_payload: dict[str, Any] | None = None,
-    error_payload: dict[str, Any] | None = None,
+    result_payload: Any | None = None,
+    error_payload: Any | None = None,
     claimed_until: str | None = None,
     dispatch_id: str | None = None,
     worker_message_id: str | None = None,
@@ -92,11 +99,11 @@ def update_incident_step(
 
     if result_payload is not None:
         updates.append("result_payload = :result_payload")
-        values[":result_payload"] = result_payload
+        values[":result_payload"] = _serialize_payload(result_payload)
 
     if error_payload is not None:
         updates.append("error_payload = :error_payload")
-        values[":error_payload"] = error_payload
+        values[":error_payload"] = _serialize_payload(error_payload)
 
     if claimed_until is not None:
         updates.append("claimed_until = :claimed_until")
@@ -142,8 +149,8 @@ def _conditional_step_update(
     state: str | IncidentStepState | None = None,
     attempt: int | None = None,
     next_run_at: str | None = None,
-    result_payload: dict[str, Any] | None = None,
-    error_payload: dict[str, Any] | None = None,
+    result_payload: Any | None = None,
+    error_payload: Any | None = None,
     claimed_until: str | None = None,
     dispatch_id: str | None = None,
     worker_message_id: str | None = None,
@@ -227,7 +234,7 @@ def mark_step_retry_scheduled(
     dispatch_id: str,
     next_attempt: int,
     next_run_at: str,
-    error_payload: dict[str, Any] | None,
+    error_payload: Any | None,
 ) -> bool:
     condition = (
         Attr("attempt").eq(attempt)
@@ -251,7 +258,7 @@ def mark_step_failed(
     *,
     attempt: int,
     dispatch_id: str,
-    error_payload: dict[str, Any] | None,
+    error_payload: Any | None,
 ) -> bool:
     condition = (
         Attr("attempt").eq(attempt)
@@ -272,7 +279,7 @@ def mark_step_completed(
     *,
     attempt: int,
     dispatch_id: str,
-    result_payload: dict[str, Any] | None,
+    result_payload: Any | None,
 ) -> bool:
     condition = (
         Attr("attempt").eq(attempt)

@@ -4,8 +4,10 @@ from typing import Any, Optional
 from alert_handler import parse_alert_data, parse_webhook
 from config import get_config
 from graph import build_static_graph
+from ioss_common.workflow import AnalyzeStepInput, ExecuteStepInput, VerifyStepInput
 from langchain_core.messages import AIMessage, HumanMessage
 from nodes import stringify_ai_content
+from pydantic import BaseModel
 
 from app import connect_to_mcp
 from models import AnalysisContext
@@ -20,8 +22,10 @@ async def get_mcp_tools():
     return _mcp_tools
 
 
-def build_context_from_input(input_payload: dict[str, Any], status: str) -> AnalysisContext:
+def build_context_from_input(input_payload: Any, status: str) -> AnalysisContext:
     config = get_config()
+    if isinstance(input_payload, BaseModel):
+        input_payload = input_payload.model_dump(mode="json", exclude_none=True)
 
     if status == "analyzing" and input_payload.get("alert"):
         contexts = parse_webhook(input_payload["alert"])
@@ -55,6 +59,24 @@ def build_context_from_input(input_payload: dict[str, Any], status: str) -> Anal
             or config.remediation_namespace
         )
     return context
+
+
+def get_execution_payload(input_payload: Any) -> dict[str, Any] | None:
+    if isinstance(input_payload, ExecuteStepInput):
+        return (
+            input_payload.analysis.execution_payload.model_dump(mode="json", exclude_none=True)
+            if input_payload.analysis.execution_payload
+            else None
+        )
+    if isinstance(input_payload, dict):
+        analysis = input_payload.get("analysis") or {}
+        execution_payload = analysis.get("execution_payload")
+        if isinstance(execution_payload, BaseModel):
+            return execution_payload.model_dump(mode="json", exclude_none=True)
+        return execution_payload
+    if isinstance(input_payload, (AnalyzeStepInput, VerifyStepInput)):
+        return None
+    return None
 
 
 async def run_graph_task(task: str, context: AnalysisContext) -> dict[str, Any]:
