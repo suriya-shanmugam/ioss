@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.db.dynamo import get_incident_steps_table
-from app.models.schemas import IncidentStepState
+from app.models.schemas import IncidentStep, IncidentStepState
 
 
 def _now_iso() -> str:
@@ -37,9 +37,12 @@ def create_incident_step(
     return step_id
 
 
-def get_incident_step(step_id: str) -> dict[str, Any] | None:
+def get_incident_step(step_id: str) -> IncidentStep | None:
     response = get_incident_steps_table().get_item(Key={"step_id": step_id})
-    return response.get("Item")
+    item = response.get("Item")
+    if not item:
+        return None
+    return IncidentStep.model_validate(item)
 
 
 def update_incident_step(
@@ -52,8 +55,11 @@ def update_incident_step(
     error_payload: dict[str, Any] | None = None,
     claimed_until: str | None = None,
     worker_message_id: str | None = None,
+    clear_next_run_at: bool = False,
+    clear_claimed_until: bool = False,
 ):
     updates: list[str] = ["updated_at = :updated_at"]
+    removes: list[str] = []
     values: dict[str, Any] = {":updated_at": _now_iso()}
     names: dict[str, str] = {}
 
@@ -86,12 +92,20 @@ def update_incident_step(
         updates.append("worker_message_id = :worker_message_id")
         values[":worker_message_id"] = worker_message_id
 
+    if clear_next_run_at:
+        removes.append("next_run_at")
+
+    if clear_claimed_until:
+        removes.append("claimed_until")
+
     kwargs = {
         "Key": {"step_id": step_id},
         "UpdateExpression": "SET " + ", ".join(updates),
         "ExpressionAttributeValues": values,
         "ReturnValues": "UPDATED_NEW",
     }
+    if removes:
+        kwargs["UpdateExpression"] += " REMOVE " + ", ".join(removes)
     if names:
         kwargs["ExpressionAttributeNames"] = names
 

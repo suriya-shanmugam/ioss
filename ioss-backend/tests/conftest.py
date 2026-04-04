@@ -87,6 +87,8 @@ def stub_config():
         SQS_AGENT_RESULTS_QUEUE_URL="https://sqs.example.com/agent-results",
         SQS_WAIT_TIME_SECONDS=20,
         SQS_VISIBILITY_TIMEOUT_SECONDS=120,
+        AGENT_STEP_LEASE_SECONDS=180,
+        AGENT_STEP_RETRY_DELAY_SECONDS=60,
         AGENT_SERVICE_URL="https://agent.example.com",
         AGENT_SERVICE_TIMEOUT=30,
         AGENT_REMEDIATE_ON_ALERT=False,

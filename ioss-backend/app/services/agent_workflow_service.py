@@ -33,6 +33,12 @@ def _retry_time(seconds: int = 60) -> str:
     )
 
 
+def _lease_expiry(seconds: int) -> str:
+    return (
+        (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat().replace("+00:00", "Z")
+    )
+
+
 def enqueue_incident_for_analysis(payload: GrafanaWebhook, config=settings) -> str:
     incident_id = create_incident_in_db(payload)
     step_id = create_incident_step(
@@ -43,17 +49,12 @@ def enqueue_incident_for_analysis(payload: GrafanaWebhook, config=settings) -> s
         },
     )
 
-    message_id = enqueue_agent_work(
+    queue_existing_step(
         incident_id,
         step_id,
         IncidentStatus.ANALYZING,
         attempt=1,
         config=config,
-    )
-    update_incident_step(
-        step_id,
-        state=IncidentStepState.QUEUED,
-        worker_message_id=message_id,
     )
     update_incident_status(
         incident_id,
@@ -91,31 +92,32 @@ def process_agent_result_message(message: BaseAgentResultMessage | dict):
         raise ValueError(f"Incident not found: {incident_id}")
     if not step:
         raise ValueError(f"Step not found: {step_id}")
-    if step["incident_id"] != incident_id:
+    if step.incident_id != incident_id:
         raise ValueError(f"Step {step_id} does not belong to incident {incident_id}")
     if incident["status"] != status:
         raise ValueError(
             f"Status mismatch for incident {incident_id}: expected {incident['status']}, got {status}"
         )
-    if step["attempt"] != attempt:
+    if step.attempt != attempt:
         raise ValueError(
-            f"Attempt mismatch for step {step_id}: expected {step['attempt']}, got {attempt}"
+            f"Attempt mismatch for step {step_id}: expected {step.attempt}, got {attempt}"
         )
-    if step["state"] not in (IncidentStepState.QUEUED.value, IncidentStepState.IN_PROGRESS.value):
-        raise ValueError(f"Step {step_id} is not runnable; current state is {step['state']}")
+    if step.state not in (IncidentStepState.QUEUED, IncidentStepState.IN_PROGRESS):
+        raise ValueError(f"Step {step_id} is not runnable; current state is {step.state.value}")
 
     update_incident_step(step_id, state=IncidentStepState.IN_PROGRESS)
 
     if result_status == "failed":
         retryable = bool(error_payload and error_payload.get("retryable"))
-        if retryable and step["attempt"] < step["max_attempts"]:
-            next_attempt = step["attempt"] + 1
+        if retryable and step.attempt < step.max_attempts:
+            next_attempt = step.attempt + 1
             update_incident_step(
                 step_id,
                 state=IncidentStepState.RETRY_SCHEDULED,
                 attempt=next_attempt,
-                next_run_at=_retry_time(),
+                next_run_at=_retry_time(settings.AGENT_STEP_RETRY_DELAY_SECONDS),
                 error_payload=error_payload,
+                clear_claimed_until=True,
             )
             update_incident_status(
                 incident_id,
@@ -127,6 +129,7 @@ def process_agent_result_message(message: BaseAgentResultMessage | dict):
             step_id,
             state=IncidentStepState.FAILED,
             error_payload=error_payload,
+            clear_claimed_until=True,
         )
         update_incident_status(
             incident_id,
@@ -141,6 +144,7 @@ def process_agent_result_message(message: BaseAgentResultMessage | dict):
         state=IncidentStepState.COMPLETED,
         result_payload=result_payload,
         error_payload=None,
+        clear_claimed_until=True,
     )
 
     current_status = IncidentStatus(status)
@@ -254,21 +258,40 @@ def _create_and_queue_followup_step(
     last_step_summary: str,
 ):
     step_id = create_incident_step(incident_id, input_payload=input_payload)
-    message_id = enqueue_agent_work(
+    queue_existing_step(
         incident_id,
         step_id,
         status,
         attempt=1,
         config=settings,
     )
-    update_incident_step(
-        step_id,
-        state=IncidentStepState.QUEUED,
-        worker_message_id=message_id,
-    )
     update_incident_status(
         incident_id,
         status=status,
         last_step_summary=last_step_summary,
         last_error="",
+    )
+
+
+def queue_existing_step(
+    incident_id: str,
+    step_id: str,
+    status: IncidentStatus,
+    *,
+    attempt: int,
+    config=settings,
+):
+    message_id = enqueue_agent_work(
+        incident_id,
+        step_id,
+        status,
+        attempt=attempt,
+        config=config,
+    )
+    update_incident_step(
+        step_id,
+        state=IncidentStepState.QUEUED,
+        worker_message_id=message_id,
+        claimed_until=_lease_expiry(config.AGENT_STEP_LEASE_SECONDS),
+        clear_next_run_at=True,
     )

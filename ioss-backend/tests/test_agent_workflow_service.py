@@ -4,9 +4,28 @@ from app.models.schemas import (
     AnalyzeAgentResultMessage,
     ExecuteAgentResultMessage,
     IncidentStatus,
+    IncidentStep,
     IncidentStepState,
 )
 from app.services import agent_workflow_service
+
+
+def _step(
+    *,
+    step_id: str = "step-123",
+    incident_id: str = "inc-123",
+    state: IncidentStepState = IncidentStepState.QUEUED,
+    attempt: int = 1,
+    max_attempts: int = 3,
+) -> IncidentStep:
+    return IncidentStep(
+        step_id=step_id,
+        incident_id=incident_id,
+        state=state,
+        attempt=attempt,
+        max_attempts=max_attempts,
+        created_at="2026-04-03T18:00:00Z",
+    )
 
 
 def test_enqueue_incident_for_analysis_creates_step_and_updates_incident(
@@ -18,10 +37,9 @@ def test_enqueue_incident_for_analysis_creates_step_and_updates_incident(
     monkeypatch.setattr(
         agent_workflow_service, "create_incident_step", Mock(return_value="step-123")
     )
-    monkeypatch.setattr(agent_workflow_service, "enqueue_agent_work", Mock(return_value="msg-123"))
-    update_step = Mock()
+    queue_existing = Mock()
     update_incident = Mock()
-    monkeypatch.setattr(agent_workflow_service, "update_incident_step", update_step)
+    monkeypatch.setattr(agent_workflow_service, "queue_existing_step", queue_existing)
     monkeypatch.setattr(agent_workflow_service, "update_incident_status", update_incident)
 
     incident_id = agent_workflow_service.enqueue_incident_for_analysis(
@@ -29,10 +47,12 @@ def test_enqueue_incident_for_analysis_creates_step_and_updates_incident(
     )
 
     assert incident_id == "inc-123"
-    update_step.assert_called_once_with(
+    queue_existing.assert_called_once_with(
+        "inc-123",
         "step-123",
-        state=IncidentStepState.QUEUED,
-        worker_message_id="msg-123",
+        IncidentStatus.ANALYZING,
+        attempt=1,
+        config=stub_config,
     )
     update_incident.assert_called_once_with(
         "inc-123",
@@ -51,15 +71,7 @@ def test_process_agent_result_message_moves_analyzing_to_executing(monkeypatch):
     monkeypatch.setattr(
         agent_workflow_service,
         "get_incident_step",
-        Mock(
-            return_value={
-                "step_id": "step-123",
-                "incident_id": "inc-123",
-                "attempt": 1,
-                "max_attempts": 3,
-                "state": "queued",
-            }
-        ),
+        Mock(return_value=_step()),
     )
     update_step = Mock()
     create_followup = Mock()
@@ -98,6 +110,7 @@ def test_process_agent_result_message_moves_analyzing_to_executing(monkeypatch):
             },
         },
         "error_payload": None,
+        "clear_claimed_until": True,
     }
     create_followup.assert_called_once_with(
         "inc-123",
@@ -126,15 +139,7 @@ def test_process_agent_result_message_marks_failed_on_non_retryable_error(monkey
     monkeypatch.setattr(
         agent_workflow_service,
         "get_incident_step",
-        Mock(
-            return_value={
-                "step_id": "step-123",
-                "incident_id": "inc-123",
-                "attempt": 1,
-                "max_attempts": 1,
-                "state": "queued",
-            }
-        ),
+        Mock(return_value=_step(max_attempts=1)),
     )
     update_step = Mock()
     update_incident = Mock()
@@ -158,12 +163,89 @@ def test_process_agent_result_message_marks_failed_on_non_retryable_error(monkey
     assert update_step.call_args_list[1].kwargs == {
         "state": IncidentStepState.FAILED,
         "error_payload": {"message": "boom", "retryable": False},
+        "clear_claimed_until": True,
     }
     update_incident.assert_called_once_with(
         "inc-123",
         status=IncidentStatus.FAILED,
         last_error="boom",
     )
+
+
+def test_queue_existing_step_sets_queue_lease(stub_config, monkeypatch):
+    enqueue = Mock(return_value="msg-123")
+    update_step = Mock()
+    monkeypatch.setattr(agent_workflow_service, "enqueue_agent_work", enqueue)
+    monkeypatch.setattr(agent_workflow_service, "update_incident_step", update_step)
+    monkeypatch.setattr(
+        agent_workflow_service, "_lease_expiry", Mock(return_value="2026-04-03T18:03:00Z")
+    )
+
+    agent_workflow_service.queue_existing_step(
+        "inc-123",
+        "step-123",
+        IncidentStatus.ANALYZING,
+        attempt=2,
+        config=stub_config,
+    )
+
+    enqueue.assert_called_once_with(
+        "inc-123",
+        "step-123",
+        IncidentStatus.ANALYZING,
+        attempt=2,
+        config=stub_config,
+    )
+    update_step.assert_called_once_with(
+        "step-123",
+        state=IncidentStepState.QUEUED,
+        worker_message_id="msg-123",
+        claimed_until="2026-04-03T18:03:00Z",
+        clear_next_run_at=True,
+    )
+
+
+def test_process_agent_result_message_retryable_failure_schedules_retry(monkeypatch):
+    monkeypatch.setattr(
+        agent_workflow_service,
+        "get_incident_detail",
+        Mock(return_value={"incident_id": "inc-123", "status": "analyzing"}),
+    )
+    monkeypatch.setattr(
+        agent_workflow_service,
+        "get_incident_step",
+        Mock(return_value=_step()),
+    )
+    update_step = Mock()
+    update_incident = Mock()
+    monkeypatch.setattr(agent_workflow_service, "update_incident_step", update_step)
+    monkeypatch.setattr(agent_workflow_service, "update_incident_status", update_incident)
+    monkeypatch.setattr(
+        agent_workflow_service, "_retry_time", Mock(return_value="2026-04-03T18:05:00Z")
+    )
+
+    agent_workflow_service.process_agent_result_message(
+        AnalyzeAgentResultMessage.model_validate(
+            {
+                "incident_id": "inc-123",
+                "step_id": "step-123",
+                "status": "analyzing",
+                "attempt": 1,
+                "result_status": "failed",
+                "error_payload": {"message": "timeout", "retryable": True},
+            }
+        )
+    )
+
+    assert update_step.call_args_list[0].kwargs == {"state": IncidentStepState.IN_PROGRESS}
+    assert update_step.call_args_list[1].kwargs == {
+        "state": IncidentStepState.RETRY_SCHEDULED,
+        "attempt": 2,
+        "next_run_at": "2026-04-03T18:05:00Z",
+        "error_payload": {"message": "timeout", "retryable": True},
+        "clear_claimed_until": True,
+    }
+    update_incident.assert_called_once_with("inc-123", last_error="timeout")
 
 
 def test_process_agent_result_message_moves_executing_to_verifying(monkeypatch):
@@ -175,15 +257,7 @@ def test_process_agent_result_message_moves_executing_to_verifying(monkeypatch):
     monkeypatch.setattr(
         agent_workflow_service,
         "get_incident_step",
-        Mock(
-            return_value={
-                "step_id": "step-123",
-                "incident_id": "inc-123",
-                "attempt": 1,
-                "max_attempts": 3,
-                "state": "queued",
-            }
-        ),
+        Mock(return_value=_step()),
     )
     update_step = Mock()
     create_followup = Mock()
@@ -214,6 +288,7 @@ def test_process_agent_result_message_moves_executing_to_verifying(monkeypatch):
             "decision": "verify",
         },
         "error_payload": None,
+        "clear_claimed_until": True,
     }
     create_followup.assert_called_once_with(
         "inc-123",

@@ -1,6 +1,6 @@
 from unittest.mock import Mock
 
-from app.models.schemas import IncidentStepState
+from app.models.schemas import IncidentStep, IncidentStepState
 from app.services import incident_step_service
 
 
@@ -27,7 +27,37 @@ def test_create_incident_step_writes_expected_item(monkeypatch):
 
 def test_get_incident_step_returns_item(monkeypatch):
     table = Mock()
-    table.get_item.return_value = {"Item": {"step_id": "step-123"}}
+    table.get_item.return_value = {
+        "Item": {
+            "step_id": "step-123",
+            "incident_id": "inc-123",
+            "state": "queued",
+            "attempt": 1,
+            "max_attempts": 3,
+            "next_run_at": None,
+            "input_payload": {},
+            "result_payload": None,
+            "error_payload": None,
+            "claimed_until": None,
+            "worker_message_id": None,
+            "created_at": "2026-04-03T18:00:00Z",
+            "updated_at": "2026-04-03T18:00:00Z",
+        }
+    }
     monkeypatch.setattr(incident_step_service, "get_incident_steps_table", Mock(return_value=table))
 
-    assert incident_step_service.get_incident_step("step-123") == {"step_id": "step-123"}
+    assert incident_step_service.get_incident_step("step-123") == IncidentStep(
+        step_id="step-123",
+        incident_id="inc-123",
+        state=IncidentStepState.QUEUED,
+        attempt=1,
+        max_attempts=3,
+        next_run_at=None,
+        input_payload={},
+        result_payload=None,
+        error_payload=None,
+        claimed_until=None,
+        worker_message_id=None,
+        created_at="2026-04-03T18:00:00Z",
+        updated_at="2026-04-03T18:00:00Z",
+    )
