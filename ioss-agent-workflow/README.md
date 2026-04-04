@@ -33,6 +33,10 @@ Grafana Alert (webhook)
 └──────────────────────────────────────────────────────────────┘
 ```
 
+### IncidentBoard flow (optional)
+
+Alternate graph: **ordered queue + append-only execution history**. After each tool, raw output stays on the board; the LLM only sees **insights** in history plus **last_executed** (with raw result) and the current queue. Use **`recall`** with `{"task_id": "<id>"}` to pull a past raw result on demand; use **`$ref:task_id`** in args to substitute stored results. Entrypoint: `python main_board.py` (same env as `main.py`). Implementation: `incident_board/`, `graph_builder_board.py`, `graph_board_nodes.py`.
+
 **Context split**
 
 | What | Where | When |

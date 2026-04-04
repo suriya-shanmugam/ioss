@@ -30,6 +30,23 @@ class Task(TypedDict):
     status: str               # pending | approved | rejected | done | skipped
 
 
+class BoardAgentState(TypedDict):
+    """LangGraph state for the IncidentBoard resolution flow (queue + insight history)."""
+
+    alert: dict
+    config_context: str
+    runbook_context: str
+    platform_context: str
+    tool_registry: dict[str, Any]
+    board: dict[str, Any]
+    board_last_completed_id: str
+    board_resolved: bool
+    board_step_count: int
+    board_max_steps: int
+    board_stuck_reason: str
+    final_report: str
+
+
 class AgentState(TypedDict):
     # Inputs
     alert: dict               # raw Grafana alert payload
