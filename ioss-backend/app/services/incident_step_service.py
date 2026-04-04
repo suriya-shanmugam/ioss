@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from boto3.dynamodb.conditions import Attr
+from botocore.exceptions import ClientError
 
 from app.db.dynamo import get_incident_steps_table
 from app.models.schemas import IncidentStep, IncidentStepState
@@ -31,6 +32,7 @@ def create_incident_step(
         "result_payload": None,
         "error_payload": None,
         "claimed_until": None,
+        "dispatch_id": None,
         "worker_message_id": None,
         "created_at": now,
         "updated_at": now,
@@ -63,9 +65,12 @@ def update_incident_step(
     result_payload: dict[str, Any] | None = None,
     error_payload: dict[str, Any] | None = None,
     claimed_until: str | None = None,
+    dispatch_id: str | None = None,
     worker_message_id: str | None = None,
     clear_next_run_at: bool = False,
     clear_claimed_until: bool = False,
+    clear_error_payload: bool = False,
+    condition_expression=None,
 ):
     updates: list[str] = ["updated_at = :updated_at"]
     removes: list[str] = []
@@ -97,6 +102,10 @@ def update_incident_step(
         updates.append("claimed_until = :claimed_until")
         values[":claimed_until"] = claimed_until
 
+    if dispatch_id is not None:
+        updates.append("dispatch_id = :dispatch_id")
+        values[":dispatch_id"] = dispatch_id
+
     if worker_message_id is not None:
         updates.append("worker_message_id = :worker_message_id")
         values[":worker_message_id"] = worker_message_id
@@ -106,6 +115,9 @@ def update_incident_step(
 
     if clear_claimed_until:
         removes.append("claimed_until")
+
+    if clear_error_payload:
+        removes.append("error_payload")
 
     kwargs = {
         "Key": {"step_id": step_id},
@@ -117,5 +129,161 @@ def update_incident_step(
         kwargs["UpdateExpression"] += " REMOVE " + ", ".join(removes)
     if names:
         kwargs["ExpressionAttributeNames"] = names
+    if condition_expression is not None:
+        kwargs["ConditionExpression"] = condition_expression
 
     return get_incident_steps_table().update_item(**kwargs)
+
+
+def _conditional_step_update(
+    step_id: str,
+    *,
+    condition_expression,
+    state: str | IncidentStepState | None = None,
+    attempt: int | None = None,
+    next_run_at: str | None = None,
+    result_payload: dict[str, Any] | None = None,
+    error_payload: dict[str, Any] | None = None,
+    claimed_until: str | None = None,
+    dispatch_id: str | None = None,
+    worker_message_id: str | None = None,
+    clear_next_run_at: bool = False,
+    clear_claimed_until: bool = False,
+    clear_error_payload: bool = False,
+) -> bool:
+    try:
+        update_incident_step(
+            step_id,
+            state=state,
+            attempt=attempt,
+            next_run_at=next_run_at,
+            result_payload=result_payload,
+            error_payload=error_payload,
+            claimed_until=claimed_until,
+            dispatch_id=dispatch_id,
+            worker_message_id=worker_message_id,
+            clear_next_run_at=clear_next_run_at,
+            clear_claimed_until=clear_claimed_until,
+            clear_error_payload=clear_error_payload,
+            condition_expression=condition_expression,
+        )
+        return True
+    except ClientError as exc:
+        error_code = exc.response.get("Error", {}).get("Code")
+        if error_code == "ConditionalCheckFailedException":
+            return False
+        raise
+
+
+def mark_step_dispatched(
+    step_id: str,
+    *,
+    attempt: int,
+    dispatch_id: str,
+    claimed_until: str,
+    worker_message_id: str | None,
+    expected_states: tuple[IncidentStepState, ...],
+) -> bool:
+    state_condition = None
+    for expected_state in expected_states:
+        current = Attr("state").eq(expected_state.value)
+        state_condition = current if state_condition is None else (state_condition | current)
+
+    condition = Attr("attempt").eq(attempt)
+    if state_condition is not None:
+        condition = condition & state_condition
+
+    return _conditional_step_update(
+        step_id,
+        condition_expression=condition,
+        state=IncidentStepState.QUEUED,
+        dispatch_id=dispatch_id,
+        worker_message_id=worker_message_id,
+        claimed_until=claimed_until,
+        clear_next_run_at=True,
+    )
+
+
+def mark_step_in_progress(step_id: str, *, attempt: int, dispatch_id: str) -> bool:
+    condition = (
+        Attr("attempt").eq(attempt)
+        & Attr("dispatch_id").eq(dispatch_id)
+        & (
+            Attr("state").eq(IncidentStepState.QUEUED.value)
+            | Attr("state").eq(IncidentStepState.IN_PROGRESS.value)
+        )
+    )
+    return _conditional_step_update(
+        step_id,
+        condition_expression=condition,
+        state=IncidentStepState.IN_PROGRESS,
+    )
+
+
+def mark_step_retry_scheduled(
+    step_id: str,
+    *,
+    attempt: int,
+    dispatch_id: str,
+    next_attempt: int,
+    next_run_at: str,
+    error_payload: dict[str, Any] | None,
+) -> bool:
+    condition = (
+        Attr("attempt").eq(attempt)
+        & Attr("dispatch_id").eq(dispatch_id)
+        & Attr("state").eq(IncidentStepState.IN_PROGRESS.value)
+    )
+    return _conditional_step_update(
+        step_id,
+        condition_expression=condition,
+        state=IncidentStepState.RETRY_SCHEDULED,
+        attempt=next_attempt,
+        next_run_at=next_run_at,
+        error_payload=error_payload,
+        dispatch_id=dispatch_id,
+        clear_claimed_until=True,
+    )
+
+
+def mark_step_failed(
+    step_id: str,
+    *,
+    attempt: int,
+    dispatch_id: str,
+    error_payload: dict[str, Any] | None,
+) -> bool:
+    condition = (
+        Attr("attempt").eq(attempt)
+        & Attr("dispatch_id").eq(dispatch_id)
+        & Attr("state").eq(IncidentStepState.IN_PROGRESS.value)
+    )
+    return _conditional_step_update(
+        step_id,
+        condition_expression=condition,
+        state=IncidentStepState.FAILED,
+        error_payload=error_payload,
+        clear_claimed_until=True,
+    )
+
+
+def mark_step_completed(
+    step_id: str,
+    *,
+    attempt: int,
+    dispatch_id: str,
+    result_payload: dict[str, Any] | None,
+) -> bool:
+    condition = (
+        Attr("attempt").eq(attempt)
+        & Attr("dispatch_id").eq(dispatch_id)
+        & Attr("state").eq(IncidentStepState.IN_PROGRESS.value)
+    )
+    return _conditional_step_update(
+        step_id,
+        condition_expression=condition,
+        state=IncidentStepState.COMPLETED,
+        result_payload=result_payload,
+        clear_claimed_until=True,
+        clear_error_payload=True,
+    )

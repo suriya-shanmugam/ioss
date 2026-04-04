@@ -23,6 +23,7 @@ def test_create_incident_step_writes_expected_item(monkeypatch):
     assert item["attempt"] == 1
     assert item["max_attempts"] == 5
     assert item["input_payload"] == {"status": "analyzing"}
+    assert item["dispatch_id"] is None
 
 
 def test_get_incident_step_returns_item(monkeypatch):
@@ -39,6 +40,7 @@ def test_get_incident_step_returns_item(monkeypatch):
             "result_payload": None,
             "error_payload": None,
             "claimed_until": None,
+            "dispatch_id": None,
             "worker_message_id": None,
             "created_at": "2026-04-03T18:00:00Z",
             "updated_at": "2026-04-03T18:00:00Z",
@@ -57,6 +59,7 @@ def test_get_incident_step_returns_item(monkeypatch):
         result_payload=None,
         error_payload=None,
         claimed_until=None,
+        dispatch_id=None,
         worker_message_id=None,
         created_at="2026-04-03T18:00:00Z",
         updated_at="2026-04-03T18:00:00Z",
@@ -78,6 +81,7 @@ def test_list_incident_steps_returns_sorted_steps(monkeypatch):
                 "result_payload": None,
                 "error_payload": None,
                 "claimed_until": None,
+                "dispatch_id": None,
                 "worker_message_id": None,
                 "created_at": "2026-04-03T18:05:00Z",
                 "updated_at": "2026-04-03T18:05:00Z",
@@ -93,6 +97,7 @@ def test_list_incident_steps_returns_sorted_steps(monkeypatch):
                 "result_payload": None,
                 "error_payload": None,
                 "claimed_until": None,
+                "dispatch_id": None,
                 "worker_message_id": None,
                 "created_at": "2026-04-03T18:00:00Z",
                 "updated_at": "2026-04-03T18:00:00Z",

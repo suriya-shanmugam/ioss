@@ -9,6 +9,7 @@ def enqueue_agent_work(
     step_id: str,
     status: str | IncidentStatus,
     attempt: int,
+    dispatch_id: str,
     input_payload: dict | None = None,
     config=settings,
 ) -> str | None:
@@ -20,6 +21,7 @@ def enqueue_agent_work(
         step_id=step_id,
         status=status,
         attempt=attempt,
+        dispatch_id=dispatch_id,
         input_payload=input_payload or {},
     )
     response = get_sqs_client(config=config).send_message(

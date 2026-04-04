@@ -17,6 +17,7 @@ def test_enqueue_agent_work_requires_queue_url(stub_config, monkeypatch):
             "step-123",
             IncidentStatus.ANALYZING,
             attempt=1,
+            dispatch_id="dispatch-123",
             config=stub_config,
         )
 
@@ -33,6 +34,7 @@ def test_enqueue_agent_work_sends_message(stub_config, monkeypatch):
         "step-123",
         IncidentStatus.ANALYZING,
         attempt=2,
+        dispatch_id="dispatch-123",
         input_payload={"status": "analyzing", "alert": {"receiver": "grafana"}},
         config=stub_config,
     )
@@ -45,5 +47,6 @@ def test_enqueue_agent_work_sends_message(stub_config, monkeypatch):
         step_id="step-123",
         status=IncidentStatus.ANALYZING,
         attempt=2,
+        dispatch_id="dispatch-123",
         input_payload={"status": "analyzing", "alert": {"receiver": "grafana"}},
     )

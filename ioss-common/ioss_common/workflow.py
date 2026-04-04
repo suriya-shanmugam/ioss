@@ -36,6 +36,7 @@ class AgentWorkMessage(BaseModel):
     step_id: str
     status: IncidentStatus
     attempt: int
+    dispatch_id: str
     input_payload: Dict[str, Any] = Field(default_factory=dict)
 
 
@@ -81,6 +82,7 @@ class BaseAgentResultMessage(BaseModel):
     step_id: str
     status: IncidentStatus
     attempt: int
+    dispatch_id: str
     result_status: str
     worker_id: Optional[str] = None
     error_payload: Optional[AgentResultErrorPayload] = None

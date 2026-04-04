@@ -134,6 +134,7 @@ def test_get_incident_detail_includes_steps(monkeypatch):
                     result_payload=None,
                     error_payload=None,
                     claimed_until=None,
+                    dispatch_id=None,
                     worker_message_id=None,
                     created_at="2026-04-03T18:00:00Z",
                     updated_at="2026-04-03T18:00:00Z",

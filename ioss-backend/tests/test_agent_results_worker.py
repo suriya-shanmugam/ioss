@@ -16,6 +16,7 @@ def test_process_message_calls_workflow_service(monkeypatch):
                 step_id="step-1",
                 status=IncidentStatus.ANALYZING,
                 attempt=1,
+                dispatch_id="dispatch-1",
                 result_status="completed",
             ).model_dump_json()
         }
@@ -27,6 +28,7 @@ def test_process_message_calls_workflow_service(monkeypatch):
         step_id="step-1",
         status=IncidentStatus.ANALYZING,
         attempt=1,
+        dispatch_id="dispatch-1",
         result_status="completed",
     )
 

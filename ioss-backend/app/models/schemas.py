@@ -109,6 +109,7 @@ class IncidentStep(BaseModel):
     result_payload: Optional[Dict[str, Any]] = None
     error_payload: Optional[Dict[str, Any]] = None
     claimed_until: Optional[str] = None
+    dispatch_id: Optional[str] = None
     worker_message_id: Optional[str] = None
     created_at: str
     updated_at: Optional[str] = None
