@@ -1,6 +1,14 @@
 import { useState, useEffect, useCallback } from 'react'
 import apiService from '../services/api'
 
+const sortIncidentsByMostRecent = (items) =>
+  [...items].sort((left, right) => {
+    const leftTimestamp = Date.parse(left.updated_at || left.created_at || 0)
+    const rightTimestamp = Date.parse(right.updated_at || right.created_at || 0)
+
+    return rightTimestamp - leftTimestamp
+  })
+
 export const useIncidents = (statusFilter = 'all', limit = 10) => {
   const [incidents, setIncidents] = useState([])
   const [loading, setLoading] = useState(true)
@@ -8,7 +16,7 @@ export const useIncidents = (statusFilter = 'all', limit = 10) => {
   const [nextToken, setNextToken] = useState(null)
 
   const fetchIncidents = useCallback(
-    async (isLoadMore = false) => {
+    async ({ isLoadMore = false, token = null } = {}) => {
       try {
         setLoading(true)
         setError(null)
@@ -16,15 +24,17 @@ export const useIncidents = (statusFilter = 'all', limit = 10) => {
         const params = {
           limit,
           status: statusFilter,
-          ...(isLoadMore && nextToken ? { next_token: nextToken } : {}),
+          ...(isLoadMore && token ? { next_token: token } : {}),
         }
 
         const data = await apiService.getAlerts(params)
 
         if (isLoadMore) {
-          setIncidents((prev) => [...prev, ...data.items])
+          setIncidents((prev) =>
+            sortIncidentsByMostRecent([...prev, ...data.items])
+          )
         } else {
-          setIncidents(data.items)
+          setIncidents(sortIncidentsByMostRecent(data.items))
         }
 
         setNextToken(data.next_token)
@@ -35,22 +45,22 @@ export const useIncidents = (statusFilter = 'all', limit = 10) => {
         setLoading(false)
       }
     },
-    [statusFilter, limit, nextToken]
+    [statusFilter, limit]
   )
 
   const loadMore = useCallback(() => {
     if (nextToken && !loading) {
-      fetchIncidents(true)
+      fetchIncidents({ isLoadMore: true, token: nextToken })
     }
   }, [nextToken, loading, fetchIncidents])
 
   const refetch = useCallback(() => {
     setNextToken(null)
-    fetchIncidents(false)
+    fetchIncidents()
   }, [fetchIncidents])
 
   useEffect(() => {
-    fetchIncidents(false)
+    fetchIncidents()
   }, [fetchIncidents])
 
   return {
