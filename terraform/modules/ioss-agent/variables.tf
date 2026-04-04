@@ -85,7 +85,7 @@ variable "supervisor_model" {
 
 variable "worker_model" {
   type    = string
-  default = "gemini-2.5-flash"
+  default = "gemini-3.1-flash-lite-preview"
 }
 
 variable "log_service_name" {

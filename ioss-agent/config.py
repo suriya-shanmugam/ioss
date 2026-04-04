@@ -65,9 +65,8 @@ def load_config() -> AppConfig:
         - PROMETHEUS_DATASOURCE_UID: Datasource UID for Prometheus in Grafana
 
     Optional environment variables:
-        - SUPERVISOR_MODEL: Model name for supervisor (default: gemini-2.5-flash)
-        - WORKER_MODEL: Model name for workers (default: gemini-2.0-flash)
-        - KUBERNETES_MODEL: Model name for Kubernetes (default: gemini-2.5-flash)
+        - SUPERVISOR_MODEL: Model name for supervisor (default: gemini-3.1-flash-lite-preview)
+        - WORKER_MODEL: Model name for workers (default: gemini-3.1-flash-lite-preview)
         - MODEL_TEMPERATURE: Temperature for LLM (default: 0)
         - MODEL_MAX_RETRIES: Max Gemini client retries per request (default: 3)
         - LOG_SERVICE_NAME: Service name to query logs for (default: sample-logger)
@@ -96,7 +95,7 @@ def load_config() -> AppConfig:
 
     model_config = ModelConfig(
         supervisor_model=os.getenv("SUPERVISOR_MODEL", "gemini-3.1-flash-lite-preview"),
-        worker_model=os.getenv("WORKER_MODEL", "gemini-2.5-flash"),
+        worker_model=os.getenv("WORKER_MODEL", "gemini-3.1-flash-lite-preview"),
         temperature=float(os.getenv("MODEL_TEMPERATURE", "0")),
         max_retries=int(os.getenv("MODEL_MAX_RETRIES", "3")),
     )
