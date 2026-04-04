@@ -73,17 +73,6 @@ def get_effective_criticality(
         return "MEDIUM"
     base = meta.criticality
 
-    if tool_name == "scale_deployment":
-        rules = (_CRITICALITY_YAML.get("dynamic_rules", {}) or {}).get("scale_deployment", {})
-        replicas = params.get("replicas", 1)
-
-        zero_rule = rules.get("replicas_to_critical", {}) or {}
-        if zero_rule.get("replicas_equals") == replicas:
-            return zero_rule.get("then_set_to_level", "CRITICAL")
-
-        other_rule = rules.get("replicas_otherwise", {}) or {}
-        return other_rule.get("then_set_to_level", "HIGH")
-
     return base
 
 

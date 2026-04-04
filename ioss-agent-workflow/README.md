@@ -73,6 +73,8 @@ Grafana Alert (webhook)
 ├── hitl.py                 # Human approval (CLI; swap for Slack/PD)
 ├── main.py                 # Entry point — sample Grafana alert
 ├── requirements.txt
+├── pytest.ini              # test paths for this package
+├── tests/                  # Mocked graph scenarios (see README)
 └── agent.py                # Legacy shim / re-exports (optional import)
 ```
 
@@ -91,6 +93,22 @@ Non-interactive smoke (auto-approve HITL prompts):
 ```bash
 echo -e "a\na\na" | python main.py
 ```
+
+### Graph flow tests (mocked LLM)
+
+End-to-end scenarios **without** `GEMINI_API_KEY`: the suite mocks `make_llm`, and selectively mocks HITL / `dispatch_tool`. Requires **Python 3.10+** (same as MCP).
+
+```bash
+cd ioss-agent-workflow
+python3.10 -m pytest tests/test_graph_flows.py -v
+```
+
+| Case | What is exercised |
+|------|---------------------|
+| 1 | Happy path: planned SAFE tasks execute and report succeeds |
+| 2 | MEDIUM task rejected; analyzer replans; follow-up SAFE task completes |
+| 3 | Tool returns error; analyzer adds recovery task; dispatch succeeds on retry |
+| 4 | Tasks complete; final report explicitly marks incident **UNRESOLVED** |
 
 ---
 
