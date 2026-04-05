@@ -47,7 +47,7 @@ async def process_work_message(message: AgentWorkMessage):
             raise NonRetryableWorkflowError(f"Unsupported work status: {message.status.value}")
     except Exception as exc:
         api_logger.error(f"Agent work failed for step {message.step_id}: {exc}")
-        return _build_failed_result(message, worker_id, started_at, exc)
+        return build_failed_result(message, worker_id, started_at, exc)
 
     return result
 
@@ -204,7 +204,7 @@ async def _structured_decide(model_cls, prompt: str):
     return await llm.ainvoke(prompt)
 
 
-def _build_failed_result(
+def build_failed_result(
     message: AgentWorkMessage,
     worker_id: str,
     started_at: str,
