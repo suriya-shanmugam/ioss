@@ -1,0 +1,149 @@
+from datetime import datetime, timezone
+from typing import Any
+
+from boto3.dynamodb.conditions import Key
+from pydantic import BaseModel
+
+from app.db.dynamo import get_incident_step_attempts_table
+from app.models.schemas import IncidentStepAttempt, IncidentStepState
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _serialize_payload(value: Any) -> Any:
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json", exclude_none=True)
+    return value
+
+
+def create_incident_step_attempt(
+    *,
+    step_id: str,
+    attempt: int,
+    incident_id: str,
+    dispatch_id: str,
+    workflow_status: str,
+    step_state: str | IncidentStepState,
+    input_payload: Any,
+    result_status: str | None = None,
+    result_payload: Any | None = None,
+    error_payload: Any | None = None,
+    worker_id: str | None = None,
+    worker_message_id: str | None = None,
+    claimed_until: str | None = None,
+    started_at: str | None = None,
+    finished_at: str | None = None,
+) -> None:
+    now = _now_iso()
+    item = {
+        "step_id": step_id,
+        "attempt": attempt,
+        "incident_id": incident_id,
+        "dispatch_id": dispatch_id,
+        "workflow_status": workflow_status,
+        "step_state": step_state.value if isinstance(step_state, IncidentStepState) else step_state,
+        "result_status": result_status,
+        "input_payload": _serialize_payload(input_payload),
+        "result_payload": _serialize_payload(result_payload),
+        "error_payload": _serialize_payload(error_payload),
+        "worker_id": worker_id,
+        "worker_message_id": worker_message_id,
+        "claimed_until": claimed_until,
+        "started_at": started_at,
+        "finished_at": finished_at,
+        "created_at": now,
+        "updated_at": now,
+    }
+    get_incident_step_attempts_table().put_item(Item=item)
+
+
+def get_incident_step_attempt(step_id: str, attempt: int) -> IncidentStepAttempt | None:
+    response = get_incident_step_attempts_table().get_item(
+        Key={"step_id": step_id, "attempt": attempt}
+    )
+    item = response.get("Item")
+    if not item:
+        return None
+    return IncidentStepAttempt.model_validate(item)
+
+
+def list_incident_step_attempts(step_id: str) -> list[IncidentStepAttempt]:
+    response = get_incident_step_attempts_table().query(
+        KeyConditionExpression=Key("step_id").eq(step_id),
+        ScanIndexForward=True,
+    )
+    items = response.get("Items", [])
+    return [IncidentStepAttempt.model_validate(item) for item in items]
+
+
+def update_incident_step_attempt(
+    step_id: str,
+    attempt: int,
+    *,
+    step_state: str | IncidentStepState | None = None,
+    result_status: str | None = None,
+    result_payload: Any | None = None,
+    error_payload: Any | None = None,
+    worker_id: str | None = None,
+    worker_message_id: str | None = None,
+    claimed_until: str | None = None,
+    started_at: str | None = None,
+    finished_at: str | None = None,
+    clear_claimed_until: bool = False,
+) -> None:
+    updates: list[str] = ["updated_at = :updated_at"]
+    removes: list[str] = []
+    values: dict[str, Any] = {":updated_at": _now_iso()}
+
+    if step_state is not None:
+        updates.append("step_state = :step_state")
+        values[":step_state"] = (
+            step_state.value if isinstance(step_state, IncidentStepState) else step_state
+        )
+
+    if result_status is not None:
+        updates.append("result_status = :result_status")
+        values[":result_status"] = result_status
+
+    if result_payload is not None:
+        updates.append("result_payload = :result_payload")
+        values[":result_payload"] = _serialize_payload(result_payload)
+
+    if error_payload is not None:
+        updates.append("error_payload = :error_payload")
+        values[":error_payload"] = _serialize_payload(error_payload)
+
+    if worker_id is not None:
+        updates.append("worker_id = :worker_id")
+        values[":worker_id"] = worker_id
+
+    if worker_message_id is not None:
+        updates.append("worker_message_id = :worker_message_id")
+        values[":worker_message_id"] = worker_message_id
+
+    if claimed_until is not None:
+        updates.append("claimed_until = :claimed_until")
+        values[":claimed_until"] = claimed_until
+
+    if started_at is not None:
+        updates.append("started_at = :started_at")
+        values[":started_at"] = started_at
+
+    if finished_at is not None:
+        updates.append("finished_at = :finished_at")
+        values[":finished_at"] = finished_at
+
+    update_expression = "SET " + ", ".join(updates)
+    if clear_claimed_until:
+        removes.append("claimed_until")
+    if removes:
+        update_expression += " REMOVE " + ", ".join(removes)
+
+    get_incident_step_attempts_table().update_item(
+        Key={"step_id": step_id, "attempt": attempt},
+        UpdateExpression=update_expression,
+        ExpressionAttributeValues=values,
+        ReturnValues="UPDATED_NEW",
+    )

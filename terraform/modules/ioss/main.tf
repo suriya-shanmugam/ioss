@@ -6,9 +6,16 @@ data "cloudflare_zone" "ioss" {
 locals {
   cognito_domain_prefix = substr("${var.cloudflare_ioss_subdomain}-auth", 0, 63)
   cognito_domain_host   = "${local.cognito_domain_prefix}.auth.${var.region}.amazoncognito.com"
-  backend_image         = "${aws_ecr_repository.backend.repository_url}@${docker_registry_image.backend_push.sha256_digest}"
-  frontend_image        = "${aws_ecr_repository.frontend.repository_url}@${docker_registry_image.frontend_push.sha256_digest}"
-  resource_name_prefix  = replace(var.ioss_hostname, ".", "-")
+  common_source_path    = "${dirname(var.backend_source_path)}/ioss-common"
+  backend_hash_files = concat(
+    sort(tolist(fileset(var.backend_source_path, "**/*.py"))),
+    sort(tolist(fileset(var.backend_source_path, "requirements*.txt"))),
+    sort(tolist(fileset(var.backend_source_path, "Dockerfile"))),
+  )
+  common_hash_files    = sort(tolist(fileset(local.common_source_path, "**/*.py")))
+  backend_image        = "${aws_ecr_repository.backend.repository_url}@${docker_registry_image.backend_push.sha256_digest}"
+  frontend_image       = "${aws_ecr_repository.frontend.repository_url}@${docker_registry_image.frontend_push.sha256_digest}"
+  resource_name_prefix = replace(var.ioss_hostname, ".", "-")
 }
 
 resource "aws_acm_certificate" "ioss" {
@@ -227,6 +234,65 @@ resource "aws_dynamodb_table" "users" {
   }
 }
 
+resource "aws_dynamodb_table" "incident_steps" {
+  name           = "IncidentSteps"
+  billing_mode   = "PROVISIONED"
+  read_capacity  = 5
+  write_capacity = 5
+  hash_key       = "step_id"
+
+  attribute {
+    name = "step_id"
+    type = "S"
+  }
+
+  attribute {
+    name = "incident_id"
+    type = "S"
+  }
+
+  global_secondary_index {
+    name            = "IncidentIdIndex"
+    projection_type = "ALL"
+    read_capacity   = 5
+    write_capacity  = 5
+
+    key_schema {
+      attribute_name = "incident_id"
+      key_type       = "HASH"
+    }
+  }
+
+  tags = {
+    Environment = "dev"
+    Application = "backend"
+  }
+}
+
+resource "aws_dynamodb_table" "incident_step_attempts" {
+  name           = "IncidentStepAttempts"
+  billing_mode   = "PROVISIONED"
+  read_capacity  = 5
+  write_capacity = 5
+  hash_key       = "step_id"
+  range_key      = "attempt"
+
+  attribute {
+    name = "step_id"
+    type = "S"
+  }
+
+  attribute {
+    name = "attempt"
+    type = "N"
+  }
+
+  tags = {
+    Environment = "dev"
+    Application = "backend"
+  }
+}
+
 resource "aws_sqs_queue" "email_notifications_dlq" {
   name = "${local.resource_name_prefix}-email-notifications-dlq"
 }
@@ -238,6 +304,27 @@ resource "aws_sqs_queue" "email_notifications" {
 
   redrive_policy = jsonencode({
     deadLetterTargetArn = aws_sqs_queue.email_notifications_dlq.arn
+    maxReceiveCount     = 5
+  })
+}
+
+resource "aws_sqs_queue" "agent_results_dlq" {
+  name = "${local.resource_name_prefix}-agent-results-dlq"
+}
+
+resource "aws_sqs_queue" "agent_work" {
+  name                       = "${local.resource_name_prefix}-agent-work"
+  visibility_timeout_seconds = 120
+  message_retention_seconds  = 1209600
+}
+
+resource "aws_sqs_queue" "agent_results" {
+  name                       = "${local.resource_name_prefix}-agent-results"
+  visibility_timeout_seconds = 120
+  message_retention_seconds  = 1209600
+
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.agent_results_dlq.arn
     maxReceiveCount     = 5
   })
 }
@@ -275,6 +362,7 @@ resource "aws_iam_role_policy" "backend_dynamo_policy" {
           "dynamodb:PutItem",
           "dynamodb:GetItem",
           "dynamodb:UpdateItem",
+          "dynamodb:TransactWriteItems",
           "dynamodb:Query",
           "dynamodb:Scan"
         ]
@@ -282,6 +370,9 @@ resource "aws_iam_role_policy" "backend_dynamo_policy" {
         Resource = [
           aws_dynamodb_table.incidents.arn,
           "${aws_dynamodb_table.incidents.arn}/index/*", # Required for GSI access
+          aws_dynamodb_table.incident_steps.arn,
+          "${aws_dynamodb_table.incident_steps.arn}/index/*",
+          aws_dynamodb_table.incident_step_attempts.arn,
           aws_dynamodb_table.users.arn,
         ]
       },
@@ -292,6 +383,7 @@ resource "aws_iam_role_policy" "backend_dynamo_policy" {
         ]
         Resource = [
           aws_sqs_queue.email_notifications.arn,
+          aws_sqs_queue.agent_work.arn,
         ]
       }
     ]
@@ -316,6 +408,42 @@ resource "aws_iam_role" "worker_notifications_role" {
   })
 }
 
+resource "aws_iam_role" "worker_agent_results_role" {
+  name = "backend-agent-results-worker-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action    = "sts:AssumeRoleWithWebIdentity"
+      Effect    = "Allow"
+      Principal = { Federated = var.oidc_provider_arn }
+      Condition = {
+        StringEquals = {
+          "${replace(var.oidc_provider_url, "https://", "")}:sub" : "system:serviceaccount:${var.namespace}:backend-agent-results-worker-service-account"
+        }
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role" "worker_agent_scheduler_role" {
+  name = "backend-agent-scheduler-worker-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action    = "sts:AssumeRoleWithWebIdentity"
+      Effect    = "Allow"
+      Principal = { Federated = var.oidc_provider_arn }
+      Condition = {
+        StringEquals = {
+          "${replace(var.oidc_provider_url, "https://", "")}:sub" : "system:serviceaccount:${var.namespace}:backend-agent-scheduler-worker-service-account"
+        }
+      }
+    }]
+  })
+}
+
 resource "aws_iam_role_policy" "worker_notifications_policy" {
   name = "backend-email-worker-access"
   role = aws_iam_role.worker_notifications_role.id
@@ -327,11 +455,15 @@ resource "aws_iam_role_policy" "worker_notifications_policy" {
         Effect = "Allow"
         Action = [
           "dynamodb:GetItem",
+          "dynamodb:Query",
           "dynamodb:UpdateItem",
           "dynamodb:Scan"
         ]
         Resource = [
           aws_dynamodb_table.incidents.arn,
+          aws_dynamodb_table.incident_steps.arn,
+          "${aws_dynamodb_table.incident_steps.arn}/index/*",
+          aws_dynamodb_table.incident_step_attempts.arn,
           aws_dynamodb_table.users.arn,
         ]
       },
@@ -354,6 +486,91 @@ resource "aws_iam_role_policy" "worker_notifications_policy" {
           "ses:SendRawEmail"
         ]
         Resource = "*"
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "worker_agent_results_policy" {
+  name = "backend-agent-results-worker-access"
+  role = aws_iam_role.worker_agent_results_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "dynamodb:PutItem",
+          "dynamodb:GetItem",
+          "dynamodb:UpdateItem",
+          "dynamodb:TransactWriteItems",
+          "dynamodb:Query",
+          "dynamodb:Scan"
+        ]
+        Resource = [
+          aws_dynamodb_table.incidents.arn,
+          aws_dynamodb_table.incident_steps.arn,
+          "${aws_dynamodb_table.incident_steps.arn}/index/*",
+          aws_dynamodb_table.incident_step_attempts.arn,
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "sqs:ReceiveMessage",
+          "sqs:DeleteMessage",
+          "sqs:ChangeMessageVisibility",
+          "sqs:GetQueueAttributes"
+        ]
+        Resource = [
+          aws_sqs_queue.agent_results.arn,
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "sqs:SendMessage",
+        ]
+        Resource = [
+          aws_sqs_queue.agent_work.arn,
+        ]
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role_policy" "worker_agent_scheduler_policy" {
+  name = "backend-agent-scheduler-worker-access"
+  role = aws_iam_role.worker_agent_scheduler_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "dynamodb:GetItem",
+          "dynamodb:Query",
+          "dynamodb:UpdateItem",
+          "dynamodb:TransactWriteItems",
+          "dynamodb:Scan"
+        ]
+        Resource = [
+          aws_dynamodb_table.incidents.arn,
+          aws_dynamodb_table.incident_steps.arn,
+          "${aws_dynamodb_table.incident_steps.arn}/index/*",
+          aws_dynamodb_table.incident_step_attempts.arn,
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "sqs:SendMessage",
+        ]
+        Resource = [
+          aws_sqs_queue.agent_work.arn,
+        ]
       }
     ]
   })
@@ -435,13 +652,21 @@ resource "docker_image" "backend" {
   name = "${aws_ecr_repository.backend.repository_url}:latest"
 
   build {
-    context    = var.backend_source_path
-    dockerfile = "Dockerfile"
+    context    = dirname(var.backend_source_path)
+    dockerfile = "ioss-backend/Dockerfile"
     platform   = "linux/amd64"
   }
 
   triggers = {
-    dir_sha1 = sha1(join("", [for f in fileset(var.backend_source_path, "**") : filesha1("${var.backend_source_path}/${f}")]))
+    dir_sha1 = sha1(
+      join(
+        "",
+        concat(
+          [for f in local.backend_hash_files : filesha1("${var.backend_source_path}/${f}")],
+          [for f in local.common_hash_files : filesha1("${local.common_source_path}/${f}")]
+        )
+      )
+    )
   }
 }
 
@@ -473,6 +698,26 @@ resource "kubernetes_service_account" "backend_email_worker" {
     namespace = var.namespace
     annotations = {
       "eks.amazonaws.com/role-arn" = aws_iam_role.worker_notifications_role.arn
+    }
+  }
+}
+
+resource "kubernetes_service_account" "backend_agent_results_worker" {
+  metadata {
+    name      = "backend-agent-results-worker-service-account"
+    namespace = var.namespace
+    annotations = {
+      "eks.amazonaws.com/role-arn" = aws_iam_role.worker_agent_results_role.arn
+    }
+  }
+}
+
+resource "kubernetes_service_account" "backend_agent_scheduler_worker" {
+  metadata {
+    name      = "backend-agent-scheduler-worker-service-account"
+    namespace = var.namespace
+    annotations = {
+      "eks.amazonaws.com/role-arn" = aws_iam_role.worker_agent_scheduler_role.arn
     }
   }
 }
@@ -570,6 +815,14 @@ resource "kubernetes_deployment" "backend" {
             value = aws_dynamodb_table.users.name
           }
           env {
+            name  = "INCIDENT_STEPS_TABLE_NAME"
+            value = aws_dynamodb_table.incident_steps.name
+          }
+          env {
+            name  = "INCIDENT_STEP_ATTEMPTS_TABLE_NAME"
+            value = aws_dynamodb_table.incident_step_attempts.name
+          }
+          env {
             name  = "AWS_REGION"
             value = var.region
           }
@@ -624,6 +877,14 @@ resource "kubernetes_deployment" "backend" {
           env {
             name  = "SQS_EMAIL_QUEUE_URL"
             value = aws_sqs_queue.email_notifications.id
+          }
+          env {
+            name  = "SQS_AGENT_WORK_QUEUE_URL"
+            value = aws_sqs_queue.agent_work.id
+          }
+          env {
+            name  = "SQS_AGENT_RESULTS_QUEUE_URL"
+            value = aws_sqs_queue.agent_results.id
           }
         }
       }
@@ -702,6 +963,128 @@ resource "kubernetes_deployment" "backend_email_worker" {
           }
           env {
             name  = "EMAIL_NOTIFICATION_LEASE_SECONDS"
+            value = "180"
+          }
+        }
+      }
+    }
+  }
+  depends_on = [docker_registry_image.backend_push]
+}
+
+resource "kubernetes_deployment" "backend_agent_results_worker" {
+  metadata {
+    name      = "backend-agent-results-worker"
+    namespace = var.namespace
+  }
+  spec {
+    replicas = 1
+    selector {
+      match_labels = {
+        app = "backend-agent-results-worker"
+      }
+    }
+    template {
+      metadata {
+        labels = {
+          app = "backend-agent-results-worker"
+        }
+      }
+      spec {
+        service_account_name = kubernetes_service_account.backend_agent_results_worker.metadata[0].name
+        container {
+          name    = "backend-agent-results-worker"
+          image   = local.backend_image
+          command = ["python", "-m", "app.workers.agent_results"]
+          env {
+            name  = "DYNAMODB_TABLE_NAME"
+            value = aws_dynamodb_table.incidents.name
+          }
+          env {
+            name  = "INCIDENT_STEPS_TABLE_NAME"
+            value = aws_dynamodb_table.incident_steps.name
+          }
+          env {
+            name  = "INCIDENT_STEP_ATTEMPTS_TABLE_NAME"
+            value = aws_dynamodb_table.incident_step_attempts.name
+          }
+          env {
+            name  = "AWS_REGION"
+            value = var.region
+          }
+          env {
+            name  = "SQS_AGENT_WORK_QUEUE_URL"
+            value = aws_sqs_queue.agent_work.id
+          }
+          env {
+            name  = "SQS_AGENT_RESULTS_QUEUE_URL"
+            value = aws_sqs_queue.agent_results.id
+          }
+          env {
+            name  = "SQS_WAIT_TIME_SECONDS"
+            value = "20"
+          }
+          env {
+            name  = "SQS_VISIBILITY_TIMEOUT_SECONDS"
+            value = "120"
+          }
+        }
+      }
+    }
+  }
+  depends_on = [docker_registry_image.backend_push]
+}
+
+resource "kubernetes_deployment" "backend_agent_scheduler_worker" {
+  metadata {
+    name      = "backend-agent-scheduler-worker"
+    namespace = var.namespace
+  }
+  spec {
+    replicas = 1
+    selector {
+      match_labels = {
+        app = "backend-agent-scheduler-worker"
+      }
+    }
+    template {
+      metadata {
+        labels = {
+          app = "backend-agent-scheduler-worker"
+        }
+      }
+      spec {
+        service_account_name = kubernetes_service_account.backend_agent_scheduler_worker.metadata[0].name
+        container {
+          name    = "backend-agent-scheduler-worker"
+          image   = local.backend_image
+          command = ["python", "-m", "app.workers.agent_scheduler"]
+          env {
+            name  = "DYNAMODB_TABLE_NAME"
+            value = aws_dynamodb_table.incidents.name
+          }
+          env {
+            name  = "INCIDENT_STEPS_TABLE_NAME"
+            value = aws_dynamodb_table.incident_steps.name
+          }
+          env {
+            name  = "INCIDENT_STEP_ATTEMPTS_TABLE_NAME"
+            value = aws_dynamodb_table.incident_step_attempts.name
+          }
+          env {
+            name  = "AWS_REGION"
+            value = var.region
+          }
+          env {
+            name  = "SQS_AGENT_WORK_QUEUE_URL"
+            value = aws_sqs_queue.agent_work.id
+          }
+          env {
+            name  = "AGENT_SCHEDULER_POLL_SECONDS"
+            value = "30"
+          }
+          env {
+            name  = "AGENT_STEP_LEASE_SECONDS"
             value = "180"
           }
         }

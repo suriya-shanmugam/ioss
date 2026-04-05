@@ -1,7 +1,9 @@
 from unittest.mock import Mock
 
 from botocore.exceptions import ClientError
+from ioss_common.workflow import IncidentStatus
 
+from app.models.schemas import IncidentStep, IncidentStepAttempt, IncidentStepState
 from app.services import incident_service
 
 
@@ -25,10 +27,68 @@ def test_create_incident_in_db_writes_expected_item(sample_webhook, monkeypatch)
     assert incident_id == "inc-abcd1234"
     table.put_item.assert_called_once()
     item = table.put_item.call_args.kwargs["Item"]
-    assert item["status"] == "inprogress"
+    assert item["status"] == IncidentStatus.NEW.value
     assert item["alert_name"] == "HighCPUUsage"
     assert item["severity"] == "critical"
+    assert item["workflow_cycle_count"] == 1
+    assert item["last_step_summary"] == ""
+    assert item["last_error"] == ""
     assert item["grafana_metadata"]["labels"]["namespace"] == "payments"
+
+
+def test_find_active_incident_by_fingerprint_returns_newest_active_match(monkeypatch):
+    table = Mock()
+    table.scan.return_value = {
+        "Items": [
+            {
+                "incident_id": "inc-older",
+                "status": IncidentStatus.ANALYZING.value,
+                "created_at": "2026-04-03T10:01:00Z",
+            },
+            {
+                "incident_id": "inc-newer",
+                "status": IncidentStatus.EXECUTING.value,
+                "updated_at": "2026-04-03T11:00:00Z",
+                "created_at": "2026-04-03T10:03:00Z",
+            },
+        ]
+    }
+    monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
+
+    incident = incident_service.find_active_incident_by_fingerprint(
+        "abc123",
+        "2026-04-03T10:05:00Z",
+    )
+
+    assert incident["incident_id"] == "inc-newer"
+    table.scan.assert_called_once()
+
+
+def test_find_active_incident_by_fingerprint_returns_none_without_fingerprint():
+    assert (
+        incident_service.find_active_incident_by_fingerprint(None, "2026-04-03T10:00:00Z") is None
+    )
+
+
+def test_find_active_incident_by_fingerprint_returns_none_outside_freshness_boundary(monkeypatch):
+    table = Mock()
+    table.scan.return_value = {
+        "Items": [
+            {
+                "incident_id": "inc-old",
+                "status": IncidentStatus.ANALYZING.value,
+                "created_at": "2026-04-03T10:00:00Z",
+            }
+        ]
+    }
+    monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
+
+    incident = incident_service.find_active_incident_by_fingerprint(
+        "abc123",
+        "2026-04-03T10:06:00Z",
+    )
+
+    assert incident is None
 
 
 def test_update_incident_analysis_updates_expected_fields(monkeypatch):
@@ -40,13 +100,13 @@ def test_update_incident_analysis_updates_expected_fields(monkeypatch):
         new_insights=[{"type": "metric"}],
         new_actions=[{"command": "kubectl get pods"}],
         summary="summary",
-        final_status="resolved",
+        final_status=IncidentStatus.RESOLVED,
     )
 
     table.update_item.assert_called_once()
     kwargs = table.update_item.call_args.kwargs
     assert kwargs["Key"] == {"incident_id": "inc-123"}
-    assert kwargs["ExpressionAttributeValues"][":status"] == "resolved"
+    assert kwargs["ExpressionAttributeValues"][":status"] == IncidentStatus.RESOLVED.value
     assert kwargs["ExpressionAttributeValues"][":summary"] == "summary"
 
 
@@ -72,6 +132,69 @@ def test_list_incidents_uses_query_with_status(monkeypatch):
     assert result == {"items": [{"incident_id": "inc-2"}], "next_token": None}
     table.query.assert_called_once()
     assert table.query.call_args.kwargs["IndexName"] == "StatusIndex"
+
+
+def test_get_incident_detail_includes_steps(monkeypatch):
+    table = Mock()
+    table.get_item.return_value = {
+        "Item": {
+            "incident_id": "inc-123",
+            "status": "analyzing",
+            "created_at": "2026-04-03T18:00:00Z",
+        }
+    }
+    monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
+    monkeypatch.setattr(
+        incident_service,
+        "list_incident_steps",
+        Mock(
+            return_value=[
+                IncidentStep(
+                    step_id="step-1",
+                    incident_id="inc-123",
+                    state=IncidentStepState.QUEUED,
+                    attempt=1,
+                    max_attempts=3,
+                    next_run_at=None,
+                    input_payload={"status": "analyzing", "alert": {"receiver": "grafana"}},
+                    result_payload=None,
+                    error_payload=None,
+                    claimed_until=None,
+                    dispatch_id=None,
+                    worker_message_id=None,
+                    created_at="2026-04-03T18:00:00Z",
+                    updated_at="2026-04-03T18:00:00Z",
+                )
+            ]
+        ),
+    )
+    monkeypatch.setattr(
+        incident_service,
+        "list_incident_step_attempts",
+        Mock(
+            return_value=[
+                IncidentStepAttempt(
+                    step_id="step-1",
+                    attempt=1,
+                    incident_id="inc-123",
+                    dispatch_id="dispatch-123",
+                    workflow_status=IncidentStatus.ANALYZING,
+                    step_state=IncidentStepState.QUEUED,
+                    input_payload={"status": "analyzing", "alert": {"receiver": "grafana"}},
+                    worker_message_id="msg-123",
+                    claimed_until="2026-04-03T18:03:00Z",
+                    created_at="2026-04-03T18:00:00Z",
+                    updated_at="2026-04-03T18:00:00Z",
+                )
+            ]
+        ),
+    )
+
+    detail = incident_service.get_incident_detail("inc-123")
+
+    assert detail["steps"][0]["step_id"] == "step-1"
+    assert detail["steps"][0]["attempts"][0]["attempt"] == 1
+    assert detail["steps"][0]["attempts"][0]["dispatch_id"] == "dispatch-123"
 
 
 def test_acquire_incident_email_notification_lease_returns_false_on_conditional_failure(

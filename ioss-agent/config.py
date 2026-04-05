@@ -31,18 +31,27 @@ class ModelConfig:
     supervisor_model: str
     worker_model: str
     temperature: float
+    max_retries: int
 
 
 @dataclass
 class AppConfig:
     """Main application configuration."""
 
+    aws_region: str
+    aws_access_key_id: Optional[str]
+    aws_secret_access_key: Optional[str]
     grafana: GrafanaConfig
     kubernetes: KubernetesConfig
     model: ModelConfig
     log_service_name: str
     log_query_limit: int
+    log_level: str
     remediation_namespace: str
+    sqs_agent_work_queue_url: Optional[str]
+    sqs_agent_results_queue_url: Optional[str]
+    sqs_wait_time_seconds: int
+    sqs_visibility_timeout_seconds: int
 
 
 def load_config() -> AppConfig:
@@ -56,10 +65,10 @@ def load_config() -> AppConfig:
         - PROMETHEUS_DATASOURCE_UID: Datasource UID for Prometheus in Grafana
 
     Optional environment variables:
-        - SUPERVISOR_MODEL: Model name for supervisor (default: gemini-2.5-flash)
-        - WORKER_MODEL: Model name for workers (default: gemini-2.0-flash)
-        - KUBERNETES_MODEL: Model name for Kubernetes (default: gemini-2.5-flash)
+        - SUPERVISOR_MODEL: Model name for supervisor (default: gemini-3.1-flash-lite-preview)
+        - WORKER_MODEL: Model name for workers (default: gemini-3.1-flash-lite-preview)
         - MODEL_TEMPERATURE: Temperature for LLM (default: 0)
+        - MODEL_MAX_RETRIES: Max Gemini client retries per request (default: 3)
         - LOG_SERVICE_NAME: Service name to query logs for (default: sample-logger)
         - LOG_QUERY_LIMIT: Default limit for log queries (default: 5)
         - REMEDIATION_NAMESPACE: Default namespace allowed for mutating Kubernetes tools when remediate=true (default: online-boutique)
@@ -86,17 +95,26 @@ def load_config() -> AppConfig:
 
     model_config = ModelConfig(
         supervisor_model=os.getenv("SUPERVISOR_MODEL", "gemini-3.1-flash-lite-preview"),
-        worker_model=os.getenv("WORKER_MODEL", "gemini-2.5-flash"),
+        worker_model=os.getenv("WORKER_MODEL", "gemini-3.1-flash-lite-preview"),
         temperature=float(os.getenv("MODEL_TEMPERATURE", "0")),
+        max_retries=int(os.getenv("MODEL_MAX_RETRIES", "3")),
     )
 
     return AppConfig(
+        aws_region=os.getenv("AWS_REGION", "us-east-1"),
+        aws_access_key_id=os.getenv("AWS_ACCESS_KEY_ID") or None,
+        aws_secret_access_key=os.getenv("AWS_SECRET_ACCESS_KEY") or None,
         grafana=grafana_config,
         kubernetes=kubernetes_config,
         model=model_config,
         log_service_name=os.getenv("LOG_SERVICE_NAME", "python-log-service"),
         log_query_limit=int(os.getenv("LOG_QUERY_LIMIT", "5")),
+        log_level=os.getenv("LOG_LEVEL", "INFO"),
         remediation_namespace=os.getenv("REMEDIATION_NAMESPACE", "online-boutique"),
+        sqs_agent_work_queue_url=os.getenv("SQS_AGENT_WORK_QUEUE_URL") or None,
+        sqs_agent_results_queue_url=os.getenv("SQS_AGENT_RESULTS_QUEUE_URL") or None,
+        sqs_wait_time_seconds=int(os.getenv("SQS_WAIT_TIME_SECONDS", "20")),
+        sqs_visibility_timeout_seconds=int(os.getenv("SQS_VISIBILITY_TIMEOUT_SECONDS", "120")),
     )
 
 

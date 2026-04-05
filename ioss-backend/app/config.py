@@ -10,6 +10,10 @@ class Settings:
     # AWS / DynamoDB Settings
     AWS_REGION: str = os.getenv("AWS_REGION", "us-east-1")
     DYNAMODB_TABLE_NAME: str = os.getenv("DYNAMODB_TABLE_NAME", "Incidents")
+    INCIDENT_STEPS_TABLE_NAME: str = os.getenv("INCIDENT_STEPS_TABLE_NAME", "IncidentSteps")
+    INCIDENT_STEP_ATTEMPTS_TABLE_NAME: str = os.getenv(
+        "INCIDENT_STEP_ATTEMPTS_TABLE_NAME", "IncidentStepAttempts"
+    )
     USERS_TABLE_NAME: str = os.getenv("USERS_TABLE_NAME", "Users")
     DYNAMODB_ENDPOINT_URL: str = os.getenv("DYNAMODB_ENDPOINT_URL", "")  # For LocalStack
 
@@ -54,8 +58,13 @@ class Settings:
 
     # SQS Settings
     SQS_EMAIL_QUEUE_URL: str = os.getenv("SQS_EMAIL_QUEUE_URL", "")
+    SQS_AGENT_WORK_QUEUE_URL: str = os.getenv("SQS_AGENT_WORK_QUEUE_URL", "")
+    SQS_AGENT_RESULTS_QUEUE_URL: str = os.getenv("SQS_AGENT_RESULTS_QUEUE_URL", "")
     SQS_WAIT_TIME_SECONDS: int = int(os.getenv("SQS_WAIT_TIME_SECONDS", "20"))
     SQS_VISIBILITY_TIMEOUT_SECONDS: int = int(os.getenv("SQS_VISIBILITY_TIMEOUT_SECONDS", "120"))
+    AGENT_SCHEDULER_POLL_SECONDS: int = int(os.getenv("AGENT_SCHEDULER_POLL_SECONDS", "30"))
+    AGENT_STEP_LEASE_SECONDS: int = int(os.getenv("AGENT_STEP_LEASE_SECONDS", "180"))
+    AGENT_STEP_RETRY_DELAY_SECONDS: int = int(os.getenv("AGENT_STEP_RETRY_DELAY_SECONDS", "60"))
     EMAIL_NOTIFICATION_LEASE_SECONDS: int = int(
         os.getenv("EMAIL_NOTIFICATION_LEASE_SECONDS", "180")
     )

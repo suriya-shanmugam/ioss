@@ -19,6 +19,7 @@ on:
       - "ioss-frontend/eslint.config.js"
       - "ioss-frontend/.prettierrc.json"
       - "ioss-frontend/.prettierignore"
+      - "terraform/**"
 
 permissions:
   contents: read
@@ -48,6 +49,9 @@ jobs:
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v6
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
 
       - name: Install prek
         run: uv tool install prek

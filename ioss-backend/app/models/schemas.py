@@ -1,9 +1,32 @@
+from enum import StrEnum
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from ioss_common.workflow import (
+    AgentResultErrorPayload,
+    AgentResultStatus,
+    AnalyzeResultPayload,
+    ExecuteResultPayload,
+    IncidentStatus,
+    StepInputPayload,
+    StepResultPayload,
+    VerifyResultPayload,
+    validate_step_input_payload,
+)
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 # --- EXISTING GRAFANA MODELS ---
+class IncidentStepState(StrEnum):
+    PENDING = "pending"
+    QUEUED = "queued"
+    IN_PROGRESS = "in_progress"
+    COMPLETED = "completed"
+    RETRY_SCHEDULED = "retry_scheduled"
+    LEASE_EXPIRED = "lease_expired"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
 class GrafanaLabels(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -48,10 +71,13 @@ class IncidentSummary(BaseModel):
     incident_id: str
     created_at: str
     updated_at: Optional[str] = None
-    status: str
+    status: IncidentStatus
     alert_name: str
     severity: str
     grafana_metadata: Dict[str, Any]  # Included as per DB format request
+    workflow_cycle_count: int = 1
+    last_step_summary: Optional[str] = None
+    last_error: Optional[str] = None
 
 
 class IncidentListResponse(BaseModel):
@@ -77,25 +103,137 @@ class ActionItem(BaseModel):
 
 # 3. Agent Service Response Model
 class AgentServiceResponse(BaseModel):
-    insights: List[InsightItem] = []
-    actions: List[ActionItem] = []
+    insights: List[InsightItem] = Field(default_factory=list)
+    actions: List[ActionItem] = Field(default_factory=list)
     resolution_summary: str = ""
     updated_at: Optional[str] = None
+
+
+class IncidentStep(BaseModel):
+    step_id: str
+    incident_id: str
+    state: IncidentStepState
+    attempt: int
+    max_attempts: int
+    next_run_at: Optional[str] = None
+    input_payload: StepInputPayload
+    result_payload: Optional[StepResultPayload] = None
+    error_payload: Optional[AgentResultErrorPayload] = None
+    claimed_until: Optional[str] = None
+    dispatch_id: Optional[str] = None
+    worker_message_id: Optional[str] = None
+    created_at: str
+    updated_at: Optional[str] = None
+    attempts: List["IncidentStepAttempt"] = Field(default_factory=list)
+
+    @field_validator("input_payload", mode="before")
+    @classmethod
+    def validate_input_payload(cls, value):
+        return validate_step_input_payload(value)
+
+    @field_validator("result_payload", mode="before")
+    @classmethod
+    def validate_result_payload(cls, value):
+        if value is None or isinstance(
+            value,
+            (AnalyzeResultPayload, ExecuteResultPayload, VerifyResultPayload),
+        ):
+            return value
+        if not isinstance(value, dict):
+            raise TypeError("result_payload must be a dict or typed workflow result payload")
+        return value
+
+    @field_validator("error_payload", mode="before")
+    @classmethod
+    def validate_error_payload(cls, value):
+        if value is None or isinstance(value, AgentResultErrorPayload):
+            return value
+        return AgentResultErrorPayload.model_validate(value)
+
+    @model_validator(mode="after")
+    def validate_payload_types(self):
+        if isinstance(self.result_payload, dict):
+            if self.input_payload.status == IncidentStatus.ANALYZING.value:
+                self.result_payload = AnalyzeResultPayload.model_validate(self.result_payload)
+            elif self.input_payload.status == IncidentStatus.EXECUTING.value:
+                self.result_payload = ExecuteResultPayload.model_validate(self.result_payload)
+            elif self.input_payload.status == IncidentStatus.VERIFYING.value:
+                self.result_payload = VerifyResultPayload.model_validate(self.result_payload)
+        return self
+
+
+class IncidentStepAttempt(BaseModel):
+    step_id: str
+    attempt: int
+    incident_id: str
+    dispatch_id: str
+    workflow_status: IncidentStatus
+    step_state: IncidentStepState
+    result_status: Optional[AgentResultStatus] = None
+    input_payload: StepInputPayload
+    result_payload: Optional[StepResultPayload] = None
+    error_payload: Optional[AgentResultErrorPayload] = None
+    worker_id: Optional[str] = None
+    worker_message_id: Optional[str] = None
+    claimed_until: Optional[str] = None
+    started_at: Optional[str] = None
+    finished_at: Optional[str] = None
+    created_at: str
+    updated_at: Optional[str] = None
+
+    @field_validator("input_payload", mode="before")
+    @classmethod
+    def validate_attempt_input_payload(cls, value):
+        return validate_step_input_payload(value)
+
+    @field_validator("result_payload", mode="before")
+    @classmethod
+    def validate_attempt_result_payload(cls, value):
+        if value is None or isinstance(
+            value,
+            (AnalyzeResultPayload, ExecuteResultPayload, VerifyResultPayload),
+        ):
+            return value
+        if not isinstance(value, dict):
+            raise TypeError("result_payload must be a dict or typed workflow result payload")
+        return value
+
+    @field_validator("error_payload", mode="before")
+    @classmethod
+    def validate_attempt_error_payload(cls, value):
+        if value is None or isinstance(value, AgentResultErrorPayload):
+            return value
+        return AgentResultErrorPayload.model_validate(value)
+
+    @model_validator(mode="after")
+    def validate_attempt_payload_types(self):
+        if isinstance(self.result_payload, dict):
+            if self.input_payload.status == IncidentStatus.ANALYZING.value:
+                self.result_payload = AnalyzeResultPayload.model_validate(self.result_payload)
+            elif self.input_payload.status == IncidentStatus.EXECUTING.value:
+                self.result_payload = ExecuteResultPayload.model_validate(self.result_payload)
+            elif self.input_payload.status == IncidentStatus.VERIFYING.value:
+                self.result_payload = VerifyResultPayload.model_validate(self.result_payload)
+        return self
 
 
 class IncidentDetail(BaseModel):
     incident_id: str
     created_at: str
     updated_at: Optional[str] = None
-    status: str
+    status: IncidentStatus
     alert_name: str
     severity: str
     grafana_metadata: Dict[str, Any]
+    workflow_cycle_count: int = 1
+    last_step_summary: Optional[str] = None
+    last_error: Optional[str] = None
 
     # The heavy fields specific to details
-    insights: List[InsightItem] = []
-    actions: List[ActionItem] = []
+    insights: List[InsightItem] = Field(default_factory=list)
+    actions: List[ActionItem] = Field(default_factory=list)
     resolution_summary: Optional[str] = ""
+    steps: List[IncidentStep] = Field(default_factory=list)
 
 
 class UserProfile(BaseModel):

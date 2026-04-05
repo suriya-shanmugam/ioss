@@ -32,3 +32,28 @@ output "ses_sender_address" {
   description = "Suggested SES sender address for incident notifications."
   value       = "alerts@${aws_ses_domain_identity.ioss.domain}"
 }
+
+output "incident_steps_table_name" {
+  description = "DynamoDB table name for incident workflow steps."
+  value       = aws_dynamodb_table.incident_steps.name
+}
+
+output "agent_work_queue_url" {
+  description = "SQS queue URL for agent work dispatch."
+  value       = aws_sqs_queue.agent_work.id
+}
+
+output "agent_work_queue_arn" {
+  description = "SQS queue ARN for agent work dispatch."
+  value       = aws_sqs_queue.agent_work.arn
+}
+
+output "agent_results_queue_url" {
+  description = "SQS queue URL for agent result ingestion."
+  value       = aws_sqs_queue.agent_results.id
+}
+
+output "agent_results_queue_arn" {
+  description = "SQS queue ARN for agent result ingestion."
+  value       = aws_sqs_queue.agent_results.arn
+}

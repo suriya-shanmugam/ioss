@@ -73,6 +73,79 @@ def create_incident_table():
         print(f"Error creating table: {e}")
 
 
+def create_incident_steps_table():
+    dynamodb = get_dynamodb_resource()
+    table_name = settings.INCIDENT_STEPS_TABLE_NAME
+
+    print(f"Creating table {table_name}...")
+    print(f"  Region: {settings.AWS_REGION}")
+    if settings.DYNAMODB_ENDPOINT_URL:
+        print(f"  Endpoint: {settings.DYNAMODB_ENDPOINT_URL}")
+
+    try:
+        table = dynamodb.create_table(
+            TableName=table_name,
+            KeySchema=[
+                {
+                    "AttributeName": "step_id",
+                    "KeyType": "HASH",
+                }
+            ],
+            AttributeDefinitions=[
+                {"AttributeName": "step_id", "AttributeType": "S"},
+            ],
+            ProvisionedThroughput={"ReadCapacityUnits": 5, "WriteCapacityUnits": 5},
+        )
+
+        table.meta.client.get_waiter("table_exists").wait(TableName=table_name)
+        print(f"Table {table_name} created successfully!")
+        print(f"Table Status: {table.table_status}")
+
+    except dynamodb.meta.client.exceptions.ResourceInUseException:
+        print(f"Table {table_name} already exists.")
+    except Exception as e:
+        print(f"Error creating table: {e}")
+
+
+def create_incident_step_attempts_table():
+    dynamodb = get_dynamodb_resource()
+    table_name = settings.INCIDENT_STEP_ATTEMPTS_TABLE_NAME
+
+    print(f"Creating table {table_name}...")
+    print(f"  Region: {settings.AWS_REGION}")
+    if settings.DYNAMODB_ENDPOINT_URL:
+        print(f"  Endpoint: {settings.DYNAMODB_ENDPOINT_URL}")
+
+    try:
+        table = dynamodb.create_table(
+            TableName=table_name,
+            KeySchema=[
+                {
+                    "AttributeName": "step_id",
+                    "KeyType": "HASH",
+                },
+                {
+                    "AttributeName": "attempt",
+                    "KeyType": "RANGE",
+                },
+            ],
+            AttributeDefinitions=[
+                {"AttributeName": "step_id", "AttributeType": "S"},
+                {"AttributeName": "attempt", "AttributeType": "N"},
+            ],
+            ProvisionedThroughput={"ReadCapacityUnits": 5, "WriteCapacityUnits": 5},
+        )
+
+        table.meta.client.get_waiter("table_exists").wait(TableName=table_name)
+        print(f"Table {table_name} created successfully!")
+        print(f"Table Status: {table.table_status}")
+
+    except dynamodb.meta.client.exceptions.ResourceInUseException:
+        print(f"Table {table_name} already exists.")
+    except Exception as e:
+        print(f"Error creating table: {e}")
+
+
 def create_users_table():
     dynamodb = get_dynamodb_resource()
     table_name = settings.USERS_TABLE_NAME
@@ -109,4 +182,6 @@ def create_users_table():
 
 if __name__ == "__main__":
     create_incident_table()
+    create_incident_steps_table()
+    create_incident_step_attempts_table()
     create_users_table()

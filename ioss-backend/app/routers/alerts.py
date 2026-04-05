@@ -1,11 +1,12 @@
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+from ioss_common.workflow import IncidentStatus
 
 from app.auth import get_current_user
 from app.models.schemas import GrafanaWebhook, IncidentDetail, IncidentListResponse
-from app.services.analysis_service import call_agent_service
-from app.services.incident_service import create_incident_in_db, get_incident_detail, list_incidents
+from app.services.agent_workflow_service import enqueue_incident_for_analysis
+from app.services.incident_service import get_incident_detail, list_incidents
 from app.services.notification_queue_service import enqueue_incident_email_notification
 
 router = APIRouter(prefix="/alerts", tags=["Alerts"])
@@ -15,7 +16,8 @@ router = APIRouter(prefix="/alerts", tags=["Alerts"])
 def get_alerts(
     current_user: Dict[str, Any] = Depends(get_current_user),
     status: Optional[str] = Query(
-        None, description="Filter by status (inprogress/resolved/analyzed/error). Enables sorting."
+        None,
+        description="Filter by status (new/analyzing/executing/verifying/resolved/escalated/failed). Enables sorting.",
     ),
     limit: int = Query(10, le=50),
     next_token: Optional[str] = None,
@@ -47,20 +49,23 @@ def get_alert_details(incident_id: str, current_user: Dict[str, Any] = Depends(g
 
 
 @router.post("", status_code=202)
-async def handle_alert(payload: GrafanaWebhook, background_tasks: BackgroundTasks):
+async def handle_alert(payload: GrafanaWebhook):
     """
     Receive Grafana webhook alert.
-    - Creates incident in database with status 'inprogress'
-    - Triggers background task to call Agent Service for analysis
+    - Creates incident in database and queues agent analysis work
+    - Queues analysis work for an agent via SQS
     - Returns immediately with incident_id
     """
-    try:
-        incident_id = create_incident_in_db(payload)
-        enqueue_incident_email_notification(incident_id)
+    incident_id = enqueue_incident_for_analysis(payload)
+    if incident_id is None:
+        return {
+            "message": "Alert ignored",
+            "status": "ignored",
+        }
+    enqueue_incident_email_notification(incident_id)
 
-        # Call agent service in background with full payload
-        background_tasks.add_task(call_agent_service, incident_id, payload)
-
-        return {"message": "Alert received", "incident_id": incident_id, "status": "inprogress"}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    return {
+        "message": "Alert received",
+        "incident_id": incident_id,
+        "status": IncidentStatus.ANALYZING.value,
+    }

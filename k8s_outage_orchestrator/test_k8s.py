@@ -8,6 +8,34 @@ from orchestrator_types import PvcMount, ReadinessProbeType
 
 
 @pytest.mark.asyncio
+async def test_refresh_rebuilds_api_clients(monkeypatch):
+    manager = K8sManager()
+    existing_client = AsyncMock()
+    manager._api_client = existing_client
+
+    load_kube_config = AsyncMock()
+    api_client = object()
+    apps_api = object()
+    core_api = object()
+    autoscaling_api = object()
+
+    monkeypatch.setattr("k8s.config.load_kube_config", load_kube_config)
+    monkeypatch.setattr("k8s.client.ApiClient", lambda: api_client)
+    monkeypatch.setattr("k8s.client.AppsV1Api", lambda client_arg: apps_api)
+    monkeypatch.setattr("k8s.client.CoreV1Api", lambda client_arg: core_api)
+    monkeypatch.setattr("k8s.client.AutoscalingV2Api", lambda client_arg: autoscaling_api)
+
+    await manager.refresh()
+
+    existing_client.close.assert_awaited_once()
+    load_kube_config.assert_awaited_once()
+    assert manager._api_client is api_client
+    assert manager.v1_apps is apps_api
+    assert manager.v1_core is core_api
+    assert manager.v2_autoscaling is autoscaling_api
+
+
+@pytest.mark.asyncio
 async def test_patch_deployment_uses_strategic_merge_patch():
     manager = K8sManager()
     manager.v1_apps = AsyncMock()

@@ -50,6 +50,7 @@ class ColoredFormatter(logging.Formatter):
         "metrics_agent": Colors.BRIGHT_BLUE,
         "tool": Colors.BRIGHT_YELLOW,
         "api": Colors.BRIGHT_CYAN,
+        "worker": Colors.GREEN,
         "graph": Colors.WHITE,
     }
 
@@ -139,4 +140,5 @@ log_agent_logger = get_logger("ioss.log_agent", "log_agent")
 metrics_agent_logger = get_logger("ioss.metrics_agent", "metrics_agent")
 tool_logger = get_logger("ioss.tool", "tool")
 api_logger = get_logger("ioss.api", "api")
+worker_logger = get_logger("ioss.worker", "worker")
 graph_logger = get_logger("ioss.graph", "graph")

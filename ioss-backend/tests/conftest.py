@@ -8,6 +8,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+COMMON_ROOT = Path(__file__).resolve().parents[2] / "ioss-common"
+if str(COMMON_ROOT) not in sys.path:
+    sys.path.insert(0, str(COMMON_ROOT))
+
 
 @pytest.fixture
 def sample_claims():
@@ -23,7 +27,7 @@ def sample_incident():
     return {
         "incident_id": "inc-12345678",
         "created_at": "2026-04-02T10:00:00Z",
-        "status": "inprogress",
+        "status": "new",
         "alert_name": "HighCPUUsage",
         "severity": "critical",
         "grafana_metadata": {
@@ -31,6 +35,9 @@ def sample_incident():
             "labels": {"alertname": "HighCPUUsage", "severity": "critical"},
             "annotations": {"summary": "CPU usage is high"},
         },
+        "workflow_cycle_count": 1,
+        "last_step_summary": "",
+        "last_error": "",
         "insights": [],
         "actions": [],
         "resolution_summary": "",
@@ -81,8 +88,12 @@ def stub_config():
         EMAIL_NOTIFICATION_DELAY_SECONDS=60,
         EMAIL_NOTIFICATION_LEASE_SECONDS=180,
         SQS_EMAIL_QUEUE_URL="https://sqs.example.com/queue",
+        SQS_AGENT_WORK_QUEUE_URL="https://sqs.example.com/agent-work",
+        SQS_AGENT_RESULTS_QUEUE_URL="https://sqs.example.com/agent-results",
         SQS_WAIT_TIME_SECONDS=20,
         SQS_VISIBILITY_TIMEOUT_SECONDS=120,
+        AGENT_STEP_LEASE_SECONDS=180,
+        AGENT_STEP_RETRY_DELAY_SECONDS=60,
         AGENT_SERVICE_URL="https://agent.example.com",
         AGENT_SERVICE_TIMEOUT=30,
         AGENT_REMEDIATE_ON_ALERT=False,

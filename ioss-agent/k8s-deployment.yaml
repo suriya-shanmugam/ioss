@@ -27,7 +27,7 @@ metadata:
     app: ioss-agent
 data:
   SUPERVISOR_MODEL: "gemini-3.1-flash-lite-preview"
-  WORKER_MODEL: "gemini-2.5-flash"
+  WORKER_MODEL: "gemini-3.1-flash-lite-preview"
   MODEL_TEMPERATURE: "0"
   LOG_SERVICE_NAME: "payment-service"
   LOG_QUERY_LIMIT: "10"
@@ -195,4 +195,3 @@ spec:
 #       target:
 #         type: Utilization
 #         averageUtilization: 70
-

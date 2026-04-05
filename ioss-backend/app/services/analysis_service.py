@@ -1,8 +1,13 @@
+import logging
+
 import httpx
+from ioss_common.workflow import IncidentStatus
 
 from app.config import settings
 from app.models.schemas import GrafanaWebhook
 from app.services.incident_service import update_incident_analysis
+
+logger = logging.getLogger(__name__)
 
 
 def get_agent_service_client(config=settings) -> httpx.AsyncClient:
@@ -19,13 +24,16 @@ async def call_agent_service(
     Calls the external Agent Service for analysis.
     Runs as a background task.
     """
-    print(f"[Agent Service] Analyzing incident {incident_id}...")
-
-    print(f"[Agent Service] AGENT_SERVICE_URL: {config.AGENT_SERVICE_URL}")
-    print(f"[Agent Service] AGENT_SERVICE_TIMEOUT: {config.AGENT_SERVICE_TIMEOUT}")
-    print(f"[Agent Service] payload: {payload}")
+    logger.info("Analyzing incident incident_id=%s", incident_id)
+    logger.info(
+        "Agent service request config incident_id=%s url=%s timeout=%s payload=%s",
+        incident_id,
+        config.AGENT_SERVICE_URL,
+        config.AGENT_SERVICE_TIMEOUT,
+        payload,
+    )
     if not config.AGENT_SERVICE_URL:
-        print("[Agent Service] AGENT_SERVICE_URL not configured, skipping analysis")
+        logger.info("AGENT_SERVICE_URL not configured; skipping incident_id=%s", incident_id)
         return
 
     body: dict = payload.model_dump(mode="json")
@@ -50,19 +58,20 @@ async def call_agent_service(
             response.raise_for_status()
 
             result = response.json()
-            print(f"[Agent Service] Received response for incident {incident_id}")
+            logger.info(
+                "Received agent service response incident_id=%s response=%s", incident_id, result
+            )
 
             # Extract data from agent response
             insights = result.get("insights", [])
             actions = result.get("actions", [])
             resolution_summary = result.get("resolution_summary", "")
 
-            # Determine status based on response
-            # If there are actions or a resolution summary, mark as resolved
+            # Map the legacy one-shot agent call onto the new incident lifecycle.
             if actions or resolution_summary:
-                status = "resolved"
+                status = IncidentStatus.RESOLVED
             else:
-                status = "analyzed"
+                status = IncidentStatus.ESCALATED
 
             # Update incident in database
             update_incident_analysis(
@@ -73,10 +82,12 @@ async def call_agent_service(
                 final_status=status,
             )
 
-            print(f"[Agent Service] Updated incident {incident_id} to status: {status}")
+            logger.info(
+                "Updated incident from agent service incident_id=%s status=%s", incident_id, status
+            )
 
     except httpx.TimeoutException:
-        print(f"[Agent Service] Timeout calling agent service for incident {incident_id}")
+        logger.warning("Timeout calling agent service incident_id=%s", incident_id)
         update_incident_analysis(
             incident_id=incident_id,
             new_insights=[
@@ -84,11 +95,14 @@ async def call_agent_service(
             ],
             new_actions=[],
             summary="Agent service timed out. Manual investigation required.",
-            final_status="error",
+            final_status=IncidentStatus.FAILED,
         )
     except httpx.HTTPStatusError as e:
-        print(
-            f"[Agent Service] HTTP error {e.response.status_code} for incident {incident_id}: {e}"
+        logger.exception(
+            "HTTP error calling agent service incident_id=%s status_code=%s error=%s",
+            incident_id,
+            e.response.status_code,
+            e,
         )
         update_incident_analysis(
             incident_id=incident_id,
@@ -97,14 +111,14 @@ async def call_agent_service(
             ],
             new_actions=[],
             summary=f"Agent service returned error: {e.response.status_code}",
-            final_status="error",
+            final_status=IncidentStatus.FAILED,
         )
     except Exception as e:
-        print(f"[Agent Service] Error calling agent service for incident {incident_id}: {e}")
+        logger.exception("Error calling agent service incident_id=%s error=%s", incident_id, e)
         update_incident_analysis(
             incident_id=incident_id,
             new_insights=[{"type": "error", "key": "Agent Error", "value": str(e)}],
             new_actions=[],
             summary=f"Failed to call agent service: {str(e)}",
-            final_status="error",
+            final_status=IncidentStatus.FAILED,
         )

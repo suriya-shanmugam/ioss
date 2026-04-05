@@ -1,13 +1,19 @@
 import base64
 import json
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from boto3.dynamodb.conditions import Key
+from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
+from ioss_common.workflow import IncidentStatus
 
 from app.db.dynamo import get_incidents_table
 from app.models.schemas import GrafanaWebhook
+from app.services.incident_step_attempt_service import list_incident_step_attempts
+from app.services.incident_step_service import list_incident_steps
+
+logger = logging.getLogger(__name__)
 
 
 # --- HELPER: Pagination Token Handling ---
@@ -40,6 +46,21 @@ def _lease_expiry_iso(lease_seconds: int) -> str:
     )
 
 
+ACTIVE_INCIDENT_STATUSES = {
+    IncidentStatus.NEW.value,
+    IncidentStatus.ANALYZING.value,
+    IncidentStatus.EXECUTING.value,
+    IncidentStatus.VERIFYING.value,
+}
+DEDUP_CREATED_AT_WINDOW_SECONDS = 300
+
+
+def _parse_iso8601(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
 # --- WRITE FUNCTIONS ---
 def create_incident_in_db(webhook: GrafanaWebhook) -> str:
     try:
@@ -50,7 +71,7 @@ def create_incident_in_db(webhook: GrafanaWebhook) -> str:
         item = {
             "incident_id": incident_id,
             "created_at": main_alert.startsAt,
-            "status": "inprogress",
+            "status": IncidentStatus.NEW.value,
             "alert_name": main_alert.labels.alertname,
             "severity": main_alert.labels.severity,
             "grafana_metadata": {
@@ -58,24 +79,75 @@ def create_incident_in_db(webhook: GrafanaWebhook) -> str:
                 "labels": main_alert.labels.model_dump(),
                 "annotations": main_alert.annotations.model_dump(),
             },
+            "workflow_cycle_count": 1,
+            "last_step_summary": "",
+            "last_error": "",
             "insights": [],
             "actions": [],
             "resolution_summary": "",
         }
 
         incidents_table.put_item(Item=item)
-        print(f"[DB] Created incident {incident_id} (inprogress)")
+        logger.info(
+            "Created incident incident_id=%s status=%s", incident_id, IncidentStatus.NEW.value
+        )
         return incident_id
     except Exception as e:
-        print(f"[DB Error] Create failed: {e}")
+        logger.exception("Failed to create incident error=%s", e)
         raise e
 
 
+def find_active_incident_by_fingerprint(
+    fingerprint: str | None, incoming_created_at: str | None
+) -> dict | None:
+    if not fingerprint or not incoming_created_at:
+        return None
+
+    incidents_table = get_incidents_table()
+    response = incidents_table.scan(
+        FilterExpression=Attr("grafana_metadata.fingerprint").eq(fingerprint)
+        & Attr("status").is_in(list(ACTIVE_INCIDENT_STATUSES))
+    )
+    items = response.get("Items", [])
+    if not items:
+        return None
+
+    incoming_created_at_dt = _parse_iso8601(incoming_created_at)
+    if incoming_created_at_dt is None:
+        return None
+
+    matching_items = []
+    for item in items:
+        existing_created_at_dt = _parse_iso8601(item.get("created_at"))
+        if existing_created_at_dt is None:
+            continue
+        created_at_gap_seconds = abs(
+            (incoming_created_at_dt - existing_created_at_dt).total_seconds()
+        )
+        if created_at_gap_seconds <= DEDUP_CREATED_AT_WINDOW_SECONDS:
+            matching_items.append(item)
+
+    if not matching_items:
+        return None
+
+    return max(
+        matching_items,
+        key=lambda item: item.get("updated_at") or item.get("created_at") or "",
+    )
+
+
 def update_incident_analysis(
-    incident_id: str, new_insights: list, new_actions: list, summary: str, final_status: str
+    incident_id: str,
+    new_insights: list,
+    new_actions: list,
+    summary: str,
+    final_status: str | IncidentStatus,
 ):
     try:
         incidents_table = get_incidents_table()
+        status_value = (
+            final_status.value if isinstance(final_status, IncidentStatus) else final_status
+        )
         response = incidents_table.update_item(
             Key={"incident_id": incident_id},
             UpdateExpression="""
@@ -87,7 +159,7 @@ def update_incident_analysis(
             """,
             ExpressionAttributeNames={"#status": "status"},
             ExpressionAttributeValues={
-                ":status": final_status,
+                ":status": status_value,
                 ":summary": summary,
                 ":new_insights": new_insights,
                 ":new_actions": new_actions,
@@ -96,10 +168,66 @@ def update_incident_analysis(
             },
             ReturnValues="UPDATED_NEW",
         )
-        print(f"[DB] Updated incident {incident_id} to {final_status}")
+        logger.info(
+            "Updated incident analysis incident_id=%s final_status=%s", incident_id, final_status
+        )
         return response
     except Exception as e:
-        print(f"[DB Error] Update failed: {e}")
+        logger.exception(
+            "Failed to update incident analysis incident_id=%s error=%s", incident_id, e
+        )
+        raise e
+
+
+def update_incident_status(
+    incident_id: str,
+    *,
+    status: str | IncidentStatus | None = None,
+    workflow_cycle_count: int | None = None,
+    last_step_summary: str | None = None,
+    resolution_summary: str | None = None,
+    last_error: str | None = None,
+):
+    try:
+        incidents_table = get_incidents_table()
+
+        updates: list[str] = ["updated_at = :timestamp"]
+        values: dict[str, object] = {":timestamp": _now_iso()}
+        names: dict[str, str] = {}
+
+        if status is not None:
+            names["#status"] = "status"
+            updates.append("#status = :status")
+            values[":status"] = status.value if isinstance(status, IncidentStatus) else status
+
+        if workflow_cycle_count is not None:
+            updates.append("workflow_cycle_count = :workflow_cycle_count")
+            values[":workflow_cycle_count"] = workflow_cycle_count
+
+        if last_step_summary is not None:
+            updates.append("last_step_summary = :last_step_summary")
+            values[":last_step_summary"] = last_step_summary
+
+        if resolution_summary is not None:
+            updates.append("resolution_summary = :resolution_summary")
+            values[":resolution_summary"] = resolution_summary
+
+        if last_error is not None:
+            updates.append("last_error = :last_error")
+            values[":last_error"] = last_error
+
+        kwargs = {
+            "Key": {"incident_id": incident_id},
+            "UpdateExpression": "SET " + ", ".join(updates),
+            "ExpressionAttributeValues": values,
+            "ReturnValues": "UPDATED_NEW",
+        }
+        if names:
+            kwargs["ExpressionAttributeNames"] = names
+
+        return incidents_table.update_item(**kwargs)
+    except Exception as e:
+        logger.exception("Failed to update incident status incident_id=%s error=%s", incident_id, e)
         raise e
 
 
@@ -198,8 +326,10 @@ def list_incidents(status: str = None, limit: int = 10, next_token: str = None) 
     # 1. Prepare Query Params
     scan_params = {
         "Limit": limit,
-        # UPDATED PROJECTION: Added grafana_metadata and updated_at
-        "ProjectionExpression": "incident_id, created_at, updated_at, #s, alert_name, severity, grafana_metadata",
+        "ProjectionExpression": (
+            "incident_id, created_at, updated_at, #s, alert_name, severity, workflow_cycle_count, "
+            "grafana_metadata, last_step_summary, last_error"
+        ),
         "ExpressionAttributeNames": {"#s": "status"},
     }
 
@@ -226,7 +356,7 @@ def list_incidents(status: str = None, limit: int = 10, next_token: str = None) 
         return {"items": items, "next_token": encode_token(last_key)}
 
     except Exception as e:
-        print(f"[DB Error] List failed: {e}")
+        logger.exception("Failed to list incidents status=%s error=%s", status, e)
         raise e
 
 
@@ -235,7 +365,17 @@ def get_incident_detail(incident_id: str) -> dict:
         incidents_table = get_incidents_table()
         response = incidents_table.get_item(Key={"incident_id": incident_id})
         item = response.get("Item")
+        if item:
+            steps = list_incident_steps(incident_id)
+            item["steps"] = []
+            for step in steps:
+                step_data = step.model_dump(mode="json")
+                step_data["attempts"] = [
+                    attempt.model_dump(mode="json")
+                    for attempt in list_incident_step_attempts(step.step_id)
+                ]
+                item["steps"].append(step_data)
         return item
     except Exception as e:
-        print(f"[DB Error] Get Detail failed: {e}")
+        logger.exception("Failed to get incident detail incident_id=%s error=%s", incident_id, e)
         raise e

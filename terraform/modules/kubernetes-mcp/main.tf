@@ -63,8 +63,17 @@ resource "kubernetes_cluster_role_v1" "kubernetes_mcp_read" {
 
   rule {
     api_groups = [""]
-    resources  = ["pods", "pods/log", "events", "namespaces", "nodes", "configmaps", "services"]
-    verbs      = ["get", "list", "watch"]
+    resources = [
+      "pods",
+      "pods/log",
+      "events",
+      "namespaces",
+      "nodes",
+      "configmaps",
+      "services",
+      "persistentvolumeclaims",
+    ]
+    verbs = ["get", "list", "watch"]
   }
 
   rule {

@@ -95,8 +95,8 @@ export PROMETHEUS_DATASOURCE_UID='your-prometheus-datasource-uid'
 export GOOGLE_API_KEY='your-google-api-key'
 
 # Optional
-export SUPERVISOR_MODEL='gemini-2.5-flash'
-export WORKER_MODEL='gemini-2.0-flash'
+export SUPERVISOR_MODEL='gemini-3.1-flash-lite-preview'
+export WORKER_MODEL='gemini-3.1-flash-lite-preview'
 export LOG_SERVICE_NAME='payment-service'
 ```
 
@@ -273,8 +273,9 @@ curl "$PORTAL_URL/simulate-traffic?count=20"
 | `LOKI_DATASOURCE_UID` | Yes | - | Grafana Loki datasource UID |
 | `PROMETHEUS_DATASOURCE_UID` | Yes | - | Grafana Prometheus datasource UID |
 | `GOOGLE_API_KEY` | Yes | - | Google API key for Gemini |
-| `SUPERVISOR_MODEL` | No | `gemini-2.5-flash` | LLM for supervisor |
-| `WORKER_MODEL` | No | `gemini-2.0-flash` | LLM for workers |
+| `SUPERVISOR_MODEL` | No | `gemini-3.1-flash-lite-preview` | LLM for supervisor |
+| `WORKER_MODEL` | No | `gemini-3.1-flash-lite-preview` | LLM for workers |
+| `MODEL_MAX_RETRIES` | No | `3` | Max Gemini client retries per request |
 | `LOG_SERVICE_NAME` | No | `python-log-service` | Default service name |
 | `LOG_QUERY_LIMIT` | No | `5` | Default log query limit |
 | `LOG_LEVEL` | No | `INFO` | Logging level |
@@ -321,5 +322,3 @@ MIT
 2. Create a feature branch
 3. Make your changes
 4. Submit a pull request
-
-

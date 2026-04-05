@@ -40,11 +40,23 @@ describe('useIncidents', () => {
   it('loads more incidents when pagination is available', async () => {
     apiService.getAlerts
       .mockResolvedValueOnce({
-        items: [{ incident_id: 'inc-1', status: 'resolved' }],
+        items: [
+          {
+            incident_id: 'inc-1',
+            status: 'resolved',
+            updated_at: '2026-04-03T10:00:00Z',
+          },
+        ],
         next_token: 'next-page',
       })
       .mockResolvedValueOnce({
-        items: [{ incident_id: 'inc-2', status: 'resolved' }],
+        items: [
+          {
+            incident_id: 'inc-2',
+            status: 'resolved',
+            updated_at: '2026-04-03T11:00:00Z',
+          },
+        ],
         next_token: null,
       })
 
@@ -62,11 +74,52 @@ describe('useIncidents', () => {
       expect(result.current.incidents).toHaveLength(2)
     })
 
+    expect(result.current.incidents).toEqual([
+      {
+        incident_id: 'inc-2',
+        status: 'resolved',
+        updated_at: '2026-04-03T11:00:00Z',
+      },
+      {
+        incident_id: 'inc-1',
+        status: 'resolved',
+        updated_at: '2026-04-03T10:00:00Z',
+      },
+    ])
     expect(apiService.getAlerts).toHaveBeenLastCalledWith({
       limit: 10,
       status: 'resolved',
       next_token: 'next-page',
     })
+    expect(apiService.getAlerts).toHaveBeenCalledTimes(2)
+  })
+
+  it('sorts incidents by most recent update time', async () => {
+    apiService.getAlerts.mockResolvedValue({
+      items: [
+        {
+          incident_id: 'inc-older',
+          status: 'resolved',
+          updated_at: '2026-04-03T09:00:00Z',
+        },
+        {
+          incident_id: 'inc-newer',
+          status: 'resolved',
+          updated_at: '2026-04-03T12:00:00Z',
+        },
+      ],
+      next_token: null,
+    })
+
+    const { result } = renderHook(() => useIncidents('resolved'))
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false)
+    })
+
+    expect(
+      result.current.incidents.map((incident) => incident.incident_id)
+    ).toEqual(['inc-newer', 'inc-older'])
   })
 
   it('exposes fetch failures as hook state', async () => {

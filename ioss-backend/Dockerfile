@@ -9,7 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements first for better caching
-COPY requirements.txt .
+COPY ioss-backend/requirements.txt .
 
 # Create virtual environment and install dependencies
 RUN python -m venv /opt/venv
@@ -28,9 +28,10 @@ COPY --from=builder /opt/venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
 # Copy application code
-COPY app/ ./app/
-COPY run.py .
-COPY create_table.py .
+COPY ioss-backend/app/ ./app/
+COPY ioss-backend/run.py .
+COPY ioss-backend/create_table.py .
+COPY ioss-common/ioss_common/ ./ioss_common/
 
 # Create non-root user for security
 RUN useradd --create-home --shell /bin/bash appuser && \
@@ -62,4 +63,3 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
 
 # Run the application
 CMD ["python", "run.py"]
-

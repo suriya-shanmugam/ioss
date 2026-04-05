@@ -1,0 +1,493 @@
+import logging
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from enum import StrEnum
+from typing import Any
+
+from ioss_common.workflow import (
+    AgentResultStatus,
+    AnalyzeAgentResultMessage,
+    AnalyzeDecision,
+    AnalyzeStepInput,
+    BaseAgentResultMessage,
+    ExecuteAgentResultMessage,
+    ExecuteDecision,
+    ExecuteStepInput,
+    IncidentStatus,
+    VerifyAgentResultMessage,
+    VerifyDecision,
+    VerifyStepInput,
+)
+
+from app.config import settings
+from app.models.schemas import (
+    GrafanaWebhook,
+    IncidentStepState,
+)
+from app.services.agent_queue_service import enqueue_agent_work
+from app.services.incident_service import (
+    create_incident_in_db,
+    find_active_incident_by_fingerprint,
+    get_incident_detail,
+    update_incident_status,
+)
+from app.services.incident_step_attempt_service import update_incident_step_attempt
+from app.services.incident_step_service import (
+    create_incident_step,
+    get_incident_step,
+    update_incident_step,
+)
+from app.services.incident_step_transition_service import (
+    mark_step_and_attempt_completed,
+    mark_step_and_attempt_dispatched,
+    mark_step_and_attempt_failed,
+    mark_step_and_attempt_in_progress,
+    mark_step_and_attempt_retry_scheduled,
+)
+
+MAX_ANALYSIS_CYCLES = 3
+logger = logging.getLogger(__name__)
+
+
+class AgentResultProcessingOutcome(StrEnum):
+    APPLIED = "applied"
+    STALE_DUPLICATE = "stale_duplicate"
+    INVALID = "invalid"
+
+
+@dataclass(frozen=True)
+class AgentResultProcessingResult:
+    outcome: AgentResultProcessingOutcome
+    reason: str | None = None
+
+
+def _retry_time(seconds: int = 60) -> str:
+    return (
+        (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat().replace("+00:00", "Z")
+    )
+
+
+def _lease_expiry(seconds: int) -> str:
+    return (
+        (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat().replace("+00:00", "Z")
+    )
+
+
+def enqueue_incident_for_analysis(payload: GrafanaWebhook, config=settings) -> str | None:
+    if payload.status != "firing":
+        logger.info(
+            "Ignoring Grafana webhook with top-level status=%s receiver=%s",
+            payload.status,
+            payload.receiver,
+        )
+        return None
+
+    main_alert = payload.alerts[0]
+    if main_alert.status != "firing":
+        logger.info(
+            "Ignoring Grafana alert with alert status=%s alertname=%s fingerprint=%s",
+            main_alert.status,
+            main_alert.labels.alertname,
+            main_alert.fingerprint,
+        )
+        return None
+
+    existing_incident = find_active_incident_by_fingerprint(
+        main_alert.fingerprint,
+        main_alert.startsAt,
+    )
+    if existing_incident:
+        logger.info(
+            "Deduped alert to existing active incident incident_id=%s alertname=%s fingerprint=%s",
+            existing_incident["incident_id"],
+            main_alert.labels.alertname,
+            main_alert.fingerprint,
+        )
+        return existing_incident["incident_id"]
+
+    incident_id = create_incident_in_db(payload)
+    step_id = create_incident_step(
+        incident_id,
+        input_payload=AnalyzeStepInput(
+            status=IncidentStatus.ANALYZING.value,
+            alert=payload.model_dump(mode="json"),
+        ),
+    )
+
+    queue_existing_step(
+        incident_id,
+        step_id,
+        IncidentStatus.ANALYZING,
+        attempt=1,
+        config=config,
+    )
+    update_incident_status(
+        incident_id,
+        status=IncidentStatus.ANALYZING,
+        last_step_summary="Analysis queued.",
+        last_error="",
+    )
+    logger.info(
+        "Created and queued new incident incident_id=%s step_id=%s alertname=%s fingerprint=%s",
+        incident_id,
+        step_id,
+        main_alert.labels.alertname,
+        main_alert.fingerprint,
+    )
+    return incident_id
+
+
+def process_agent_result_message(
+    message: BaseAgentResultMessage | dict,
+) -> AgentResultProcessingOutcome:
+    return process_agent_result_message_with_details(message).outcome
+
+
+def process_agent_result_message_with_details(
+    message: BaseAgentResultMessage | dict,
+) -> AgentResultProcessingResult:
+    if not isinstance(message, BaseAgentResultMessage):
+        message = _validate_agent_result_message(message)
+
+    incident_id = message.incident_id
+    step_id = message.step_id
+    status = message.status.value
+    attempt = message.attempt
+    dispatch_id = message.dispatch_id
+    result_status = message.result_status
+    result_payload = (
+        message.result_payload.model_dump(mode="json", exclude_none=True)
+        if message.result_payload
+        else None
+    )
+    error_payload = (
+        message.error_payload.model_dump(mode="json", exclude_none=True)
+        if message.error_payload
+        else None
+    )
+
+    incident = get_incident_detail(incident_id)
+    step = get_incident_step(step_id)
+
+    if not incident:
+        return AgentResultProcessingResult(
+            AgentResultProcessingOutcome.INVALID,
+            f"incident_not_found incident_id={incident_id}",
+        )
+    if not step:
+        return AgentResultProcessingResult(
+            AgentResultProcessingOutcome.INVALID,
+            f"step_not_found step_id={step_id}",
+        )
+    if step.incident_id != incident_id:
+        return AgentResultProcessingResult(
+            AgentResultProcessingOutcome.INVALID,
+            f"step_incident_mismatch step_incident_id={step.incident_id} incident_id={incident_id}",
+        )
+
+    if step.attempt > attempt:
+        return AgentResultProcessingResult(
+            AgentResultProcessingOutcome.STALE_DUPLICATE,
+            f"older_attempt message_attempt={attempt} current_attempt={step.attempt}",
+        )
+    if step.attempt < attempt:
+        return AgentResultProcessingResult(
+            AgentResultProcessingOutcome.INVALID,
+            f"future_attempt message_attempt={attempt} current_attempt={step.attempt}",
+        )
+    if step.dispatch_id and step.dispatch_id != dispatch_id:
+        return AgentResultProcessingResult(
+            AgentResultProcessingOutcome.STALE_DUPLICATE,
+            f"dispatch_mismatch message_dispatch_id={dispatch_id} current_dispatch_id={step.dispatch_id}",
+        )
+
+    if step.state in (
+        IncidentStepState.COMPLETED,
+        IncidentStepState.LEASE_EXPIRED,
+        IncidentStepState.FAILED,
+        IncidentStepState.CANCELLED,
+    ):
+        return AgentResultProcessingResult(
+            AgentResultProcessingOutcome.STALE_DUPLICATE,
+            f"terminal_step_state step_state={step.state.value}",
+        )
+
+    if incident["status"] != status:
+        if step.state in (IncidentStepState.QUEUED, IncidentStepState.IN_PROGRESS):
+            return AgentResultProcessingResult(
+                AgentResultProcessingOutcome.INVALID,
+                f"incident_status_mismatch_active_step incident_status={incident['status']} message_status={status}",
+            )
+        return AgentResultProcessingResult(
+            AgentResultProcessingOutcome.STALE_DUPLICATE,
+            f"incident_status_mismatch_stale incident_status={incident['status']} message_status={status}",
+        )
+
+    if step.state not in (IncidentStepState.QUEUED, IncidentStepState.IN_PROGRESS):
+        return AgentResultProcessingResult(
+            AgentResultProcessingOutcome.INVALID,
+            f"non_runnable_step_state step_state={step.state.value}",
+        )
+
+    if not mark_step_and_attempt_in_progress(step_id, attempt=attempt, dispatch_id=dispatch_id):
+        return AgentResultProcessingResult(
+            AgentResultProcessingOutcome.STALE_DUPLICATE,
+            "in_progress_transition_rejected",
+        )
+
+    if result_status is AgentResultStatus.FAILED:
+        retryable = bool(error_payload and error_payload.get("retryable"))
+        if retryable and step.attempt < step.max_attempts:
+            next_attempt = step.attempt + 1
+            updated = mark_step_and_attempt_retry_scheduled(
+                step_id,
+                attempt=attempt,
+                dispatch_id=dispatch_id,
+                next_attempt=next_attempt,
+                next_run_at=_retry_time(settings.AGENT_STEP_RETRY_DELAY_SECONDS),
+                error_payload=error_payload,
+                result_status=result_status.value,
+            )
+            if not updated:
+                return AgentResultProcessingResult(
+                    AgentResultProcessingOutcome.STALE_DUPLICATE,
+                    "retry_schedule_transition_rejected",
+                )
+            update_incident_status(
+                incident_id,
+                last_error=error_payload.get("message", "Agent step failed"),
+            )
+            return AgentResultProcessingResult(AgentResultProcessingOutcome.APPLIED)
+
+        if not mark_step_and_attempt_failed(
+            step_id,
+            attempt=attempt,
+            dispatch_id=dispatch_id,
+            error_payload=error_payload,
+            result_status=result_status.value,
+        ):
+            return AgentResultProcessingResult(
+                AgentResultProcessingOutcome.STALE_DUPLICATE,
+                "failed_transition_rejected",
+            )
+        update_incident_status(
+            incident_id,
+            status=IncidentStatus.FAILED,
+            last_error=(error_payload or {}).get("message", "Agent step failed"),
+        )
+        return AgentResultProcessingResult(AgentResultProcessingOutcome.APPLIED)
+
+    summary = message.result_payload.summary if message.result_payload else ""
+    if not mark_step_and_attempt_completed(
+        step_id,
+        attempt=attempt,
+        dispatch_id=dispatch_id,
+        result_payload=result_payload,
+        result_status=result_status.value,
+    ):
+        return AgentResultProcessingResult(
+            AgentResultProcessingOutcome.STALE_DUPLICATE,
+            "completed_transition_rejected",
+        )
+
+    current_status = IncidentStatus(status)
+    if current_status is IncidentStatus.ANALYZING:
+        decision = message.result_payload.decision if message.result_payload else None
+        if decision is AnalyzeDecision.EXECUTE:
+            next_status = IncidentStatus.EXECUTING
+            next_input = ExecuteStepInput(
+                status=next_status.value,
+                analysis=message.result_payload,
+                workflow_cycle_count=int(incident.get("workflow_cycle_count", 1)),
+            )
+            _create_and_queue_followup_step(
+                incident_id,
+                next_status,
+                next_input,
+                last_step_summary=summary,
+            )
+        elif decision is AnalyzeDecision.RESOLVE:
+            update_incident_status(
+                incident_id,
+                status=IncidentStatus.RESOLVED,
+                last_step_summary=summary,
+                resolution_summary=summary,
+                last_error="",
+            )
+        elif decision is AnalyzeDecision.ESCALATE:
+            update_incident_status(
+                incident_id,
+                status=IncidentStatus.ESCALATED,
+                last_step_summary=summary,
+                last_error="",
+            )
+        else:
+            raise ValueError(f"Unsupported analyze decision: {decision}")
+        return AgentResultProcessingResult(AgentResultProcessingOutcome.APPLIED)
+
+    if current_status is IncidentStatus.EXECUTING:
+        decision = message.result_payload.decision if message.result_payload else None
+        if decision is ExecuteDecision.ESCALATE:
+            update_incident_status(
+                incident_id,
+                status=IncidentStatus.ESCALATED,
+                last_step_summary=summary,
+                last_error="",
+            )
+            return AgentResultProcessingResult(AgentResultProcessingOutcome.APPLIED)
+        if decision is not ExecuteDecision.VERIFY:
+            raise ValueError(f"Unsupported execute decision: {decision}")
+
+        next_status = IncidentStatus.VERIFYING
+        next_input = VerifyStepInput(
+            status=next_status.value,
+            execution=message.result_payload,
+            workflow_cycle_count=int(incident.get("workflow_cycle_count", 1)),
+        )
+        _create_and_queue_followup_step(
+            incident_id,
+            next_status,
+            next_input,
+            last_step_summary=summary,
+        )
+        return AgentResultProcessingResult(AgentResultProcessingOutcome.APPLIED)
+
+    if current_status is IncidentStatus.VERIFYING:
+        decision = message.result_payload.decision if message.result_payload else None
+        if decision is VerifyDecision.RESOLVE:
+            update_incident_status(
+                incident_id,
+                status=IncidentStatus.RESOLVED,
+                last_step_summary=summary,
+                resolution_summary=summary,
+                last_error="",
+            )
+        elif decision is VerifyDecision.REANALYZE:
+            next_cycle_count = int(incident.get("workflow_cycle_count", 1)) + 1
+            if next_cycle_count > MAX_ANALYSIS_CYCLES:
+                update_incident_status(
+                    incident_id,
+                    status=IncidentStatus.ESCALATED,
+                    workflow_cycle_count=int(incident.get("workflow_cycle_count", 1)),
+                    last_step_summary=summary,
+                    last_error=(
+                        f"Reached maximum analysis cycles ({MAX_ANALYSIS_CYCLES}) without resolution."
+                    ),
+                )
+                return AgentResultProcessingResult(AgentResultProcessingOutcome.APPLIED)
+            next_status = IncidentStatus.ANALYZING
+            next_input = AnalyzeStepInput(
+                status=next_status.value,
+                alert={
+                    "workflow_cycle_count": next_cycle_count,
+                    "verification": result_payload,
+                },
+                workflow_cycle_count=next_cycle_count,
+                trigger_reason="verification_reanalyze",
+            )
+            _create_and_queue_followup_step(
+                incident_id,
+                next_status,
+                next_input,
+                last_step_summary=summary,
+                workflow_cycle_count=next_cycle_count,
+            )
+        elif decision is VerifyDecision.ESCALATE:
+            update_incident_status(
+                incident_id,
+                status=IncidentStatus.ESCALATED,
+                last_step_summary=summary,
+                last_error="",
+            )
+        else:
+            raise ValueError(f"Unsupported verify decision: {decision}")
+        return AgentResultProcessingResult(AgentResultProcessingOutcome.APPLIED)
+
+    raise ValueError(f"Unsupported incident status for result processing: {status}")
+
+
+def _validate_agent_result_message(message: dict[str, Any] | str) -> BaseAgentResultMessage:
+    if isinstance(message, str):
+        import json
+
+        message = json.loads(message)
+
+    status = IncidentStatus(message["status"])
+    if status is IncidentStatus.ANALYZING:
+        return AnalyzeAgentResultMessage.model_validate(message)
+    if status is IncidentStatus.EXECUTING:
+        return ExecuteAgentResultMessage.model_validate(message)
+    if status is IncidentStatus.VERIFYING:
+        return VerifyAgentResultMessage.model_validate(message)
+    raise ValueError(f"Unsupported agent result status: {status.value}")
+
+
+def _create_and_queue_followup_step(
+    incident_id: str,
+    status: IncidentStatus,
+    input_payload: Any,
+    *,
+    last_step_summary: str,
+    workflow_cycle_count: int | None = None,
+):
+    step_id = create_incident_step(incident_id, input_payload=input_payload)
+    queue_existing_step(
+        incident_id,
+        step_id,
+        status,
+        attempt=1,
+        config=settings,
+    )
+    update_incident_status(
+        incident_id,
+        status=status,
+        workflow_cycle_count=workflow_cycle_count,
+        last_step_summary=last_step_summary,
+        last_error="",
+    )
+
+
+def queue_existing_step(
+    incident_id: str,
+    step_id: str,
+    status: IncidentStatus,
+    *,
+    attempt: int,
+    config=settings,
+):
+    step = get_incident_step(step_id)
+    if not step:
+        raise ValueError(f"Step not found for queue dispatch: {step_id}")
+
+    dispatch_id = f"dispatch-{uuid.uuid4().hex[:12]}"
+    claimed_until = _lease_expiry(config.AGENT_STEP_LEASE_SECONDS)
+    if not mark_step_and_attempt_dispatched(
+        step,
+        incident_id=incident_id,
+        workflow_status=status.value,
+        attempt=attempt,
+        dispatch_id=dispatch_id,
+        claimed_until=claimed_until,
+        worker_message_id=None,
+        expected_states=(
+            IncidentStepState.PENDING,
+            IncidentStepState.RETRY_SCHEDULED,
+            IncidentStepState.QUEUED,
+            IncidentStepState.IN_PROGRESS,
+        ),
+    ):
+        raise ValueError(
+            f"Failed to mark step {step_id} as dispatched for attempt {attempt} and dispatch {dispatch_id}"
+        )
+    message_id = enqueue_agent_work(
+        incident_id,
+        step_id,
+        status,
+        attempt=attempt,
+        dispatch_id=dispatch_id,
+        input_payload=step.input_payload.model_dump(mode="json", exclude_none=True),
+        config=config,
+    )
+    update_incident_step(step_id, worker_message_id=message_id)
+    update_incident_step_attempt(step_id, attempt, worker_message_id=message_id)

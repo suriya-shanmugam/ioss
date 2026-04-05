@@ -113,8 +113,8 @@ module "ioss" {
   ses_from_email                   = var.ses_from_email
   ses_from_name                    = var.ses_from_name
 
-  agent_remediate_on_alert      = var.agent_remediate_on_alert
-  agent_remediation_namespace   = var.agent_remediation_namespace
+  agent_remediate_on_alert    = var.agent_remediate_on_alert
+  agent_remediation_namespace = var.agent_remediation_namespace
 
   depends_on = [
     module.eks
@@ -198,13 +198,13 @@ module "online_boutique" {
 module "kubernetes_mcp" {
   source = "./modules/kubernetes-mcp"
 
-  namespace               = "default"
-  read_only               = false
-  disable_destructive     = false
-  toolsets                = ["core", "config"]
-  remediation_namespace   = "online-boutique"
-  ghcr_username           = var.ghcr_username
-  ghcr_token              = var.ghcr_token
+  namespace             = "default"
+  read_only             = false
+  disable_destructive   = false
+  toolsets              = ["core", "config"]
+  remediation_namespace = "online-boutique"
+  ghcr_username         = var.ghcr_username
+  ghcr_token            = var.ghcr_token
 
   depends_on = [
     module.eks,
@@ -228,9 +228,16 @@ locals {
 module "ioss_agent" {
   source = "./modules/ioss-agent"
 
-  namespace = "default"
+  namespace         = "default"
+  oidc_provider_arn = module.eks.oidc_provider_arn
+  oidc_provider_url = module.eks.oidc_provider_url
+  region            = var.region
 
-  agent_source_path = "${path.module}/../ioss-agent"
+  agent_source_path       = "${path.module}/../ioss-agent"
+  agent_work_queue_url    = module.ioss.agent_work_queue_url
+  agent_work_queue_arn    = module.ioss.agent_work_queue_arn
+  agent_results_queue_url = module.ioss.agent_results_queue_url
+  agent_results_queue_arn = module.ioss.agent_results_queue_arn
 
   grafana_mcp_url           = local.ioss_agent_grafana_mcp_url_effective
   kubernetes_mcp_url        = local.ioss_agent_kubernetes_mcp_url_effective

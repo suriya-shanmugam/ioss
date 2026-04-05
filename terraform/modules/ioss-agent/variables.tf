@@ -4,8 +4,43 @@ variable "namespace" {
   default     = "default"
 }
 
+variable "oidc_provider_arn" {
+  description = "OIDC provider ARN for IRSA"
+  type        = string
+}
+
+variable "oidc_provider_url" {
+  description = "OIDC provider URL for IRSA"
+  type        = string
+}
+
+variable "region" {
+  description = "AWS region for runtime configuration"
+  type        = string
+}
+
 variable "agent_source_path" {
   description = "Path to ioss-agent directory (contains Dockerfile)"
+  type        = string
+}
+
+variable "agent_work_queue_url" {
+  description = "SQS queue URL for backend -> agent work dispatch"
+  type        = string
+}
+
+variable "agent_work_queue_arn" {
+  description = "SQS queue ARN for backend -> agent work dispatch"
+  type        = string
+}
+
+variable "agent_results_queue_url" {
+  description = "SQS queue URL for agent -> backend result ingestion"
+  type        = string
+}
+
+variable "agent_results_queue_arn" {
+  description = "SQS queue ARN for agent -> backend result ingestion"
   type        = string
 }
 
@@ -50,7 +85,7 @@ variable "supervisor_model" {
 
 variable "worker_model" {
   type    = string
-  default = "gemini-2.5-flash"
+  default = "gemini-3.1-flash-lite-preview"
 }
 
 variable "log_service_name" {
