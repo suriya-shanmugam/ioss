@@ -1,0 +1,127 @@
+{
+    "Item": {
+        "result_payload": {
+            "NULL": true
+        },
+        "created_at": {
+            "S": "2026-04-04T22:33:26.451918Z"
+        },
+        "input_payload": {
+            "M": {
+                "alert": {
+                    "M": {
+                        "alerts": {
+                            "L": [
+                                {
+                                    "M": {
+                                        "fingerprint": {
+                                            "S": "9c042224cf468e80"
+                                        },
+                                        "annotations": {
+                                            "M": {
+                                                "summary": {
+                                                    "S": "Frontend service has a not-ready endpoint for an extended period"
+                                                },
+                                                "description": {
+                                                    "NULL": true
+                                                },
+                                                "runbook": {
+                                                    "NULL": true
+                                                }
+                                            }
+                                        },
+                                        "startsAt": {
+                                            "S": "2026-04-04T22:32:50Z"
+                                        },
+                                        "status": {
+                                            "S": "firing"
+                                        },
+                                        "labels": {
+                                            "M": {
+                                                "severity": {
+                                                    "S": "unknown"
+                                                },
+                                                "container": {
+                                                    "NULL": true
+                                                },
+                                                "app": {
+                                                    "NULL": true
+                                                },
+                                                "cluster": {
+                                                    "NULL": true
+                                                },
+                                                "endpoint": {
+                                                    "S": "frontend"
+                                                },
+                                                "pod": {
+                                                    "NULL": true
+                                                },
+                                                "alertname": {
+                                                    "S": "PodEndpointsNotReady"
+                                                },
+                                                "grafana_folder": {
+                                                    "S": "Outage Orchestrator"
+                                                },
+                                                "namespace": {
+                                                    "S": "online-boutique"
+                                                },
+                                                "team": {
+                                                    "NULL": true
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        },
+                        "receiver": {
+                            "S": "AI-Outage-Agent"
+                        },
+                        "groupKey": {
+                            "S": "{}:{alertname=\"PodEndpointsNotReady\", namespace=\"online-boutique\"}"
+                        },
+                        "status": {
+                            "S": "firing"
+                        }
+                    }
+                },
+                "status": {
+                    "S": "analyzing"
+                }
+            }
+        },
+        "dispatch_id": {
+            "NULL": true
+        },
+        "worker_message_id": {
+            "NULL": true
+        },
+        "error_payload": {
+            "NULL": true
+        },
+        "incident_id": {
+            "S": "inc-d5e03cf4"
+        },
+        "attempt": {
+            "N": "1"
+        },
+        "step_id": {
+            "S": "step-5c5d23a8"
+        },
+        "state": {
+            "S": "pending"
+        },
+        "updated_at": {
+            "S": "2026-04-04T22:33:26.451918Z"
+        },
+        "claimed_until": {
+            "NULL": true
+        },
+        "next_run_at": {
+            "NULL": true
+        },
+        "max_attempts": {
+            "N": "3"
+        }
+    }
+}

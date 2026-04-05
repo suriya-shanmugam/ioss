@@ -551,6 +551,7 @@ resource "aws_iam_role_policy" "worker_agent_scheduler_policy" {
         Effect = "Allow"
         Action = [
           "dynamodb:GetItem",
+          "dynamodb:Query",
           "dynamodb:UpdateItem",
           "dynamodb:TransactWriteItems",
           "dynamodb:Scan"
@@ -558,6 +559,7 @@ resource "aws_iam_role_policy" "worker_agent_scheduler_policy" {
         Resource = [
           aws_dynamodb_table.incidents.arn,
           aws_dynamodb_table.incident_steps.arn,
+          "${aws_dynamodb_table.incident_steps.arn}/index/*",
           aws_dynamodb_table.incident_step_attempts.arn,
         ]
       },
