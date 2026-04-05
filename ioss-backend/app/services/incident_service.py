@@ -1,5 +1,6 @@
 import base64
 import json
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -11,6 +12,8 @@ from app.db.dynamo import get_incidents_table
 from app.models.schemas import GrafanaWebhook
 from app.services.incident_step_attempt_service import list_incident_step_attempts
 from app.services.incident_step_service import list_incident_steps
+
+logger = logging.getLogger(__name__)
 
 
 # --- HELPER: Pagination Token Handling ---
@@ -85,10 +88,12 @@ def create_incident_in_db(webhook: GrafanaWebhook) -> str:
         }
 
         incidents_table.put_item(Item=item)
-        print(f"[DB] Created incident {incident_id} (inprogress)")
+        logger.info(
+            "Created incident incident_id=%s status=%s", incident_id, IncidentStatus.NEW.value
+        )
         return incident_id
     except Exception as e:
-        print(f"[DB Error] Create failed: {e}")
+        logger.exception("Failed to create incident error=%s", e)
         raise e
 
 
@@ -163,10 +168,14 @@ def update_incident_analysis(
             },
             ReturnValues="UPDATED_NEW",
         )
-        print(f"[DB] Updated incident {incident_id} to {final_status}")
+        logger.info(
+            "Updated incident analysis incident_id=%s final_status=%s", incident_id, final_status
+        )
         return response
     except Exception as e:
-        print(f"[DB Error] Update failed: {e}")
+        logger.exception(
+            "Failed to update incident analysis incident_id=%s error=%s", incident_id, e
+        )
         raise e
 
 
@@ -218,7 +227,7 @@ def update_incident_status(
 
         return incidents_table.update_item(**kwargs)
     except Exception as e:
-        print(f"[DB Error] Status update failed: {e}")
+        logger.exception("Failed to update incident status incident_id=%s error=%s", incident_id, e)
         raise e
 
 
@@ -347,7 +356,7 @@ def list_incidents(status: str = None, limit: int = 10, next_token: str = None) 
         return {"items": items, "next_token": encode_token(last_key)}
 
     except Exception as e:
-        print(f"[DB Error] List failed: {e}")
+        logger.exception("Failed to list incidents status=%s error=%s", status, e)
         raise e
 
 
@@ -368,5 +377,5 @@ def get_incident_detail(incident_id: str) -> dict:
                 item["steps"].append(step_data)
         return item
     except Exception as e:
-        print(f"[DB Error] Get Detail failed: {e}")
+        logger.exception("Failed to get incident detail incident_id=%s error=%s", incident_id, e)
         raise e

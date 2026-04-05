@@ -1,16 +1,25 @@
 import json
+import logging
 import time
 import uuid
 
 from ioss_common.sqs import get_sqs_client
 
 from app.config import settings
+from app.logging_setup import configure_logging
 from app.services.notification_service import process_incident_email_notification
+
+logger = logging.getLogger(__name__)
 
 
 def _process_message(message: dict, config=settings) -> None:
     body = json.loads(message["Body"])
     incident_id = body["incident_id"]
+    logger.info(
+        "Parsed email notification SQS message incident_id=%s receipt_body=%s",
+        incident_id,
+        message["Body"],
+    )
     process_incident_email_notification(incident_id, lease_owner=str(uuid.uuid4()), config=config)
 
 
@@ -24,32 +33,51 @@ def process_available_messages_once(sqs_client, config=settings) -> int:
     messages = response.get("Messages", [])
 
     for message in messages:
+        logger.info(
+            "Received email notification SQS message receipt_handle=%s body=%s",
+            message["ReceiptHandle"],
+            message["Body"],
+        )
         try:
             _process_message(message, config=config)
+            logger.info(
+                "Processed email notification SQS message receipt_handle=%s",
+                message["ReceiptHandle"],
+            )
             sqs_client.delete_message(
                 QueueUrl=config.SQS_EMAIL_QUEUE_URL,
                 ReceiptHandle=message["ReceiptHandle"],
             )
+            logger.info(
+                "Deleted email notification SQS message receipt_handle=%s",
+                message["ReceiptHandle"],
+            )
         except Exception as exc:
-            print(f"[Notifications Worker] Failed to process message: {exc}")
+            logger.exception(
+                "Failed to process email notification receipt_handle=%s body=%s error=%s",
+                message["ReceiptHandle"],
+                message["Body"],
+                exc,
+            )
 
     return len(messages)
 
 
 def run_worker() -> None:
+    configure_logging()
     if not settings.SQS_EMAIL_QUEUE_URL:
         raise RuntimeError(
             "SQS_EMAIL_QUEUE_URL must be configured for the email notification worker"
         )
 
     sqs_client = get_sqs_client(config=settings)
-    print("[Notifications Worker] Starting SQS poll loop")
+    logger.info("Starting email notification SQS poll loop")
 
     while True:
         try:
             process_available_messages_once(sqs_client, config=settings)
         except Exception as exc:
-            print(f"[Notifications Worker] Poll loop error: {exc}")
+            logger.exception("Email notification poll loop error: %s", exc)
             time.sleep(5)
 
 

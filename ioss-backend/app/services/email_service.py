@@ -1,8 +1,11 @@
+import logging
 from typing import Dict
 
 import boto3
 
 from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 def _get_client_config(config=settings) -> dict:
@@ -54,10 +57,16 @@ def build_incident_email_content(incident: Dict, config=settings) -> tuple[str, 
 
 def send_incident_notification_email(recipient_email: str, incident: Dict, config=settings) -> None:
     subject, body = build_incident_email_content(incident, config=config)
-    print(f"[Email] Preparing notification -> {recipient_email}\nSubject: {subject}\n\n{body}")
+    logger.info(
+        "Preparing incident notification email recipient=%s incident_id=%s subject=%s body=%s",
+        recipient_email,
+        incident["incident_id"],
+        subject,
+        body,
+    )
 
     if config.EMAIL_PROVIDER == "log":
-        print(f"[Email] LOG provider sent notification for {recipient_email}")
+        logger.info("Sent incident notification via log provider recipient=%s", recipient_email)
         return
 
     if config.EMAIL_PROVIDER != "ses":
@@ -80,4 +89,4 @@ def send_incident_notification_email(recipient_email: str, incident: Dict, confi
             }
         },
     )
-    print(f"[Email] SES provider sent notification for {recipient_email}")
+    logger.info("Sent incident notification via SES recipient=%s", recipient_email)
