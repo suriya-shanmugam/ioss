@@ -49,6 +49,13 @@ ACTIVE_INCIDENT_STATUSES = {
     IncidentStatus.EXECUTING.value,
     IncidentStatus.VERIFYING.value,
 }
+DEDUP_CREATED_AT_WINDOW_SECONDS = 300
+
+
+def _parse_iso8601(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
 # --- WRITE FUNCTIONS ---
@@ -85,8 +92,10 @@ def create_incident_in_db(webhook: GrafanaWebhook) -> str:
         raise e
 
 
-def find_active_incident_by_fingerprint(fingerprint: str | None) -> dict | None:
-    if not fingerprint:
+def find_active_incident_by_fingerprint(
+    fingerprint: str | None, incoming_created_at: str | None
+) -> dict | None:
+    if not fingerprint or not incoming_created_at:
         return None
 
     incidents_table = get_incidents_table()
@@ -98,7 +107,28 @@ def find_active_incident_by_fingerprint(fingerprint: str | None) -> dict | None:
     if not items:
         return None
 
-    return max(items, key=lambda item: item.get("updated_at") or item.get("created_at") or "")
+    incoming_created_at_dt = _parse_iso8601(incoming_created_at)
+    if incoming_created_at_dt is None:
+        return None
+
+    matching_items = []
+    for item in items:
+        existing_created_at_dt = _parse_iso8601(item.get("created_at"))
+        if existing_created_at_dt is None:
+            continue
+        created_at_gap_seconds = abs(
+            (incoming_created_at_dt - existing_created_at_dt).total_seconds()
+        )
+        if created_at_gap_seconds <= DEDUP_CREATED_AT_WINDOW_SECONDS:
+            matching_items.append(item)
+
+    if not matching_items:
+        return None
+
+    return max(
+        matching_items,
+        key=lambda item: item.get("updated_at") or item.get("created_at") or "",
+    )
 
 
 def update_incident_analysis(

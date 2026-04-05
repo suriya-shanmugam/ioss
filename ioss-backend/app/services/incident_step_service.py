@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-from boto3.dynamodb.conditions import Attr
+from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 from pydantic import BaseModel
 
@@ -57,7 +57,10 @@ def get_incident_step(step_id: str) -> IncidentStep | None:
 
 
 def list_incident_steps(incident_id: str) -> list[IncidentStep]:
-    response = get_incident_steps_table().scan(FilterExpression=Attr("incident_id").eq(incident_id))
+    response = get_incident_steps_table().query(
+        IndexName="IncidentIdIndex",
+        KeyConditionExpression=Key("incident_id").eq(incident_id),
+    )
     items = response.get("Items", [])
     steps = [IncidentStep.model_validate(item) for item in items]
     return sorted(steps, key=lambda step: step.created_at)

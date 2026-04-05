@@ -1,3 +1,4 @@
+import logging
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -39,12 +40,14 @@ def _step(
 
 
 def test_enqueue_incident_for_analysis_creates_step_and_updates_incident(
-    sample_webhook, stub_config, monkeypatch
+    sample_webhook, stub_config, monkeypatch, caplog
 ):
+    caplog.set_level(logging.INFO)
+    find_existing = Mock(return_value=None)
     monkeypatch.setattr(
         agent_workflow_service,
         "find_active_incident_by_fingerprint",
-        Mock(return_value=None),
+        find_existing,
     )
     monkeypatch.setattr(
         agent_workflow_service, "create_incident_in_db", Mock(return_value="inc-123")
@@ -62,6 +65,7 @@ def test_enqueue_incident_for_analysis_creates_step_and_updates_incident(
     )
 
     assert incident_id == "inc-123"
+    find_existing.assert_called_once_with("abc123", "2026-04-02T10:00:00Z")
     queue_existing.assert_called_once_with(
         "inc-123",
         "step-123",
@@ -75,6 +79,7 @@ def test_enqueue_incident_for_analysis_creates_step_and_updates_incident(
         last_step_summary="Analysis queued.",
         last_error="",
     )
+    assert "Created and queued new incident incident_id=inc-123 step_id=step-123" in caplog.text
 
 
 def test_enqueue_incident_for_analysis_ignores_non_firing_webhook(
@@ -93,12 +98,14 @@ def test_enqueue_incident_for_analysis_ignores_non_firing_webhook(
 
 
 def test_enqueue_incident_for_analysis_reuses_existing_fingerprint_match(
-    sample_webhook, stub_config, monkeypatch
+    sample_webhook, stub_config, monkeypatch, caplog
 ):
+    caplog.set_level(logging.INFO)
+    find_existing = Mock(return_value={"incident_id": "inc-existing"})
     monkeypatch.setattr(
         agent_workflow_service,
         "find_active_incident_by_fingerprint",
-        Mock(return_value={"incident_id": "inc-existing"}),
+        find_existing,
     )
     create_incident = Mock()
     create_step = Mock()
@@ -114,10 +121,12 @@ def test_enqueue_incident_for_analysis_reuses_existing_fingerprint_match(
     )
 
     assert incident_id == "inc-existing"
+    find_existing.assert_called_once_with("abc123", "2026-04-02T10:00:00Z")
     create_incident.assert_not_called()
     create_step.assert_not_called()
     queue_existing.assert_not_called()
     update_incident.assert_not_called()
+    assert "Deduped alert to existing active incident incident_id=inc-existing" in caplog.text
 
 
 def test_process_agent_result_message_moves_analyzing_to_executing(monkeypatch):
@@ -251,9 +260,13 @@ def test_process_agent_result_message_marks_failed_on_non_retryable_error(monkey
 def test_queue_existing_step_sets_queue_lease(stub_config, monkeypatch):
     enqueue = Mock(return_value="msg-123")
     mark_dispatched = Mock(return_value=True)
+    update_step = Mock()
+    update_attempt = Mock()
     monkeypatch.setattr(agent_workflow_service, "enqueue_agent_work", enqueue)
     monkeypatch.setattr(agent_workflow_service, "get_incident_step", Mock(return_value=_step()))
     monkeypatch.setattr(agent_workflow_service, "mark_step_and_attempt_dispatched", mark_dispatched)
+    monkeypatch.setattr(agent_workflow_service, "update_incident_step", update_step)
+    monkeypatch.setattr(agent_workflow_service, "update_incident_step_attempt", update_attempt)
     monkeypatch.setattr(
         agent_workflow_service, "_lease_expiry", Mock(return_value="2026-04-03T18:03:00Z")
     )
@@ -287,7 +300,7 @@ def test_queue_existing_step_sets_queue_lease(stub_config, monkeypatch):
         attempt=2,
         dispatch_id="dispatch-abc123def456",
         claimed_until="2026-04-03T18:03:00Z",
-        worker_message_id="msg-123",
+        worker_message_id=None,
         expected_states=(
             IncidentStepState.PENDING,
             IncidentStepState.RETRY_SCHEDULED,
@@ -295,6 +308,8 @@ def test_queue_existing_step_sets_queue_lease(stub_config, monkeypatch):
             IncidentStepState.IN_PROGRESS,
         ),
     )
+    update_step.assert_called_once_with("step-123", worker_message_id="msg-123")
+    update_attempt.assert_called_once_with("step-123", 2, worker_message_id="msg-123")
 
 
 def test_process_agent_result_message_retryable_failure_schedules_retry(monkeypatch):

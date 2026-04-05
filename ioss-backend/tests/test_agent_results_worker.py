@@ -39,13 +39,17 @@ def test_process_available_messages_once_consumes_and_deletes(stub_config):
         "Messages": [{"Body": '{"incident_id": "inc-123"}', "ReceiptHandle": "receipt-1"}]
     }
 
-    process_message = Mock()
-    original = agent_results._process_message
-    agent_results._process_message = process_message
+    process_message = Mock(
+        return_value=agent_results.AgentResultProcessingResult(
+            outcome=agent_results.AgentResultProcessingOutcome.APPLIED
+        )
+    )
+    original = agent_results._process_message_with_details
+    agent_results._process_message_with_details = process_message
     try:
         count = agent_results.process_available_messages_once(sqs_client, config=stub_config)
     finally:
-        agent_results._process_message = original
+        agent_results._process_message_with_details = original
 
     assert count == 1
     process_message.assert_called_once()
@@ -61,14 +65,17 @@ def test_process_available_messages_once_deletes_stale_duplicate(stub_config):
         "Messages": [{"Body": '{"incident_id": "inc-123"}', "ReceiptHandle": "receipt-1"}]
     }
 
-    original = agent_results._process_message
-    agent_results._process_message = Mock(
-        return_value=agent_results.AgentResultProcessingOutcome.STALE_DUPLICATE
+    original = agent_results._process_message_with_details
+    agent_results._process_message_with_details = Mock(
+        return_value=agent_results.AgentResultProcessingResult(
+            outcome=agent_results.AgentResultProcessingOutcome.STALE_DUPLICATE,
+            reason="older_attempt message_attempt=1 current_attempt=2",
+        )
     )
     try:
         count = agent_results.process_available_messages_once(sqs_client, config=stub_config)
     finally:
-        agent_results._process_message = original
+        agent_results._process_message_with_details = original
 
     assert count == 1
     sqs_client.delete_message.assert_called_once_with(
@@ -83,12 +90,12 @@ def test_process_available_messages_once_deletes_invalid_contract_message(stub_c
         "Messages": [{"Body": '{"incident_id": "inc-123"}', "ReceiptHandle": "receipt-1"}]
     }
 
-    original = agent_results._process_message
-    agent_results._process_message = Mock(side_effect=ValueError("bad contract"))
+    original = agent_results._process_message_with_details
+    agent_results._process_message_with_details = Mock(side_effect=ValueError("bad contract"))
     try:
         count = agent_results.process_available_messages_once(sqs_client, config=stub_config)
     finally:
-        agent_results._process_message = original
+        agent_results._process_message_with_details = original
 
     assert count == 1
     sqs_client.delete_message.assert_called_once_with(

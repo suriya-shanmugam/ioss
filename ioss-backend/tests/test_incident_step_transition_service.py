@@ -40,6 +40,10 @@ def test_mark_step_and_attempt_dispatched_writes_transaction(monkeypatch):
     items = transact.call_args.args[0]
     assert len(items) == 2
     assert items[0]["Update"]["TableName"] == "IncidentSteps"
+    assert (
+        items[0]["Update"]["ConditionExpression"]
+        == "#attempt = :attempt AND (#state = :expected_state_0)"
+    )
     assert items[1]["Put"]["TableName"] == "IncidentStepAttempts"
 
 
@@ -98,6 +102,8 @@ def test_transact_write_items_raises_for_nonconditional_transaction_failure(monk
     monkeypatch.setattr(
         incident_step_transition_service, "get_dynamodb_client", Mock(return_value=client)
     )
+    logger = Mock()
+    monkeypatch.setattr(incident_step_transition_service, "logger", logger)
 
     try:
         incident_step_transition_service._transact_write_items([{"Update": {}}])
@@ -105,3 +111,5 @@ def test_transact_write_items_raises_for_nonconditional_transaction_failure(monk
         assert exc.response["Error"]["Code"] == "TransactionCanceledException"
     else:
         raise AssertionError("Expected ClientError to be raised")
+    logger.exception.assert_called_once()
+    assert logger.error.call_count == 2

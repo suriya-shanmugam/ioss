@@ -43,26 +43,52 @@ def test_find_active_incident_by_fingerprint_returns_newest_active_match(monkeyp
             {
                 "incident_id": "inc-older",
                 "status": IncidentStatus.ANALYZING.value,
-                "created_at": "2026-04-03T10:00:00Z",
+                "created_at": "2026-04-03T10:01:00Z",
             },
             {
                 "incident_id": "inc-newer",
                 "status": IncidentStatus.EXECUTING.value,
                 "updated_at": "2026-04-03T11:00:00Z",
-                "created_at": "2026-04-03T09:00:00Z",
+                "created_at": "2026-04-03T10:03:00Z",
             },
         ]
     }
     monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
 
-    incident = incident_service.find_active_incident_by_fingerprint("abc123")
+    incident = incident_service.find_active_incident_by_fingerprint(
+        "abc123",
+        "2026-04-03T10:05:00Z",
+    )
 
     assert incident["incident_id"] == "inc-newer"
     table.scan.assert_called_once()
 
 
 def test_find_active_incident_by_fingerprint_returns_none_without_fingerprint():
-    assert incident_service.find_active_incident_by_fingerprint(None) is None
+    assert (
+        incident_service.find_active_incident_by_fingerprint(None, "2026-04-03T10:00:00Z") is None
+    )
+
+
+def test_find_active_incident_by_fingerprint_returns_none_outside_freshness_boundary(monkeypatch):
+    table = Mock()
+    table.scan.return_value = {
+        "Items": [
+            {
+                "incident_id": "inc-old",
+                "status": IncidentStatus.ANALYZING.value,
+                "created_at": "2026-04-03T10:00:00Z",
+            }
+        ]
+    }
+    monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
+
+    incident = incident_service.find_active_incident_by_fingerprint(
+        "abc123",
+        "2026-04-03T10:06:00Z",
+    )
+
+    assert incident is None
 
 
 def test_update_incident_analysis_updates_expected_fields(monkeypatch):

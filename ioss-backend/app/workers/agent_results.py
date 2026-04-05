@@ -5,13 +5,21 @@ from ioss_common.sqs import get_sqs_client
 from app.config import settings
 from app.services.agent_workflow_service import (
     AgentResultProcessingOutcome,
+    AgentResultProcessingResult,
     _validate_agent_result_message,
     process_agent_result_message,
+    process_agent_result_message_with_details,
 )
 
 
 def _process_message(message: dict) -> AgentResultProcessingOutcome:
     return process_agent_result_message(_validate_agent_result_message(message["Body"]))
+
+
+def _process_message_with_details(message: dict) -> AgentResultProcessingResult:
+    return process_agent_result_message_with_details(
+        _validate_agent_result_message(message["Body"])
+    )
 
 
 def process_available_messages_once(sqs_client, config=settings) -> int:
@@ -25,15 +33,16 @@ def process_available_messages_once(sqs_client, config=settings) -> int:
 
     for message in messages:
         try:
-            outcome = _process_message(message)
+            result = _process_message_with_details(message)
             sqs_client.delete_message(
                 QueueUrl=config.SQS_AGENT_RESULTS_QUEUE_URL,
                 ReceiptHandle=message["ReceiptHandle"],
             )
-            if outcome != AgentResultProcessingOutcome.APPLIED:
+            if result.outcome != AgentResultProcessingOutcome.APPLIED:
                 print(
                     "[Agent Results Worker] Acknowledged non-actionable message "
-                    f"as {outcome.value} for receipt {message['ReceiptHandle']}"
+                    f"as {result.outcome.value} for receipt {message['ReceiptHandle']}: "
+                    f"{result.reason or 'no_reason_provided'}"
                 )
         except ValueError as exc:
             print(f"[Agent Results Worker] Dropping invalid message: {exc}")

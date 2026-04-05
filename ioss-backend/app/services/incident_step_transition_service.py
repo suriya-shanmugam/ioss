@@ -1,3 +1,5 @@
+import json
+import logging
 from datetime import datetime, timezone
 from typing import Any
 
@@ -10,6 +12,7 @@ from app.db.dynamo import get_dynamodb_client
 from app.models.schemas import IncidentStep, IncidentStepState
 
 _SERIALIZER = TypeSerializer()
+logger = logging.getLogger(__name__)
 
 
 def _now_iso() -> str:
@@ -122,14 +125,135 @@ def _is_conditional_transaction_failure(exc: ClientError) -> bool:
     )
 
 
+def _format_transaction_debug_payload(transact_items: list[dict[str, Any]]) -> str:
+    return json.dumps(transact_items, indent=2, sort_keys=True, default=str)
+
+
+def _format_client_error_response(exc: ClientError) -> str:
+    return json.dumps(exc.response, indent=2, sort_keys=True, default=str)
+
+
+def _log_transaction_failure(exc: ClientError, transact_items: list[dict[str, Any]]) -> None:
+    error = exc.response.get("Error", {})
+    cancellation_reasons = exc.response.get("CancellationReasons") or []
+    logger.exception(
+        "DynamoDB transaction failed code=%s message=%s cancellation_reasons=%s",
+        error.get("Code"),
+        error.get("Message"),
+        cancellation_reasons,
+    )
+    logger.error("DynamoDB transaction failure response:\n%s", _format_client_error_response(exc))
+    logger.error(
+        "DynamoDB transaction failure transact_items:\n%s",
+        _format_transaction_debug_payload(transact_items),
+    )
+
+
 def _transact_write_items(transact_items: list[dict[str, Any]]) -> bool:
     try:
         get_dynamodb_client().transact_write_items(TransactItems=transact_items)
         return True
     except ClientError as exc:
         if _is_conditional_transaction_failure(exc):
+            logger.info(
+                "DynamoDB transaction cancelled due to conditional check failure "
+                "cancellation_reasons=%s transact_items=%s",
+                exc.response.get("CancellationReasons") or [],
+                _format_transaction_debug_payload(transact_items),
+            )
             return False
+        _log_transaction_failure(exc, transact_items)
         raise
+
+
+def build_mark_step_and_attempt_dispatched_transact_items(
+    step: IncidentStep,
+    *,
+    incident_id: str,
+    workflow_status: str,
+    attempt: int,
+    dispatch_id: str,
+    claimed_until: str,
+    worker_message_id: str | None,
+    expected_states: tuple[IncidentStepState, ...],
+) -> bool:
+    now = _now_iso()
+    state_checks = " OR ".join(
+        f"#state = :expected_state_{index}" for index, _ in enumerate(expected_states)
+    )
+    condition_expression = f"#attempt = :attempt AND ({state_checks})"
+
+    update_expression = "SET #updated_at = :updated_at, #state = :queued, #dispatch_id = :dispatch_id, #claimed_until = :claimed_until"
+    expression_attribute_names = {
+        "#attempt": "attempt",
+        "#updated_at": "updated_at",
+        "#state": "state",
+        "#dispatch_id": "dispatch_id",
+        "#claimed_until": "claimed_until",
+    }
+    expression_attribute_values: dict[str, Any] = {
+        ":attempt": attempt,
+        ":updated_at": now,
+        ":queued": IncidentStepState.QUEUED.value,
+        ":dispatch_id": dispatch_id,
+        ":claimed_until": claimed_until,
+    }
+    if worker_message_id is not None:
+        update_expression += ", #worker_message_id = :worker_message_id"
+        expression_attribute_names["#worker_message_id"] = "worker_message_id"
+        expression_attribute_values[":worker_message_id"] = worker_message_id
+    if step.next_run_at is not None:
+        update_expression += " REMOVE #next_run_at"
+        expression_attribute_names["#next_run_at"] = "next_run_at"
+
+    for index, expected_state in enumerate(expected_states):
+        expression_attribute_values[f":expected_state_{index}"] = expected_state.value
+
+    return [
+        {
+            "Update": {
+                "TableName": settings.INCIDENT_STEPS_TABLE_NAME,
+                "Key": _serialize_item({"step_id": step.step_id}),
+                "UpdateExpression": update_expression,
+                "ConditionExpression": condition_expression,
+                "ExpressionAttributeNames": expression_attribute_names,
+                "ExpressionAttributeValues": _serialize_item(expression_attribute_values),
+            }
+        },
+        {
+            "Put": {
+                "TableName": settings.INCIDENT_STEP_ATTEMPTS_TABLE_NAME,
+                "Item": _serialize_item(
+                    {
+                        "step_id": step.step_id,
+                        "attempt": attempt,
+                        "incident_id": incident_id,
+                        "dispatch_id": dispatch_id,
+                        "workflow_status": workflow_status,
+                        "step_state": IncidentStepState.QUEUED.value,
+                        "result_status": None,
+                        "input_payload": step.input_payload.model_dump(
+                            mode="json", exclude_none=True
+                        ),
+                        "result_payload": None,
+                        "error_payload": None,
+                        "worker_id": None,
+                        "worker_message_id": worker_message_id,
+                        "claimed_until": claimed_until,
+                        "started_at": None,
+                        "finished_at": None,
+                        "created_at": now,
+                        "updated_at": now,
+                    }
+                ),
+                "ConditionExpression": "attribute_not_exists(#step_id) AND attribute_not_exists(#attempt)",
+                "ExpressionAttributeNames": {
+                    "#step_id": "step_id",
+                    "#attempt": "attempt",
+                },
+            }
+        },
+    ]
 
 
 def mark_step_and_attempt_dispatched(
@@ -143,54 +267,16 @@ def mark_step_and_attempt_dispatched(
     worker_message_id: str | None,
     expected_states: tuple[IncidentStepState, ...],
 ) -> bool:
-    state_condition = None
-    for expected_state in expected_states:
-        current = Attr("state").eq(expected_state.value)
-        state_condition = current if state_condition is None else (state_condition | current)
-
-    step_condition = Attr("attempt").eq(attempt)
-    if state_condition is not None:
-        step_condition = step_condition & state_condition
-
-    now = _now_iso()
-    transact_items = [
-        _build_update_transaction(
-            table_name=settings.INCIDENT_STEPS_TABLE_NAME,
-            key={"step_id": step.step_id},
-            set_values={
-                "updated_at": now,
-                "state": IncidentStepState.QUEUED.value,
-                "dispatch_id": dispatch_id,
-                "worker_message_id": worker_message_id,
-                "claimed_until": claimed_until,
-            },
-            remove_fields=["next_run_at"],
-            condition_expression=step_condition,
-        ),
-        _build_put_transaction(
-            table_name=settings.INCIDENT_STEP_ATTEMPTS_TABLE_NAME,
-            item={
-                "step_id": step.step_id,
-                "attempt": attempt,
-                "incident_id": incident_id,
-                "dispatch_id": dispatch_id,
-                "workflow_status": workflow_status,
-                "step_state": IncidentStepState.QUEUED.value,
-                "result_status": None,
-                "input_payload": step.input_payload.model_dump(mode="json", exclude_none=True),
-                "result_payload": None,
-                "error_payload": None,
-                "worker_id": None,
-                "worker_message_id": worker_message_id,
-                "claimed_until": claimed_until,
-                "started_at": None,
-                "finished_at": None,
-                "created_at": now,
-                "updated_at": now,
-            },
-            condition_expression=Attr("step_id").not_exists(),
-        ),
-    ]
+    transact_items = build_mark_step_and_attempt_dispatched_transact_items(
+        step,
+        incident_id=incident_id,
+        workflow_status=workflow_status,
+        attempt=attempt,
+        dispatch_id=dispatch_id,
+        claimed_until=claimed_until,
+        worker_message_id=worker_message_id,
+        expected_states=expected_states,
+    )
     return _transact_write_items(transact_items)
 
 

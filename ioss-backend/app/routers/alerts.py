@@ -56,19 +56,16 @@ async def handle_alert(payload: GrafanaWebhook):
     - Queues analysis work for an agent via SQS
     - Returns immediately with incident_id
     """
-    try:
-        incident_id = enqueue_incident_for_analysis(payload)
-        if incident_id is None:
-            return {
-                "message": "Alert ignored",
-                "status": "ignored",
-            }
-        enqueue_incident_email_notification(incident_id)
-
+    incident_id = enqueue_incident_for_analysis(payload)
+    if incident_id is None:
         return {
-            "message": "Alert received",
-            "incident_id": incident_id,
-            "status": IncidentStatus.ANALYZING.value,
+            "message": "Alert ignored",
+            "status": "ignored",
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    enqueue_incident_email_notification(incident_id)
+
+    return {
+        "message": "Alert received",
+        "incident_id": incident_id,
+        "status": IncidentStatus.ANALYZING.value,
+    }

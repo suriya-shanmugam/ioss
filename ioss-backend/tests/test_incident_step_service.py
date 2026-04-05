@@ -68,7 +68,7 @@ def test_get_incident_step_returns_item(monkeypatch):
 
 def test_list_incident_steps_returns_sorted_steps(monkeypatch):
     table = Mock()
-    table.scan.return_value = {
+    table.query.return_value = {
         "Items": [
             {
                 "step_id": "step-2",
@@ -109,3 +109,6 @@ def test_list_incident_steps_returns_sorted_steps(monkeypatch):
     steps = incident_step_service.list_incident_steps("inc-123")
 
     assert [step.step_id for step in steps] == ["step-1", "step-2"]
+    table.query.assert_called_once()
+    assert table.query.call_args.kwargs["IndexName"] == "IncidentIdIndex"
+    table.scan.assert_not_called()
