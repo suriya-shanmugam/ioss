@@ -1,6 +1,6 @@
 """
-main.py — Entry point. Simulates receiving a Grafana alert and runs the DevOps agent
-(IncidentBoard: queue + insight history + recall).
+main.py — Entry point. Simulates a Grafana alert and runs the investigation agent
+(InvestigationPlan + ExecutionLedger + NextInvocation).
 
 Usage:
     export GEMINI_API_KEY=your_key_here
@@ -15,11 +15,6 @@ import sys
 
 from graph_builder import build_graph
 from models import AgentState
-
-# ─────────────────────────────────────────────
-# Simulated Grafana alert payload
-# (in production this arrives via webhook)
-# ─────────────────────────────────────────────
 
 SAMPLE_ALERT = {
     "alertname": "PaymentsAPIHighErrorRate",
@@ -38,11 +33,6 @@ SAMPLE_ALERT = {
     "fired_at": "2025-04-02T10:43:00Z",
 }
 
-
-# ─────────────────────────────────────────────
-# Colours
-# ─────────────────────────────────────────────
-
 BOLD = "\033[1m"
 RED = "\033[91m"
 GREEN = "\033[92m"
@@ -55,7 +45,7 @@ def print_banner():
     print()
     print(f"{BOLD}{'═' * 70}{RESET}")
     print(f"{BOLD}   DevOps Agent — Kubernetes Incident Resolver{RESET}")
-    print(f"{BOLD}   IncidentBoard + Human-in-the-Loop (HITL){RESET}")
+    print(f"{BOLD}   Investigation session + HITL{RESET}")
     print(f"{BOLD}{'═' * 70}{RESET}")
 
 
@@ -77,34 +67,18 @@ def print_report(report: str):
     print(f"{BOLD}{'═' * 70}{RESET}\n")
 
 
-def _history_icon(status: str) -> str:
-    return {"done": "✓", "failed": "✗", "skipped": "○"}.get(status, "?")
-
-
-def print_board_audit(board: dict):
-    print(f"{BOLD}Execution history (IncidentBoard):{RESET}")
-    for h in board.get("history") or []:
-        st = str(h.get("status", "")).lower()
-        colour = GREEN if st == "done" else RED if st == "failed" else DIM
-        crit = h.get("criticality", "")
-        print(
-            f"  {colour}{_history_icon(st)} [{crit:8}] {h.get('id')}: {h.get('tool')} "
-            f"→ {st.upper()}{RESET}"
-        )
-        if h.get("insight"):
-            print(f"      {DIM}insight: {h['insight'][:120]}{'…' if len(str(h.get('insight', ''))) > 120 else ''}{RESET}")
-
-
-# ─────────────────────────────────────────────
-# Main
-# ─────────────────────────────────────────────
+def print_ledger_audit(ledger: dict):
+    print(f"{BOLD}Execution ledger:{RESET}")
+    for e in ledger.get("entries") or []:
+        uid = e.get("unique_id", "")[:8]
+        print(f"  {GREEN}•{RESET} {uid}… {e.get('tool')} — {DIM}{str(e.get('insight', ''))[:100]}{RESET}")
 
 
 def main():
     print_banner()
     print_alert(SAMPLE_ALERT)
 
-    print(f"\n{DIM}Building LangGraph agent (IncidentBoard)...{RESET}")
+    print(f"\n{DIM}Building LangGraph agent…{RESET}")
     graph = build_graph()
 
     initial_state: AgentState = {
@@ -113,12 +87,14 @@ def main():
         "runbook_context": "",
         "platform_context": "",
         "tool_registry": {},
-        "board": {},
-        "board_last_completed_id": "",
-        "board_resolved": False,
-        "board_step_count": 0,
-        "board_max_steps": 40,
-        "board_stuck_reason": "",
+        "investigation_plan": [],
+        "execution_ledger": {},
+        "next_invocation": None,
+        "diagnosis_complete": False,
+        "last_execution": None,
+        "investigation_step_count": 0,
+        "investigation_max_steps": 40,
+        "session_stuck_reason": "",
         "final_report": "",
     }
 
@@ -131,10 +107,11 @@ def main():
         sys.exit(1)
 
     print_report(final_state["final_report"])
-    print_board_audit(final_state.get("board") or {})
-    if final_state.get("board_stuck_reason"):
-        print(f"{RED}Stuck: {final_state['board_stuck_reason']}{RESET}")
-    print(f"\n{DIM}Final queue: {json.dumps((final_state.get('board') or {}).get('queue'), indent=2)}{RESET}\n")
+    print_ledger_audit(final_state.get("execution_ledger") or {})
+    if final_state.get("session_stuck_reason"):
+        print(f"{RED}Session note: {final_state['session_stuck_reason']}{RESET}")
+    print(f"\n{DIM}Investigation plan (final):{RESET}")
+    print(json.dumps(final_state.get("investigation_plan") or [], indent=2))
 
 
 if __name__ == "__main__":

@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 
-# Repo root: .../ioss-agent-workflow
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -54,12 +53,14 @@ def base_agent_state(sample_alert: dict) -> dict:
         "runbook_context": "",
         "platform_context": "",
         "tool_registry": {},
-        "board": {},
-        "board_last_completed_id": "",
-        "board_resolved": False,
-        "board_step_count": 0,
-        "board_max_steps": 40,
-        "board_stuck_reason": "",
+        "investigation_plan": [],
+        "execution_ledger": {},
+        "next_invocation": None,
+        "diagnosis_complete": False,
+        "last_execution": None,
+        "investigation_step_count": 0,
+        "investigation_max_steps": 40,
+        "session_stuck_reason": "",
         "final_report": "",
     }
     return s
