@@ -1,6 +1,6 @@
 # DevOps Agent — Kubernetes Incident Resolver
 
-Human-in-the-loop (HITL) prototype using **LangGraph** and **Google Gemini**. A Grafana-style alert triggers a planner, tool execution with approval gates for non-SAFE work, an **analyze/replan** step after each task, and a final incident report.
+Human-in-the-loop (HITL) prototype using **LangGraph** and **Google Gemini**. A Grafana-style alert triggers an **investigation session**: an **InvestigationPlan** (LLM whiteboard only), an **ExecutionLedger** (append-only runs with `unique_id`, raw `result`, and `insight`), an explicit **NextInvocation** `{tool, args}` for the next run, and a **diagnosis_complete** flag. Full raw results are not repeated every turn—only **ledger summaries** (`unique_id` + `insight`) plus **last_execution** after each run. Use reserved tool **`ledger_fetch`** with `{ "unique_id": "..." }` to pull a stored raw result when needed.
 
 ---
 
@@ -11,27 +11,27 @@ Grafana Alert (webhook)
         │
         ▼
 ┌──────────────────────────────────────────────────────────────┐
-│  LangGraph agent                                             │
+│  LangGraph agent (investigation session)                     │
 │                                                              │
-│  1. load_context                                             │
-│       • Mission: agent_mission.md                            │
-│       • Always: config/ (Environment, Observability,        │
-│         tools, criticality)                                  │
-│       • Per incident: run_book/ (mapped by alertname)      │
+│  1. load_context — mission, config/, run_book/               │
 │                                                              │
-│  2. plan_tasks  ← Gemini proposes an ordered task list      │
-│       • Effective criticality from config + rules engine     │
+│  2. run_planner — Gemini returns JSON:                        │
+│       • insight_for_last_step (if last_execution present)    │
+│       • investigation_plan (whiteboard; context only)        │
+│       • next_invocation { tool, args } | null                 │
+│       • diagnosis_complete                                    │
 │                                                              │
-│  3. execute_task  (one task)                                │
-│       • SAFE      → run tool immediately                     │
-│       • MEDIUM+   → HITL gate → approve / modify / reject    │
+│  3. route — synthesize if done / stuck / no next; else       │
 │                                                              │
-│  4. analyze_task ← Gemini reviews results, may update tasks  │
-│       └── loop to 3 until no remaining work                  │
+│  4. execute_invocation — assign unique_id, HITL if needed,    │
+│       dispatch_tool or ledger_fetch; append ExecutionLedger  │
+│       └── edge back to run_planner                           │
 │                                                              │
-│  5. synthesize  ← Gemini writes the incident report          │
+│  5. synthesize_report — final incident report                │
 └──────────────────────────────────────────────────────────────┘
 ```
+
+**Packages:** `investigation/` (models, `ExecutionLedger`, prompts, `parse_planner_turn`), `graph_investigation/` (nodes, executor, reporting). Legacy design notes: `incident_board_instructions.md` (historical).
 
 **Context split**
 
@@ -41,7 +41,7 @@ Grafana Alert (webhook)
 | Environment, observability, tool registry, criticality, MCP servers | `config/*.yaml` | Every run |
 | Runbook steps for this alert type | `run_book/` + `run_book/index.yaml` | Selected by `alertname` |
 
-**MCP tools** (optional): `config/mcp.yaml` defines MCP servers (**stdio** or **SSE**) and **per-tool criticality** under each server. Discovered tools are named `mcp:<server_id>:<mcp_tool_name>` and appear in the planner alongside built-in tools. Requires **Python 3.10+** and `pip install` of the `mcp` package. For remote Grafana (or similar), use `transport: sse` and `url: …/sse` — the same shape as LangChain’s `MultiServerMCPClient({ "grafana": { "transport": "sse", "url": "..." } })`. See `demo_mcp_server.py` for a minimal stdio server.
+**MCP tools** (optional): `config/mcp.yaml` — tools named `mcp:<server_id>:<mcp_tool_name>`. Requires **Python 3.10+** and the `mcp` package. See `demo_mcp_server.py` for a minimal stdio server.
 
 ---
 
@@ -49,31 +49,23 @@ Grafana Alert (webhook)
 
 ```
 .
-├── agent_mission.md        # Mission / steering only (tools/criticality live in config/)
+├── agent_mission.md
 ├── config/
-│   ├── Environment.yaml    # Cluster / topology (example)
-│   ├── Observability.yaml  # Logs, metrics, traces
-│   ├── tools.yaml          # Built-in tool registry (names ↔ base criticality)
-│   ├── mcp.yaml            # MCP stdio servers + per-tool criticality
-│   └── criticality.yaml    # Levels + dynamic rules (e.g. scale_deployment)
 ├── run_book/
-│   ├── index.yaml          # Maps Grafana alertname → runbook file
-│   ├── default.md          # Fallback runbook
-│   └── …                   # One file per alert type (e.g. *.md)
-├── demo_mcp_server.py      # Example stdio MCP server (Python 3.10+)
-├── mcp_bridge.py           # MCP discovery + tool calls
-├── context_loader.py       # Builds config + runbook + merged LLM context
-├── runbook_resolver.py     # Resolves runbook path from alert
-├── graph_builder.py        # LangGraph wiring
-├── graph_nodes.py          # plan_tasks, execute, analyze, synthesize
-├── prompts.py              # Planner / analyzer / report prompts
-├── models.py               # AgentState, Task, ToolMeta
-├── llm_factory.py        # Gemini client
-├── tools.py                # Stub tool implementations + dispatch
-├── hitl.py                 # Human approval (CLI; swap for Slack/PD)
-├── main.py                 # Entry point — sample Grafana alert
-├── requirements.txt
-└── agent.py                # Legacy shim / re-exports (optional import)
+├── investigation/           # InvestigationPlan / ExecutionLedger / planner parse & prompts
+├── graph_investigation/       # LangGraph nodes, executor (HITL, ledger_fetch), report builder
+├── graph_builder.py           # load_context → run_planner ⇄ execute_invocation → synthesize
+├── context_loader.py
+├── models.py                  # AgentState, ToolMeta
+├── tools.py
+├── hitl.py
+├── main.py
+├── prompts.py                 # Final report template
+├── tests/
+│   ├── test_investigation_ledger.py
+│   ├── test_investigation_parse.py
+│   └── test_investigation_graph.py
+└── agent.py
 ```
 
 ---
@@ -86,37 +78,26 @@ export GEMINI_API_KEY=your_key_here   # or GOOGLE_API_KEY
 python main.py
 ```
 
-Non-interactive smoke (auto-approve HITL prompts):
+### Tests (mocked LLM)
 
 ```bash
-echo -e "a\na\na" | python main.py
+cd ioss-agent-workflow
+python3.10 -m pytest tests/ -v
 ```
+
+Patch targets for mocks: `graph_investigation.nodes.make_llm`, `graph_investigation.executor.request_approval`.
 
 ---
 
 ## How HITL works
 
-For tasks whose **effective** criticality is **MEDIUM**, **HIGH**, or **CRITICAL**, execution pauses until a human chooses:
-
-- **[a] Approve** — run the tool with the proposed params  
-- **[m] Modify** — paste JSON params, then run  
-- **[r] Reject** — skip the task; results are still passed to **analyze_task**, which may replan or add follow-up work  
-
-SAFE tools run without this gate.
-
-Example (illustrative params):
-
-```
-Task ID:    t2
-Tool:       restart_deployment
-Params:     {"namespace": "app", "deployment_name": "api"}
-```
+For **MEDIUM** / **HIGH** / **CRITICAL** tools (from config), execution pauses for approve / modify / reject. A rejection is recorded in the **ExecutionLedger** like any other invocation outcome; the next **run_planner** turn sees it in **last_execution** and can revise **investigation_plan** and **next_invocation**.
 
 ---
 
 ## Criticality (config-driven)
 
-Base levels and tool metadata come from **`config/tools.yaml`**. Meaning of levels and dynamic overrides (for example `scale_deployment` when `replicas == 0`) live in **`config/criticality.yaml`**. The runtime resolves **effective** criticality before planning/execution; the model cannot assign a lower severity than the rules allow for that tool call.
+Per-tool levels in **`config/tools.yaml`** and **`config/mcp.yaml`**. **`config/criticality.yaml`** documents levels. Unknown tools default to **SAFE**. The planner does not set criticality.
 
 ---
 
@@ -124,19 +105,15 @@ Base levels and tool metadata come from **`config/tools.yaml`**. Meaning of leve
 
 | Area | What to change |
 |------|----------------|
-| Tools | `tools.py` — built-in stubs; wire real Kubernetes / observability clients |
-| MCP | `config/mcp.yaml` + `mcp_bridge.py` — stdio servers; per-tool criticality under each server |
-| HITL | `hitl.py` — Slack, PagerDuty, ticket workflow |
-| Config | `config/*.yaml` — environments, registry, criticality rules |
-| Runbooks | `run_book/` + `index.yaml` — new alert types |
-| Ingest | `main.py` — real Grafana/Alertmanager webhook payload |
-| Model | `llm_factory.py` — model name / provider |
+| Tools | `tools.py` + `config/tools.yaml` |
+| MCP | `mcp_bridge.py`, `config/mcp.yaml` |
+| HITL | `hitl.py` |
+| Runbooks | `run_book/` |
 
 ---
 
 ## Adding a runbook for a new alert
 
-1. Add a file under `run_book/`, e.g. `MyAlert.md`.  
-2. In `run_book/index.yaml`, under `by_alertname`, set `MyAlertName: MyAlert.md`.  
-3. Ensure incoming alerts include matching `alertname` (or `labels.alertname`).  
-4. If no mapping matches, **`default.md`** is used.
+1. Add `run_book/MyAlert.md`.
+2. Map `alertname` → file in `run_book/index.yaml`.
+3. Use **`default.md`** when unmatched.

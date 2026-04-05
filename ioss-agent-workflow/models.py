@@ -2,6 +2,8 @@
 Typed models shared across the agent code.
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import Any
 
@@ -17,37 +19,20 @@ class ToolMeta:
     criticality_note: str = ""
 
 
-class Task(TypedDict):
-    id: str
-    description: str          # short human-readable description
-    tool_name: str            # exact tool name
-    params: dict
-    criticality: str          # resolved effective criticality
-    criticality_note: str
-    reasoning: str
-    consequence_if_rejected: str
-    depends_on: list[str]
-    status: str               # pending | approved | rejected | done | skipped
-
-
 class AgentState(TypedDict):
-    # Inputs
-    alert: dict               # raw Grafana alert payload
-    config_context: str       # config/*.yaml bundle (always)
-    runbook_context: str      # run_book entry for this alert type
-    platform_context: str     # agent_mission.md + config + runbook for LLM prompts
-    tool_registry: dict[str, Any]  # builtins + MCP tools (ToolMeta values), filled in load_context
+    """LangGraph state: InvestigationPlan (whiteboard) + ExecutionLedger + NextInvocation."""
 
-    # Planning
-    tasks: list[Task]
-    current_task_index: int
-
-    # Execution tracking
-    results: dict[str, Any]   # task_id → tool output
-    diagnostic_summary: str   # built up as SAFE tasks complete
-    destructive_history: list[str]  # ordered list of executed MEDIUM/HIGH/CRITICAL task ids
-    replanning_notes: str     # optional notes from analyzer / replans
-
-    # Output
+    alert: dict
+    config_context: str
+    runbook_context: str
+    platform_context: str
+    tool_registry: dict[str, Any]
+    investigation_plan: list[dict[str, Any]]
+    execution_ledger: dict[str, Any]
+    next_invocation: dict[str, Any] | None
+    diagnosis_complete: bool
+    last_execution: dict[str, Any] | None
+    investigation_step_count: int
+    investigation_max_steps: int
+    session_stuck_reason: str
     final_report: str
-

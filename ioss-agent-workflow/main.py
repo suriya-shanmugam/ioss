@@ -1,5 +1,6 @@
 """
-main.py — Entry point. Simulates receiving a Grafana alert and runs the DevOps agent.
+main.py — Entry point. Simulates a Grafana alert and runs the investigation agent
+(InvestigationPlan + ExecutionLedger + NextInvocation).
 
 Usage:
     export GEMINI_API_KEY=your_key_here
@@ -11,13 +12,9 @@ Usage:
 
 import json
 import sys
+
 from graph_builder import build_graph
 from models import AgentState
-
-# ─────────────────────────────────────────────
-# Simulated Grafana alert payload
-# (in production this arrives via webhook)
-# ─────────────────────────────────────────────
 
 SAMPLE_ALERT = {
     "alertname": "PaymentsAPIHighErrorRate",
@@ -36,16 +33,11 @@ SAMPLE_ALERT = {
     "fired_at": "2025-04-02T10:43:00Z",
 }
 
-
-# ─────────────────────────────────────────────
-# Colours
-# ─────────────────────────────────────────────
-
-BOLD  = "\033[1m"
-RED   = "\033[91m"
+BOLD = "\033[1m"
+RED = "\033[91m"
 GREEN = "\033[92m"
-CYAN  = "\033[96m"
-DIM   = "\033[2m"
+CYAN = "\033[96m"
+DIM = "\033[2m"
 RESET = "\033[0m"
 
 
@@ -53,7 +45,7 @@ def print_banner():
     print()
     print(f"{BOLD}{'═' * 70}{RESET}")
     print(f"{BOLD}   DevOps Agent — Kubernetes Incident Resolver{RESET}")
-    print(f"{BOLD}   Human-in-the-Loop HITL Prototype{RESET}")
+    print(f"{BOLD}   Investigation session + HITL{RESET}")
     print(f"{BOLD}{'═' * 70}{RESET}")
 
 
@@ -75,29 +67,34 @@ def print_report(report: str):
     print(f"{BOLD}{'═' * 70}{RESET}\n")
 
 
-# ─────────────────────────────────────────────
-# Main
-# ─────────────────────────────────────────────
+def print_ledger_audit(ledger: dict):
+    print(f"{BOLD}Execution ledger:{RESET}")
+    for e in ledger.get("entries") or []:
+        uid = e.get("unique_id", "")[:8]
+        print(f"  {GREEN}•{RESET} {uid}… {e.get('tool')} — {DIM}{str(e.get('insight', ''))[:100]}{RESET}")
+
 
 def main():
     print_banner()
     print_alert(SAMPLE_ALERT)
 
-    print(f"\n{DIM}Building LangGraph agent...{RESET}")
+    print(f"\n{DIM}Building LangGraph agent…{RESET}")
     graph = build_graph()
 
     initial_state: AgentState = {
         "alert": SAMPLE_ALERT,
         "config_context": "",
         "runbook_context": "",
-        "platform_context": "",   # filled by load_context node
+        "platform_context": "",
         "tool_registry": {},
-        "tasks": [],
-        "current_task_index": 0,
-        "results": {},
-        "diagnostic_summary": "",
-        "destructive_history": [],
-        "replanning_notes": "",
+        "investigation_plan": [],
+        "execution_ledger": {},
+        "next_invocation": None,
+        "diagnosis_complete": False,
+        "last_execution": None,
+        "investigation_step_count": 0,
+        "investigation_max_steps": 40,
+        "session_stuck_reason": "",
         "final_report": "",
     }
 
@@ -110,24 +107,11 @@ def main():
         sys.exit(1)
 
     print_report(final_state["final_report"])
-
-    # Print task audit trail
-    print(f"{BOLD}Task Audit Trail:{RESET}")
-    for task in final_state["tasks"]:
-        status_colour = {
-            "done":     GREEN,
-            "approved": GREEN,
-            "rejected": RED,
-            "skipped":  DIM,
-            "pending":  CYAN,
-        }.get(task["status"], RESET)
-
-        icon = {"done": "✓", "rejected": "✗", "skipped": "○"}.get(task["status"], "?")
-        print(
-            f"  {status_colour}{icon} [{task['criticality']:8}] "
-            f"{task['id']}: {task['description']} "
-            f"→ {task['status'].upper()}{RESET}"
-        )
+    print_ledger_audit(final_state.get("execution_ledger") or {})
+    if final_state.get("session_stuck_reason"):
+        print(f"{RED}Session note: {final_state['session_stuck_reason']}{RESET}")
+    print(f"\n{DIM}Investigation plan (final):{RESET}")
+    print(json.dumps(final_state.get("investigation_plan") or [], indent=2))
 
 
 if __name__ == "__main__":
