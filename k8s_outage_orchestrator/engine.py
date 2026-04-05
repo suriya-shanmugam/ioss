@@ -99,6 +99,7 @@ class ScenarioEngine:
             await self._event_queue.put(event_data)
 
     async def start_simulation(self, scenario: ScenarioDef) -> str:
+        await self.k8s.refresh()
         self.is_running = True
         self.current_simulation_id = str(uuid.uuid4())
         self.current_scenario = scenario

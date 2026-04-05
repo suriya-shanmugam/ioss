@@ -129,6 +129,7 @@ async def test_engine_happy_path(sample_scenario):
 
     # Run simulation
     await engine.start_simulation(sample_scenario)
+    engine.k8s.refresh.assert_awaited_once()
 
     # Wait for the background task to complete
     await engine.background_task

@@ -19,15 +19,20 @@ class K8sManager:
     async def initialize(self):
         """Initialize the async K8s client. Uses local kubeconfig."""
         try:
-            await config.load_kube_config()
-            self._api_client = client.ApiClient()
-            self.v1_apps = client.AppsV1Api(self._api_client)
-            self.v1_core = client.CoreV1Api(self._api_client)
-            self.v2_autoscaling = client.AutoscalingV2Api(self._api_client)
+            await self.refresh()
             logger.info("K8s asyncio client initialized.")
         except Exception as e:
             logger.error(f"Failed to load kubeconfig: {e}")
             raise
+
+    async def refresh(self):
+        """Reload kubeconfig and rebuild API clients to pick up fresh auth."""
+        await self.shutdown()
+        await config.load_kube_config()
+        self._api_client = client.ApiClient()
+        self.v1_apps = client.AppsV1Api(self._api_client)
+        self.v1_core = client.CoreV1Api(self._api_client)
+        self.v2_autoscaling = client.AutoscalingV2Api(self._api_client)
 
     async def shutdown(self):
         """Close the shared Kubernetes API client cleanly."""
