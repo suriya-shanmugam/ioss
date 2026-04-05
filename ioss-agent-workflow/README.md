@@ -57,7 +57,7 @@ Details: `incident_board/`, `incident_board_instructions.md`, `graph_board_nodes
 │   ├── Observability.yaml  # Logs, metrics, traces
 │   ├── tools.yaml          # Built-in tool registry (names ↔ base criticality)
 │   ├── mcp.yaml            # MCP stdio servers + per-tool criticality
-│   └── criticality.yaml    # Levels + dynamic rules (e.g. scale_deployment)
+│   └── criticality.yaml    # Level definitions (per-tool levels live in tools.yaml / mcp.yaml)
 ├── run_book/
 │   ├── index.yaml          # Maps Grafana alertname → runbook file
 │   ├── default.md          # Fallback runbook
@@ -67,7 +67,8 @@ Details: `incident_board/`, `incident_board_instructions.md`, `graph_board_nodes
 ├── context_loader.py       # Builds config + runbook + merged LLM context
 ├── runbook_resolver.py     # Resolves runbook path from alert
 ├── graph_builder.py        # LangGraph wiring (IncidentBoard)
-├── graph_board_nodes.py    # seed, execute, replan, synthesize
+├── graph_board_nodes.py    # Re-exports graph_board (stable import path)
+├── graph_board/            # nodes, prompts, criticality, task execution, reporting
 ├── incident_board/         # board model, prompts, parse_llm_response
 ├── prompts.py              # Final report prompt
 ├── models.py               # AgentState (board), ToolMeta
@@ -132,7 +133,7 @@ Params:     {"namespace": "app", "deployment_name": "api"}
 
 ## Criticality (config-driven)
 
-Base levels and tool metadata come from **`config/tools.yaml`**. Meaning of levels and dynamic overrides (for example `scale_deployment` when `replicas == 0`) live in **`config/criticality.yaml`**. The runtime resolves **effective** criticality before each queued task runs; the model cannot assign a lower severity than the rules allow for that tool call.
+Each tool’s **criticality** is set in **`config/tools.yaml`** (built-ins) and **`config/mcp.yaml`** (MCP tools). **`config/criticality.yaml`** documents what SAFE / MEDIUM / HIGH / CRITICAL mean for HITL. The runtime looks up the tool name in the merged registry before each step; **unknown tools default to SAFE**. The planner model does not choose criticality.
 
 ---
 
@@ -143,7 +144,7 @@ Base levels and tool metadata come from **`config/tools.yaml`**. Meaning of leve
 | Tools | `tools.py` — built-in stubs; wire real Kubernetes / observability clients |
 | MCP | `config/mcp.yaml` + `mcp_bridge.py` — stdio servers; per-tool criticality under each server |
 | HITL | `hitl.py` — Slack, PagerDuty, ticket workflow |
-| Config | `config/*.yaml` — environments, registry, criticality rules |
+| Config | `config/*.yaml` — environments, tool registry, per-tool criticality |
 | Runbooks | `run_book/` + `index.yaml` — new alert types |
 | Ingest | `main.py` — real Grafana/Alertmanager webhook payload |
 | Model | `llm_factory.py` — model name / provider |

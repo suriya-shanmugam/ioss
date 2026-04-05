@@ -45,9 +45,6 @@ for tool_name, meta in (_TOOLS_YAML.get("tool_registry") or {}).items():
     )
 
 
-_CRITICALITY_YAML = _load_yaml(CONFIG_DIR / "criticality.yaml").get("criticality", {})
-
-
 def build_effective_tool_registry(repo_root: Path | None = None) -> dict[str, ToolMeta]:
     """Built-in tools from tools.yaml plus MCP tools discovered from config/mcp.yaml."""
     from mcp_bridge import discover_mcp_tools
@@ -58,22 +55,25 @@ def build_effective_tool_registry(repo_root: Path | None = None) -> dict[str, To
     return merged
 
 
+_VALID_CRITICALITY = frozenset({"SAFE", "MEDIUM", "HIGH", "CRITICAL"})
+
+
 def get_effective_criticality(
     tool_name: str,
-    params: dict,
+    params: dict | None = None,
     registry: dict[str, ToolMeta] | None = None,
 ) -> str:
     """
-    Some tools have dynamic criticality based on params.
-    This function resolves the actual criticality for a specific call.
+    Criticality comes only from the merged tool registry (tools.yaml + MCP config).
+    Unknown tools default to SAFE. ``params`` is accepted for call-site compatibility but ignored.
     """
+    _ = params
     reg = registry if registry is not None else TOOL_REGISTRY
     meta = reg.get(tool_name)
     if not meta:
-        return "MEDIUM"
-    base = meta.criticality
-
-    return base
+        return "SAFE"
+    level = str(meta.criticality or "SAFE").strip().upper()
+    return level if level in _VALID_CRITICALITY else "SAFE"
 
 
 # ─────────────────────────────────────────────

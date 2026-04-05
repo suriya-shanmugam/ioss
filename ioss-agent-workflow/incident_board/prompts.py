@@ -22,7 +22,6 @@ You must respond with valid JSON only — no preamble, no markdown fences:
     {
       "tool": "get_pod_status",
       "args": {"namespace": "app", "label_selector": ""},
-      "criticality": "SAFE",
       "description": "short label",
       "reasoning": "why",
       "consequence_if_rejected": "if HITL rejects"
@@ -43,7 +42,7 @@ Rules:
 5. Set resolved: true only when root cause is confirmed and remediation is complete (or incident accepted as mitigated).
 6. new_queue may be empty only if resolved: true.
 7. Use only tools from the tool list provided in the user message. For MCP tools use names like mcp:server:tool.
-8. MEDIUM/HIGH/CRITICAL tools require human approval in this system — plan accordingly.
+8. Pick tools by name only; the runtime sets approval requirements from configuration — you do not set criticality.
 """
 
 
@@ -52,13 +51,13 @@ You are an incident resolution agent. Build the first ordered task queue from th
 
 Respond with valid JSON only — no markdown fences:
 {
-  "new_queue": [ { "tool": "...", "args": {}, "criticality": "SAFE", "description": "...", "reasoning": "...", "consequence_if_rejected": "..." } ],
+  "new_queue": [ { "tool": "...", "args": {}, "description": "...", "reasoning": "...", "consequence_if_rejected": "..." } ],
   "insight": "",
   "recall_hint": null,
   "resolved": false
 }
 
-Start with SAFE (observe) tasks before mutations. Use only tools from the provided list.
+Start with read-only observation tools before any mutating actions. Use only tools from the provided list.
 """
 
 
@@ -83,7 +82,7 @@ def _row_to_board_task(row: dict[str, Any], id_factory: Callable[[], str] | None
         bt = BoardTask(tool=tool, args=dict(args), id=id_factory())
     else:
         bt = BoardTask(tool=tool, args=dict(args))
-    bt.criticality = str(row.get("criticality") or "SAFE").upper()
+    # Criticality always comes from config at runtime, not from the model.
     bt.description = str(row.get("description") or "")
     bt.reasoning = str(row.get("reasoning") or "")
     bt.consequence_if_rejected = str(row.get("consequence_if_rejected") or "Task will be skipped.")

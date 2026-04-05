@@ -1,4 +1,5 @@
-# Criticality: levels + dynamic overrides (no namespace-mutation rules in this example)
+# Criticality: level definitions for documentation and HITL behaviour.
+# Per-tool levels are set in tools.yaml (built-ins) and config/mcp.yaml (MCP tools).
 criticality:
   level_order:
     SAFE: 0
@@ -19,11 +20,3 @@ criticality:
     CRITICAL:
       meaning: Irreversible or potential full-service outage
       requires_human_approval: true
-
-  dynamic_rules:
-    scale_deployment:
-      replicas_to_critical:
-        replicas_equals: 0
-        then_set_to_level: "CRITICAL"
-      replicas_otherwise:
-        then_set_to_level: "HIGH"

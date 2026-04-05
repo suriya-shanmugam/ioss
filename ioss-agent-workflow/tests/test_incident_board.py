@@ -104,7 +104,6 @@ def test_board_graph_one_step_mocked(base_agent_state: AgentState):
                 {
                     "tool": "get_pod_status",
                     "args": {"namespace": "app", "label_selector": ""},
-                    "criticality": "SAFE",
                     "description": "pods",
                     "reasoning": "look",
                     "consequence_if_rejected": "skip",
@@ -140,8 +139,8 @@ def test_board_graph_one_step_mocked(base_agent_state: AgentState):
     auto = ApprovalResponse(decision=ApprovalDecision.APPROVE)
 
     with (
-        patch("graph_board_nodes.make_llm", return_value=llm),
-        patch("graph_board_nodes.request_approval", return_value=auto),
+        patch("graph_board.nodes.make_llm", return_value=llm),
+        patch("graph_board.task_execution.request_approval", return_value=auto),
     ):
         g = build_graph()
         out = g.invoke(base_agent_state)
@@ -154,3 +153,9 @@ def test_board_graph_one_step_mocked(base_agent_state: AgentState):
 
 def test_prompts_export_board_replan_system():
     assert "insight" in BOARD_REPLAN_SYSTEM
+
+
+def test_get_effective_criticality_unknown_tool_is_safe():
+    from tools import get_effective_criticality
+
+    assert get_effective_criticality("no_such_tool", {}, {}) == "SAFE"
