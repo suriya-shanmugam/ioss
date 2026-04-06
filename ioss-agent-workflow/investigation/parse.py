@@ -18,10 +18,10 @@ def _strip_fences(raw: str) -> str:
 
 def _planned_step(row: dict[str, Any]) -> PlannedStep:
     if "tool" not in row or not isinstance(row["tool"], str):
-        raise ValueError("Each investigation_plan item needs a string 'tool'")
+        raise ValueError("Each remediation_plan item needs a string 'tool'")
     args = row.get("args") or {}
     if not isinstance(args, dict):
-        raise ValueError("investigation_plan[].args must be an object")
+        raise ValueError("remediation_plan[].args must be an object")
     return PlannedStep(
         tool=row["tool"].strip(),
         args=dict(args),
@@ -29,17 +29,17 @@ def _planned_step(row: dict[str, Any]) -> PlannedStep:
     )
 
 
-def _next_invocation_block(block: Any) -> dict[str, Any] | None:
+def _next_action_block(block: Any) -> dict[str, Any] | None:
     if block is None:
         return None
     if not isinstance(block, dict):
-        raise ValueError("next_invocation must be an object or null")
+        raise ValueError("next_action must be an object or null")
     tool = block.get("tool")
     if not tool or not isinstance(tool, str):
-        raise ValueError("next_invocation.tool is required")
+        raise ValueError("next_action.tool is required")
     args = block.get("args") or {}
     if not isinstance(args, dict):
-        raise ValueError("next_invocation.args must be an object")
+        raise ValueError("next_action.args must be an object")
     return {"tool": tool.strip(), "args": dict(args)}
 
 
@@ -60,18 +60,18 @@ def parse_planner_turn(raw: str) -> PlannerTurn:
     else:
         insight = str(raw_insight).strip() or None
 
-    plan_raw = data.get("investigation_plan")
+    plan_raw = data.get("remediation_plan")
     if not isinstance(plan_raw, list):
-        raise ValueError("investigation_plan must be a list")
+        raise ValueError("remediation_plan must be a list")
     plan = [_planned_step(x) for x in plan_raw]
 
-    next_inv = _next_invocation_block(data.get("next_invocation"))
+    next_action = _next_action_block(data.get("next_action"))
 
-    complete = bool(data.get("diagnosis_complete"))
+    complete = bool(data.get("execution_complete"))
 
     return PlannerTurn(
         insight_for_last_step=insight,
-        investigation_plan=plan,
-        next_invocation=next_inv,
-        diagnosis_complete=complete,
+        remediation_plan=plan,
+        next_action=next_action,
+        execution_complete=complete,
     )

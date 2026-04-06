@@ -1,4 +1,4 @@
-"""Execute NextInvocation: HITL, ledger_fetch, or dispatch_tool."""
+"""Execute the next remediation action: HITL, ledger_fetch, or dispatch_tool."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def run_ledger_fetch(ledger: ExecutionLedger, args: dict) -> dict:
 
 
 def run_dispatch(tool: str, args: dict) -> dict:
-    print(f"[investigation] Running {tool}({args})...")
+    print(f"[remediation] Running {tool}({args})...")
     return dispatch_tool(tool, args)
 
 
@@ -55,8 +55,8 @@ def execute_next_invocation(
             params=work_args,
             criticality=crit,
             criticality_note=meta.criticality_note if meta else "",
-            reasoning="NextInvocation from investigation planner.",
-            diagnostic_summary="(See execution_ledger_summary in planner context.)",
+            reasoning="Next remediation action chosen by the remediation planner.",
+            diagnostic_summary="(See diagnosis_context and execution_ledger_summary in planner context.)",
             consequence_if_rejected="Invocation will be skipped and recorded in the ledger.",
         )
         response = request_approval(req)

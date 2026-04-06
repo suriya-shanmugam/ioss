@@ -18,9 +18,10 @@ def build_planner_user_message(state: dict, ledger_summary: list[dict[str, Any]]
         "tool_list": tool_registry_lines(state["tool_registry"]),
         "incident_context": {
             "alert": state["alert"],
+            "diagnosis_context": state["diagnosis_context"],
             "platform_context": state["platform_context"],
         },
-        "investigation_plan": state.get("investigation_plan") or [],
+        "remediation_plan": state.get("remediation_plan") or [],
         "execution_ledger_summary": ledger_summary,
         "last_execution": state.get("last_execution"),
     }

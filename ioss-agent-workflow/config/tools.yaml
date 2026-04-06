@@ -1,35 +1,5 @@
 # Tool registry (names must match implementations in tools.py)
 tool_registry:
-  get_pod_status:
-    description: List pods and their status in a namespace
-    base_criticality: SAFE
-    params: ["namespace", "label_selector"]
-    criticality_note: ""
-
-  get_pod_logs:
-    description: Fetch recent logs from a specific pod
-    base_criticality: SAFE
-    params: ["namespace", "pod_name", "lines", "since"]
-    criticality_note: ""
-
-  get_deployment_info:
-    description: Get deployment spec, replica count, rollout status
-    base_criticality: SAFE
-    params: ["namespace", "deployment_name"]
-    criticality_note: ""
-
-  query_metrics:
-    description: Run a PromQL query against Prometheus (metrics backend per config/Observability.yaml)
-    base_criticality: SAFE
-    params: ["query", "time_range"]
-    criticality_note: ""
-
-  query_logs:
-    description: Run a LogQL query against Grafana Loki
-    base_criticality: SAFE
-    params: ["namespace", "app", "search_term", "since"]
-    criticality_note: ""
-
   restart_deployment:
     description: Rolling restart of all pods in a deployment (kubectl rollout restart)
     base_criticality: MEDIUM

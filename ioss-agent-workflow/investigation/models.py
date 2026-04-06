@@ -1,4 +1,4 @@
-"""Domain types for InvestigationPlan + ExecutionLedger + NextInvocation flow."""
+"""Domain types for remediation-plan + execution-ledger flow."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ def new_unique_id() -> str:
 
 @dataclass
 class PlannedStep:
-    """Whiteboard entry only — not executed until chosen as NextInvocation."""
+    """Whiteboard entry only — not executed until chosen as the next action."""
 
     tool: str
     args: dict[str, Any]
@@ -68,9 +68,9 @@ class LedgerEntry:
 
 @dataclass
 class PlannerTurn:
-    """Parsed LLM output for one planner cycle."""
+    """Parsed LLM output for one remediation-planner cycle."""
 
     insight_for_last_step: Optional[str]
-    investigation_plan: list[PlannedStep]
-    next_invocation: Optional[dict[str, Any]]
-    diagnosis_complete: bool
+    remediation_plan: list[PlannedStep]
+    next_action: Optional[dict[str, Any]]
+    execution_complete: bool

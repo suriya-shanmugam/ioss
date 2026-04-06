@@ -1,13 +1,14 @@
 import json
 import socket
+import sys
 from datetime import datetime
+from pathlib import Path
 
 import bootstrap  # noqa: F401
 from agents import get_supervisor_llm
 from analysis_runner import (
     build_analysis_task,
     build_context_from_input,
-    build_execution_task,
     build_verification_task,
     get_diagnosis_context,
     run_graph_task,
@@ -21,13 +22,22 @@ from ioss_common.workflow import (
     DiagnosisContextPayload,
     ExecuteAgentResultMessage,
     ExecuteResultPayload,
-    ExecutionRequestPayload,
     IncidentStatus,
     VerifyAgentResultMessage,
     VerifyResultPayload,
 )
 from logger import api_logger
 from retryability import NonRetryableWorkflowError, is_retryable_error
+
+_WORKFLOW_DIR = Path(__file__).resolve().parents[1] / "ioss-agent-workflow"
+
+
+def _run_remediation_workflow(*, diagnosis_context: dict[str, object]) -> dict[str, object]:
+    if str(_WORKFLOW_DIR) not in sys.path:
+        sys.path.insert(0, str(_WORKFLOW_DIR))
+    from runner import run_remediation_workflow
+
+    return run_remediation_workflow(diagnosis_context=diagnosis_context)
 
 
 def _now_iso() -> str:
@@ -110,52 +120,34 @@ async def _process_execute(
         raise NonRetryableWorkflowError("execution stage requires diagnosis_context")
 
     typed_diagnosis_context = DiagnosisContextPayload.model_validate(diagnosis_context)
-    execution_payload = await _structured_decide(
-        ExecutionRequestPayload,
-        f"""You are selecting one concrete Kubernetes remediation action from a diagnosis handoff.
+    execution = _run_remediation_workflow(
+        diagnosis_context=typed_diagnosis_context.model_dump(mode="json", exclude_none=True)
+    )
+    decision_payload = await _structured_decide(
+        ExecuteResultPayload,
+        f"""You are evaluating the result of a remediation execution stage driven by the remediation workflow.
 
 Diagnosis context:
 ```json
 {json.dumps(typed_diagnosis_context.model_dump(mode="json", exclude_none=True), indent=2, default=str)}
 ```
 
-Rules:
-- Return exactly one concrete Kubernetes remediation action.
-- Choose the safest action that directly addresses the diagnosis.
-- Use only parameters grounded in the diagnosis context.
-- Prefer namespaced workload actions over node-wide actions when both are plausible.
-""",
-    )
+Workflow final report:
+{execution["final_report"]}
 
-    context = build_context_from_input(message.input_payload, message.status.value)
-    execution = await run_graph_task(
-        build_execution_task(
-            context,
-            typed_diagnosis_context,
-            execution_payload.model_dump(mode="json", exclude_none=True),
-        ),
-        context,
-    )
-    decision_payload = await _structured_decide(
-        ExecuteResultPayload,
-        f"""You are evaluating the result of a remediation execution stage.
-
-Requested action:
+Execution ledger JSON:
 ```json
-{json.dumps(execution_payload.model_dump(mode="json", exclude_none=True), indent=2, default=str)}
+{json.dumps(execution["execution_ledger"], indent=2, default=str)}
 ```
 
-Execution summary:
-{execution["resolution_summary"]}
-
-Insights JSON:
+Workflow status:
 ```json
-{json.dumps(execution["insights"], indent=2, default=str)}
+{json.dumps({"execution_complete": execution["execution_complete"], "session_stuck_reason": execution["session_stuck_reason"], "executed_actions": execution["executed_actions"]}, indent=2, default=str)}
 ```
 
 Rules:
-- Choose `verify` if the action was attempted or completed and the next step should be explicit verification.
-- Choose `escalate` if the action could not be executed safely or clearly failed in a way automation should stop on.
+- Choose `verify` if the workflow attempted one or more remediation actions and automation should move to verification.
+- Choose `escalate` if no safe remediation action was executed or the workflow ended in a blocked/unsafe state.
 """,
     )
     return ExecuteAgentResultMessage(
@@ -171,11 +163,11 @@ Rules:
         result_payload=decision_payload.model_copy(
             update={
                 "data": {
-                    "insights": execution["insights"],
+                    "workflow_report": execution["final_report"],
+                    "execution_ledger": execution["execution_ledger"],
+                    "executed_actions": execution["executed_actions"],
+                    "session_stuck_reason": execution["session_stuck_reason"],
                     "diagnosis_context": typed_diagnosis_context.model_dump(
-                        mode="json", exclude_none=True
-                    ),
-                    "execution_payload": execution_payload.model_dump(
                         mode="json", exclude_none=True
                     ),
                     **(decision_payload.data or {}),

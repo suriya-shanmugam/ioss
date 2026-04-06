@@ -16,12 +16,18 @@ def _planner_opening():
     return json.dumps(
         {
             "insight_for_last_step": None,
-            "investigation_plan": [{"tool": "get_pod_status", "args": {}, "note": "pods"}],
-            "next_invocation": {
-                "tool": "get_pod_status",
-                "args": {"namespace": "app", "label_selector": ""},
+            "remediation_plan": [
+                {
+                    "tool": "restart_deployment",
+                    "args": {"namespace": "app", "deployment_name": "api"},
+                    "note": "restart the unhealthy deployment",
+                }
+            ],
+            "next_action": {
+                "tool": "restart_deployment",
+                "args": {"namespace": "app", "deployment_name": "api"},
             },
-            "diagnosis_complete": False,
+            "execution_complete": False,
         }
     )
 
@@ -29,10 +35,10 @@ def _planner_opening():
 def _planner_after_exec():
     return json.dumps(
         {
-            "insight_for_last_step": "Two pods; one CrashLoopBackOff.",
-            "investigation_plan": [],
-            "next_invocation": None,
-            "diagnosis_complete": True,
+            "insight_for_last_step": "Restart initiated for api deployment.",
+            "remediation_plan": [],
+            "next_action": None,
+            "execution_complete": True,
         }
     )
 
@@ -59,21 +65,21 @@ def test_graph_one_invocation_then_complete(base_agent_state: AgentState):
         g = build_graph()
         out = g.invoke(base_agent_state)
 
-    assert out["diagnosis_complete"] is True
+    assert out["execution_complete"] is True
     assert out["final_report"] == report
     entries = (out.get("execution_ledger") or {}).get("entries") or []
     assert len(entries) == 1
-    assert entries[0]["tool"] == "get_pod_status"
-    assert entries[0]["insight"] == "Two pods; one CrashLoopBackOff."
+    assert entries[0]["tool"] == "restart_deployment"
+    assert entries[0]["insight"] == "Restart initiated for api deployment."
 
 
 def test_route_stops_when_no_next_invocation(base_agent_state: AgentState):
     stuck = json.dumps(
         {
             "insight_for_last_step": None,
-            "investigation_plan": [],
-            "next_invocation": None,
-            "diagnosis_complete": False,
+            "remediation_plan": [],
+            "next_action": None,
+            "execution_complete": False,
         }
     )
     report = "Stopped."
@@ -92,6 +98,6 @@ def test_route_stops_when_no_next_invocation(base_agent_state: AgentState):
         out = g.invoke(base_agent_state)
 
     assert out.get("session_stuck_reason")
-    assert "next_invocation" in out["session_stuck_reason"].lower() or "No next" in out["session_stuck_reason"]
+    assert "next_action" in out["session_stuck_reason"].lower() or "No next" in out["session_stuck_reason"]
     entries = (out.get("execution_ledger") or {}).get("entries") or []
     assert len(entries) == 0

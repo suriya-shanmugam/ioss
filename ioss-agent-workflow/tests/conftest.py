@@ -49,17 +49,38 @@ def base_agent_state(sample_alert: dict) -> dict:
 
     s: AgentState = {
         "alert": sample_alert,
+        "diagnosis_context": {
+            "schema_version": "1",
+            "incident_summary": "api deployment is degraded",
+            "scope": {
+                "namespace": "app",
+                "service": "api",
+                "workload_kind": "Deployment",
+                "workload_name": "api",
+            },
+            "hypothesis": {
+                "category": "crash_loop",
+                "statement": "api pods are crash looping",
+                "confidence": "high",
+            },
+            "evidence": [{"source": "kubernetes", "summary": "replicas unavailable"}],
+            "candidate_targets": {
+                "deployment_name": "api",
+                "pod_names": ["api-123"],
+                "node_names": [],
+            },
+        },
         "config_context": "",
         "runbook_context": "",
         "platform_context": "",
         "tool_registry": {},
-        "investigation_plan": [],
+        "remediation_plan": [],
         "execution_ledger": {},
-        "next_invocation": None,
-        "diagnosis_complete": False,
+        "next_action": None,
+        "execution_complete": False,
         "last_execution": None,
-        "investigation_step_count": 0,
-        "investigation_max_steps": 40,
+        "remediation_step_count": 0,
+        "remediation_max_steps": 40,
         "session_stuck_reason": "",
         "final_report": "",
     }

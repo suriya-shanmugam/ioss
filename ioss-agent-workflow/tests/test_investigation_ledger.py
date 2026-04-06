@@ -11,13 +11,18 @@ from investigation.models import LedgerEntry
 def test_append_and_summary_omits_raw_results():
     ledger = ExecutionLedger()
     ledger.append(
-        LedgerEntry(unique_id="abc", tool="get_pod_status", args={"namespace": "app"}, result={"pods": []})
+        LedgerEntry(
+            unique_id="abc",
+            tool="restart_deployment",
+            args={"namespace": "app", "deployment_name": "api"},
+            result={"status": "success"},
+        )
     )
     summ = ledger.summary_for_llm()
     assert len(summ) == 1
     assert summ[0]["unique_id"] == "abc"
-    assert summ[0]["tool"] == "get_pod_status"
-    assert "pods" not in str(summ)
+    assert summ[0]["tool"] == "restart_deployment"
+    assert "success" not in str(summ)
 
 
 def test_update_insight():

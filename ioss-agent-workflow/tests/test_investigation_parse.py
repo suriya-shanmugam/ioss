@@ -13,31 +13,43 @@ def test_parse_minimal_first_turn():
     raw = json.dumps(
         {
             "insight_for_last_step": None,
-            "investigation_plan": [{"tool": "get_pod_status", "args": {"namespace": "app"}, "note": "check"}],
-            "next_invocation": {"tool": "get_pod_status", "args": {"namespace": "app", "label_selector": ""}},
-            "diagnosis_complete": False,
+            "remediation_plan": [
+                {
+                    "tool": "restart_deployment",
+                    "args": {"namespace": "app", "deployment_name": "api"},
+                    "note": "restart deployment",
+                }
+            ],
+            "next_action": {
+                "tool": "restart_deployment",
+                "args": {"namespace": "app", "deployment_name": "api"},
+            },
+            "execution_complete": False,
         }
     )
     p = parse_planner_turn(raw)
     assert p.insight_for_last_step is None
-    assert len(p.investigation_plan) == 1
-    assert p.investigation_plan[0].tool == "get_pod_status"
-    assert p.next_invocation == {"tool": "get_pod_status", "args": {"namespace": "app", "label_selector": ""}}
-    assert p.diagnosis_complete is False
+    assert len(p.remediation_plan) == 1
+    assert p.remediation_plan[0].tool == "restart_deployment"
+    assert p.next_action == {
+        "tool": "restart_deployment",
+        "args": {"namespace": "app", "deployment_name": "api"},
+    }
+    assert p.execution_complete is False
 
 
 def test_parse_complete_clears_next_in_consumer_logic():
     raw = json.dumps(
         {
             "insight_for_last_step": None,
-            "investigation_plan": [],
-            "next_invocation": None,
-            "diagnosis_complete": True,
+            "remediation_plan": [],
+            "next_action": None,
+            "execution_complete": True,
         }
     )
     p = parse_planner_turn(raw)
-    assert p.diagnosis_complete is True
-    assert p.next_invocation is None
+    assert p.execution_complete is True
+    assert p.next_action is None
 
 
 def test_parse_invalid_json_raises():
@@ -49,9 +61,9 @@ def test_parse_insight_string():
     raw = json.dumps(
         {
             "insight_for_last_step": "Errors spiked.",
-            "investigation_plan": [],
-            "next_invocation": None,
-            "diagnosis_complete": True,
+            "remediation_plan": [],
+            "next_action": None,
+            "execution_complete": True,
         }
     )
     p = parse_planner_turn(raw)
