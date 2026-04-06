@@ -6,40 +6,26 @@
 #   stdio — command, args, optional cwd/env (local process)
 #   sse   — url (same idea as langchain_mcp_adapters MultiServerMCPClient sse + url)
 #
-# Requires Python 3.10+ and `pip install mcp`. After first discovery, add tool names
-# under `tools:` to tune criticality; tools not listed default to MEDIUM.
+# Requires Python 3.10+ and `pip install mcp`. The workflow uses the real
+# Kubernetes MCP SSE endpoint for remediation.
 
 mcp_servers:
-  demo_incident:
+  kubernetes:
     enabled: true
-    transport: stdio
-    # Interpreter must satisfy mcp package (3.10+). Override locally if needed.
-    command: python3.10
-    args:
-      - demo_mcp_server.py
-    # cwd defaults to the agent repo root when omitted
+    transport: sse
+    url: ${KUBERNETES_MCP_URL}
+    timeout: 10
+    sse_read_timeout: 300
     tools:
-      echo_message:
-        base_criticality: SAFE
-        criticality_note: "Echo only; no cluster side effects"
-      simulate_rollout:
+      pods_delete:
         base_criticality: MEDIUM
-        criticality_note: "Demo mutation; would trigger rollout in a real integration"
-
-  # Grafana MCP over SSE (equivalent to LangChain MultiServerMCPClient:
-  #   {"grafana": {"transport": "sse", "url": "http://.../sse"}})
-  # grafana:
-  #   enabled: true
-  #   transport: sse
-  #   url: http://192.168.49.2:30080/sse
-  #   # Optional: auth or custom headers
-  #   # headers:
-  #   #   Authorization: "Bearer <grafana-api-token-or-service-account>"
-  #   timeout: 10
-  #   sse_read_timeout: 300
-  #   tools:
-  #     # Fill after discovery with real tool names from the Grafana MCP server
-  #     search_dashboards:
-  #       base_criticality: SAFE
-  #     query_loki_logs:
-  #       base_criticality: SAFE
+        criticality_note: "Deletes a pod so its controller recreates it"
+      resources_scale:
+        base_criticality: HIGH
+        criticality_note: "Changes desired replica count for a workload"
+      resources_create_or_update:
+        base_criticality: HIGH
+        criticality_note: "Applies or patches workload configuration in-cluster"
+      resources_delete:
+        base_criticality: CRITICAL
+        criticality_note: "Deletes a Kubernetes resource from the remediation namespace"

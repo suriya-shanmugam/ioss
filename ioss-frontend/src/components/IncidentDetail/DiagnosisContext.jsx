@@ -37,15 +37,21 @@ const DiagnosisContext = ({ diagnosisContext }) => {
               Scope
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
-              {scope.namespace && <Badge variant="default">{scope.namespace}</Badge>}
-              {scope.service && <Badge variant="default">{scope.service}</Badge>}
+              {scope.namespace && (
+                <Badge variant="default">{scope.namespace}</Badge>
+              )}
+              {scope.service && (
+                <Badge variant="default">{scope.service}</Badge>
+              )}
               {scope.workload_kind && (
                 <Badge variant="default">{scope.workload_kind}</Badge>
               )}
               {scope.workload_name && (
                 <Badge variant="default">{scope.workload_name}</Badge>
               )}
-              {scope.cluster && <Badge variant="default">{scope.cluster}</Badge>}
+              {scope.cluster && (
+                <Badge variant="default">{scope.cluster}</Badge>
+              )}
             </div>
           </div>
         )}
@@ -57,10 +63,14 @@ const DiagnosisContext = ({ diagnosisContext }) => {
                 Hypothesis
               </p>
               {hypothesis.confidence && (
-                <Badge variant="default">{hypothesis.confidence} confidence</Badge>
+                <Badge variant="default">
+                  {hypothesis.confidence} confidence
+                </Badge>
               )}
               {hypothesis.category && (
-                <Badge variant="default">{formatLabel(hypothesis.category)}</Badge>
+                <Badge variant="default">
+                  {formatLabel(hypothesis.category)}
+                </Badge>
               )}
             </div>
             <InsightMarkdown emphasized>{hypothesis.statement}</InsightMarkdown>

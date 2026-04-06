@@ -16,7 +16,7 @@ Tool results:
 Write a structured report with:
 1. Incident summary (2-3 sentences)
 2. Diagnosis received
-3. Actions taken (approved/rejected by human where HITL applied)
+3. Actions taken
 4. Current remediation status
 5. Recommendations / follow-up
 """

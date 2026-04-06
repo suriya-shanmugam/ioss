@@ -11,6 +11,7 @@ def _load_config_bundle(config_dir: Path) -> str:
     ordered = [
         "Environment.yaml",
         "tools.yaml",
+        "mcp.yaml",
         "criticality.yaml",
     ]
     chunks: list[str] = []

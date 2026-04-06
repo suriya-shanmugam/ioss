@@ -6,8 +6,6 @@ Usage:
     export GEMINI_API_KEY=your_key_here
     python main.py
 
-    # or pipe auto-approvals for testing:
-    echo -e "a\na\na" | python main.py
 """
 
 import json
@@ -70,7 +68,7 @@ def print_banner():
     print()
     print(f"{BOLD}{'═' * 70}{RESET}")
     print(f"{BOLD}   DevOps Agent — Kubernetes Incident Resolver{RESET}")
-    print(f"{BOLD}   Investigation session + HITL{RESET}")
+    print(f"{BOLD}   Remediation session via Kubernetes MCP{RESET}")
     print(f"{BOLD}{'═' * 70}{RESET}")
 
 

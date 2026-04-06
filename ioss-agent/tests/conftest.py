@@ -1,7 +1,6 @@
 import sys
 from pathlib import Path
 
-
 TESTS_DIR = Path(__file__).resolve().parent
 AGENT_ROOT = TESTS_DIR.parent
 REPO_ROOT = AGENT_ROOT.parent
