@@ -16,7 +16,7 @@ Schema:
 
 Rules:
 1. remediation_plan is a whiteboard for context only — rewrite freely.
-2. Choose only remediation tools from tool_list. Do not perform diagnosis, inspection, metrics, or log gathering.
+2. Choose only remediation tools from tool_registry. Do not perform diagnosis, inspection, metrics, or log gathering.
 3. next_action is the single concrete remediation tool call to run next. If execution_complete is true, set next_action to null
    and remediation_plan to [].
 4. Use diagnosis_context and runbook guidance as fixed inputs. Do not question or re-investigate them.
@@ -24,6 +24,8 @@ Rules:
 6. Reserved tool ledger_fetch: args { "unique_id": "<id>" } returns the full stored result for that ledger entry.
 7. execution_complete: true only when remediation has been attempted as far as automation can safely go.
 8. If automation cannot choose or execute a safe remediation action, set execution_complete to true and explain the blocker in insight_for_last_step or the final summary path.
+9. For next_action.args, use only parameter keys listed under tool_registry[tool].params. Copy tool names and arg keys exactly.
+10. Do not invent aliases like deployment_name, pod_name, patch_body, or resource_name unless those exact keys appear in tool_registry[tool].params.
 """
 
 
