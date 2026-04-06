@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from enum import StrEnum
 from typing import Any
 
+from boto3.dynamodb.conditions import Attr
 from ioss_common.workflow import (
     AgentResultStatus,
     AnalyzeAgentResultMessage,
@@ -43,18 +44,26 @@ from app.services.incident_service import (
     get_incident_detail,
     update_incident_status,
 )
-from app.services.incident_step_attempt_service import update_incident_step_attempt
+from app.services.incident_step_attempt_service import (
+    build_incident_step_attempt_item,
+    update_incident_step_attempt,
+)
 from app.services.incident_step_service import (
+    build_incident_step_item,
     create_incident_step,
     get_incident_step,
     update_incident_step,
 )
 from app.services.incident_step_transition_service import (
-    mark_step_and_attempt_completed,
+    build_incident_step_attempt_put_transaction,
+    build_incident_step_put_transaction,
+    build_incident_update_transaction,
+    build_mark_step_and_attempt_completed_transact_items,
+    build_mark_step_and_attempt_failed_transact_items,
+    build_mark_step_and_attempt_retry_scheduled_transact_items,
     mark_step_and_attempt_dispatched,
-    mark_step_and_attempt_failed,
     mark_step_and_attempt_in_progress,
-    mark_step_and_attempt_retry_scheduled,
+    transact_write_items,
 )
 
 MAX_ANALYSIS_CYCLES = 3
@@ -108,6 +117,245 @@ def _retry_time(seconds: int = 60) -> str:
 def _lease_expiry(seconds: int) -> str:
     return (
         (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat().replace("+00:00", "Z")
+    )
+
+
+def _serialize_message_payload(payload: Any) -> dict[str, Any]:
+    if hasattr(payload, "model_dump"):
+        return payload.model_dump(mode="json", exclude_none=True)
+    return payload
+
+
+def _incident_update_values(
+    *,
+    status: IncidentStatus | None = None,
+    workflow_cycle_count: int | None = None,
+    last_step_summary: str | None = None,
+    resolution_summary: str | None = None,
+    last_error: str | None = None,
+    remediation: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    updates: dict[str, Any] = {"updated_at": _now_iso()}
+    if status is not None:
+        updates["status"] = status.value if isinstance(status, IncidentStatus) else status
+    if workflow_cycle_count is not None:
+        updates["workflow_cycle_count"] = workflow_cycle_count
+    if last_step_summary is not None:
+        updates["last_step_summary"] = last_step_summary
+    if resolution_summary is not None:
+        updates["resolution_summary"] = resolution_summary
+    if last_error is not None:
+        updates["last_error"] = last_error
+    if remediation is not None:
+        updates["remediation"] = remediation
+    return updates
+
+
+def _build_new_queued_step_artifacts(
+    incident_id: str,
+    *,
+    status: IncidentStatus,
+    input_payload: Any,
+    config=settings,
+    step_id: str | None = None,
+    actor_type: IncidentStepActorType = IncidentStepActorType.AGENT,
+) -> tuple[str, str, dict[str, Any], dict[str, Any]]:
+    created_at = _now_iso()
+    dispatch_id = f"dispatch-{uuid.uuid4().hex[:12]}"
+    claimed_until = _lease_expiry(config.AGENT_STEP_LEASE_SECONDS)
+    next_step_id = step_id or f"step-{str(uuid.uuid4())[:8]}"
+    serialized_input_payload = _serialize_message_payload(input_payload)
+    step_item = build_incident_step_item(
+        incident_id,
+        step_id=next_step_id,
+        kind=step_kind_for_runnable_status(status),
+        actor_type=actor_type,
+        state=IncidentStepState.QUEUED,
+        attempt=1,
+        input_payload=serialized_input_payload,
+        claimed_until=claimed_until,
+        dispatch_id=dispatch_id,
+        created_at=created_at,
+        updated_at=created_at,
+    )
+    attempt_item = build_incident_step_attempt_item(
+        step_id=next_step_id,
+        attempt=1,
+        incident_id=incident_id,
+        dispatch_id=dispatch_id,
+        workflow_status=status.value,
+        step_state=IncidentStepState.QUEUED,
+        input_payload=serialized_input_payload,
+        worker_message_id=None,
+        claimed_until=claimed_until,
+        created_at=created_at,
+        updated_at=created_at,
+    )
+    return next_step_id, dispatch_id, step_item, attempt_item
+
+
+def _enqueue_step_message(
+    incident_id: str,
+    *,
+    step_id: str,
+    status: IncidentStatus,
+    attempt: int,
+    dispatch_id: str,
+    input_payload: Any,
+    config=settings,
+) -> str:
+    message_id = enqueue_agent_work(
+        incident_id,
+        step_id,
+        status,
+        attempt=attempt,
+        dispatch_id=dispatch_id,
+        input_payload=_serialize_message_payload(input_payload),
+        config=config,
+    )
+    update_incident_step(step_id, worker_message_id=message_id)
+    update_incident_step_attempt(step_id, attempt, worker_message_id=message_id)
+    return message_id
+
+
+def _apply_atomic_incident_transition(
+    transact_items: list[dict[str, Any]],
+) -> bool:
+    if not transact_write_items(transact_items):
+        return False
+    return True
+
+
+def _complete_step_and_update_incident_atomically(
+    *,
+    incident_id: str,
+    current_status: IncidentStatus,
+    step_id: str,
+    attempt: int,
+    dispatch_id: str,
+    result_payload: dict[str, Any] | None,
+    result_status: str,
+    incident_updates: dict[str, Any],
+) -> bool:
+    transact_items = build_mark_step_and_attempt_completed_transact_items(
+        step_id,
+        attempt=attempt,
+        dispatch_id=dispatch_id,
+        result_payload=result_payload,
+        result_status=result_status,
+    )
+    transact_items.append(
+        build_incident_update_transaction(
+            incident_id=incident_id,
+            set_values=incident_updates,
+            condition_expression=Attr("status").eq(current_status.value),
+        )
+    )
+    return _apply_atomic_incident_transition(transact_items)
+
+
+def _complete_step_and_create_history_step_atomically(
+    *,
+    incident_id: str,
+    current_status: IncidentStatus,
+    step_id: str,
+    attempt: int,
+    dispatch_id: str,
+    result_payload: dict[str, Any] | None,
+    result_status: str,
+    history_step_item: dict[str, Any],
+    incident_updates: dict[str, Any],
+) -> bool:
+    transact_items = build_mark_step_and_attempt_completed_transact_items(
+        step_id,
+        attempt=attempt,
+        dispatch_id=dispatch_id,
+        result_payload=result_payload,
+        result_status=result_status,
+    )
+    transact_items.append(
+        build_incident_step_put_transaction(
+            history_step_item,
+            condition_expression=Attr("step_id").not_exists(),
+        )
+    )
+    transact_items.append(
+        build_incident_update_transaction(
+            incident_id=incident_id,
+            set_values=incident_updates,
+            condition_expression=Attr("status").eq(current_status.value),
+        )
+    )
+    return _apply_atomic_incident_transition(transact_items)
+
+
+def _complete_step_and_queue_followup_atomically(
+    *,
+    incident_id: str,
+    current_status: IncidentStatus,
+    step_id: str,
+    attempt: int,
+    dispatch_id: str,
+    result_payload: dict[str, Any] | None,
+    result_status: str,
+    next_status: IncidentStatus,
+    next_input_payload: Any,
+    incident_updates: dict[str, Any],
+    config=settings,
+) -> tuple[str, str] | None:
+    next_step_id, next_dispatch_id, step_item, attempt_item = _build_new_queued_step_artifacts(
+        incident_id,
+        status=next_status,
+        input_payload=next_input_payload,
+        config=config,
+    )
+    transact_items = build_mark_step_and_attempt_completed_transact_items(
+        step_id,
+        attempt=attempt,
+        dispatch_id=dispatch_id,
+        result_payload=result_payload,
+        result_status=result_status,
+    )
+    transact_items.extend(
+        [
+            build_incident_step_put_transaction(
+                step_item,
+                condition_expression=Attr("step_id").not_exists(),
+            ),
+            build_incident_step_attempt_put_transaction(
+                attempt_item,
+                condition_expression=Attr("step_id").not_exists() & Attr("attempt").not_exists(),
+            ),
+            build_incident_update_transaction(
+                incident_id=incident_id,
+                set_values=incident_updates,
+                condition_expression=Attr("status").eq(current_status.value),
+            ),
+        ]
+    )
+    if not _apply_atomic_incident_transition(transact_items):
+        return None
+    return next_step_id, next_dispatch_id
+
+
+def _create_history_step_item(
+    incident_id: str,
+    *,
+    kind: IncidentStepKind,
+    actor_type: IncidentStepActorType,
+    payload: dict[str, Any],
+    step_id: str | None = None,
+) -> dict[str, Any]:
+    created_at = _now_iso()
+    return build_incident_step_item(
+        incident_id,
+        step_id=step_id or f"step-{str(uuid.uuid4())[:8]}",
+        kind=kind,
+        actor_type=actor_type,
+        state=IncidentStepState.COMPLETED,
+        payload=payload,
+        created_at=created_at,
+        updated_at=created_at,
     )
 
 
@@ -275,117 +523,169 @@ def process_agent_result_message_with_details(
             "in_progress_transition_rejected",
         )
 
+    current_status = IncidentStatus(status)
     if result_status is AgentResultStatus.FAILED:
         retryable = bool(error_payload and error_payload.get("retryable"))
         if retryable and step.attempt < step.max_attempts:
             next_attempt = step.attempt + 1
-            updated = mark_step_and_attempt_retry_scheduled(
-                step_id,
-                attempt=attempt,
-                dispatch_id=dispatch_id,
-                next_attempt=next_attempt,
-                next_run_at=_retry_time(settings.AGENT_STEP_RETRY_DELAY_SECONDS),
-                error_payload=error_payload,
-                result_status=result_status.value,
+            updated = transact_write_items(
+                build_mark_step_and_attempt_retry_scheduled_transact_items(
+                    step_id,
+                    attempt=attempt,
+                    dispatch_id=dispatch_id,
+                    next_attempt=next_attempt,
+                    next_run_at=_retry_time(settings.AGENT_STEP_RETRY_DELAY_SECONDS),
+                    error_payload=error_payload,
+                    result_status=result_status.value,
+                )
+                + [
+                    build_incident_update_transaction(
+                        incident_id=incident_id,
+                        set_values=_incident_update_values(
+                            last_error=error_payload.get("message", "Agent step failed"),
+                        ),
+                        condition_expression=Attr("status").eq(current_status.value),
+                    )
+                ]
             )
             if not updated:
                 return AgentResultProcessingResult(
                     AgentResultProcessingOutcome.STALE_DUPLICATE,
                     "retry_schedule_transition_rejected",
                 )
-            update_incident_status(
-                incident_id,
-                last_error=error_payload.get("message", "Agent step failed"),
-            )
             return AgentResultProcessingResult(AgentResultProcessingOutcome.APPLIED)
 
-        if not mark_step_and_attempt_failed(
-            step_id,
-            attempt=attempt,
-            dispatch_id=dispatch_id,
-            error_payload=error_payload,
-            result_status=result_status.value,
+        if not transact_write_items(
+            build_mark_step_and_attempt_failed_transact_items(
+                step_id,
+                attempt=attempt,
+                dispatch_id=dispatch_id,
+                error_payload=error_payload,
+                result_status=result_status.value,
+            )
+            + [
+                build_incident_update_transaction(
+                    incident_id=incident_id,
+                    set_values=_incident_update_values(
+                        status=transition_incident(
+                            status, IncidentLifecycleEvent.AGENT_STEP_FAILED
+                        ),
+                        last_error=(error_payload or {}).get("message", "Agent step failed"),
+                    ),
+                    condition_expression=Attr("status").eq(current_status.value),
+                )
+            ]
         ):
             return AgentResultProcessingResult(
                 AgentResultProcessingOutcome.STALE_DUPLICATE,
                 "failed_transition_rejected",
             )
-        update_incident_status(
-            incident_id,
-            status=transition_incident(status, IncidentLifecycleEvent.AGENT_STEP_FAILED),
-            last_error=(error_payload or {}).get("message", "Agent step failed"),
-        )
         return AgentResultProcessingResult(AgentResultProcessingOutcome.APPLIED)
 
     summary = message.result_payload.summary if message.result_payload else ""
-    if not mark_step_and_attempt_completed(
-        step_id,
-        attempt=attempt,
-        dispatch_id=dispatch_id,
-        result_payload=result_payload,
-        result_status=result_status.value,
-    ):
-        return AgentResultProcessingResult(
-            AgentResultProcessingOutcome.STALE_DUPLICATE,
-            "completed_transition_rejected",
-        )
-
-    current_status = IncidentStatus(status)
     if current_status is IncidentStatus.ANALYZING:
         decision = message.result_payload.decision if message.result_payload else None
         next_status = transition_incident(current_status, analyze_decision_event(decision))
         if decision is AnalyzeDecision.EXECUTE:
-            remediation_step_id = create_incident_step(
+            remediation_step_item = _create_history_step_item(
                 incident_id,
                 kind=IncidentStepKind.REMEDIATION_PLAN,
                 actor_type=IncidentStepActorType.AGENT,
-                state=IncidentStepState.COMPLETED,
                 payload=_remediation_plan_payload(message.result_payload),
             )
-            update_incident_status(
-                incident_id,
-                status=next_status,
-                last_step_summary=summary,
-                last_error="",
-                remediation={
-                    "plan_step_id": remediation_step_id,
-                    "status": RemediationStatus.PROPOSED.value,
-                    "approved_at": None,
-                    "approved_by": None,
-                    "rejected_at": None,
-                    "rejected_by": None,
-                    "rejection_reason": None,
-                    "execution_step_id": None,
-                    "failure_reason": None,
-                },
-            )
+            if not _complete_step_and_create_history_step_atomically(
+                incident_id=incident_id,
+                current_status=current_status,
+                step_id=step_id,
+                attempt=attempt,
+                dispatch_id=dispatch_id,
+                result_payload=result_payload,
+                result_status=result_status.value,
+                history_step_item=remediation_step_item,
+                incident_updates=_incident_update_values(
+                    status=next_status,
+                    last_step_summary=summary,
+                    last_error="",
+                    remediation={
+                        "plan_step_id": remediation_step_item["step_id"],
+                        "status": RemediationStatus.PROPOSED.value,
+                        "approved_at": None,
+                        "approved_by": None,
+                        "rejected_at": None,
+                        "rejected_by": None,
+                        "rejection_reason": None,
+                        "execution_step_id": None,
+                        "failure_reason": None,
+                    },
+                ),
+            ):
+                return AgentResultProcessingResult(
+                    AgentResultProcessingOutcome.STALE_DUPLICATE,
+                    "completed_transition_rejected",
+                )
         elif decision is AnalyzeDecision.RESOLVE:
-            update_incident_status(
-                incident_id,
-                status=next_status,
-                last_step_summary=summary,
-                resolution_summary=summary,
-                last_error="",
-            )
+            if not _complete_step_and_update_incident_atomically(
+                incident_id=incident_id,
+                current_status=current_status,
+                step_id=step_id,
+                attempt=attempt,
+                dispatch_id=dispatch_id,
+                result_payload=result_payload,
+                result_status=result_status.value,
+                incident_updates=_incident_update_values(
+                    status=next_status,
+                    last_step_summary=summary,
+                    resolution_summary=summary,
+                    last_error="",
+                ),
+            ):
+                return AgentResultProcessingResult(
+                    AgentResultProcessingOutcome.STALE_DUPLICATE,
+                    "completed_transition_rejected",
+                )
         elif decision is AnalyzeDecision.ESCALATE:
-            update_incident_status(
-                incident_id,
-                status=next_status,
-                last_step_summary=summary,
-                last_error="",
-            )
+            if not _complete_step_and_update_incident_atomically(
+                incident_id=incident_id,
+                current_status=current_status,
+                step_id=step_id,
+                attempt=attempt,
+                dispatch_id=dispatch_id,
+                result_payload=result_payload,
+                result_status=result_status.value,
+                incident_updates=_incident_update_values(
+                    status=next_status,
+                    last_step_summary=summary,
+                    last_error="",
+                ),
+            ):
+                return AgentResultProcessingResult(
+                    AgentResultProcessingOutcome.STALE_DUPLICATE,
+                    "completed_transition_rejected",
+                )
         return AgentResultProcessingResult(AgentResultProcessingOutcome.APPLIED)
 
     if current_status is IncidentStatus.EXECUTING:
         decision = message.result_payload.decision if message.result_payload else None
         next_status = transition_incident(current_status, execute_decision_event(decision))
         if decision is ExecuteDecision.ESCALATE:
-            update_incident_status(
-                incident_id,
-                status=next_status,
-                last_step_summary=summary,
-                last_error="",
-            )
+            if not _complete_step_and_update_incident_atomically(
+                incident_id=incident_id,
+                current_status=current_status,
+                step_id=step_id,
+                attempt=attempt,
+                dispatch_id=dispatch_id,
+                result_payload=result_payload,
+                result_status=result_status.value,
+                incident_updates=_incident_update_values(
+                    status=next_status,
+                    last_step_summary=summary,
+                    last_error="",
+                ),
+            ):
+                return AgentResultProcessingResult(
+                    AgentResultProcessingOutcome.STALE_DUPLICATE,
+                    "completed_transition_rejected",
+                )
             return AgentResultProcessingResult(AgentResultProcessingOutcome.APPLIED)
 
         next_input = VerifyStepInput(
@@ -393,11 +693,37 @@ def process_agent_result_message_with_details(
             execution=message.result_payload,
             workflow_cycle_count=int(incident.get("workflow_cycle_count", 1)),
         )
-        _create_and_queue_followup_step(
+        queued_step = _complete_step_and_queue_followup_atomically(
+            incident_id=incident_id,
+            current_status=current_status,
+            step_id=step_id,
+            attempt=attempt,
+            dispatch_id=dispatch_id,
+            result_payload=result_payload,
+            result_status=result_status.value,
+            next_status=next_status,
+            next_input_payload=next_input,
+            incident_updates=_incident_update_values(
+                status=next_status,
+                last_step_summary=summary,
+                last_error="",
+            ),
+            config=settings,
+        )
+        if queued_step is None:
+            return AgentResultProcessingResult(
+                AgentResultProcessingOutcome.STALE_DUPLICATE,
+                "completed_transition_rejected",
+            )
+        next_step_id, next_dispatch_id = queued_step
+        _enqueue_step_message(
             incident_id,
-            next_status,
-            next_input,
-            last_step_summary=summary,
+            step_id=next_step_id,
+            status=next_status,
+            attempt=1,
+            dispatch_id=next_dispatch_id,
+            input_payload=next_input,
+            config=settings,
         )
         return AgentResultProcessingResult(AgentResultProcessingOutcome.APPLIED)
 
@@ -409,25 +735,49 @@ def process_agent_result_message_with_details(
             max_analysis_cycles=MAX_ANALYSIS_CYCLES,
         )
         if decision is VerifyDecision.RESOLVE:
-            update_incident_status(
-                incident_id,
-                status=verify_transition.next_status,
-                last_step_summary=summary,
-                resolution_summary=summary,
-                last_error="",
-            )
+            if not _complete_step_and_update_incident_atomically(
+                incident_id=incident_id,
+                current_status=current_status,
+                step_id=step_id,
+                attempt=attempt,
+                dispatch_id=dispatch_id,
+                result_payload=result_payload,
+                result_status=result_status.value,
+                incident_updates=_incident_update_values(
+                    status=verify_transition.next_status,
+                    last_step_summary=summary,
+                    resolution_summary=summary,
+                    last_error="",
+                ),
+            ):
+                return AgentResultProcessingResult(
+                    AgentResultProcessingOutcome.STALE_DUPLICATE,
+                    "completed_transition_rejected",
+                )
         elif decision is VerifyDecision.REANALYZE:
             next_cycle_count = verify_transition.next_workflow_cycle_count
             if verify_transition.cycle_limit_reached:
-                update_incident_status(
-                    incident_id,
-                    status=verify_transition.next_status,
-                    workflow_cycle_count=next_cycle_count,
-                    last_step_summary=summary,
-                    last_error=(
-                        f"Reached maximum analysis cycles ({MAX_ANALYSIS_CYCLES}) without resolution."
+                if not _complete_step_and_update_incident_atomically(
+                    incident_id=incident_id,
+                    current_status=current_status,
+                    step_id=step_id,
+                    attempt=attempt,
+                    dispatch_id=dispatch_id,
+                    result_payload=result_payload,
+                    result_status=result_status.value,
+                    incident_updates=_incident_update_values(
+                        status=verify_transition.next_status,
+                        workflow_cycle_count=next_cycle_count,
+                        last_step_summary=summary,
+                        last_error=(
+                            f"Reached maximum analysis cycles ({MAX_ANALYSIS_CYCLES}) without resolution."
+                        ),
                     ),
-                )
+                ):
+                    return AgentResultProcessingResult(
+                        AgentResultProcessingOutcome.STALE_DUPLICATE,
+                        "completed_transition_rejected",
+                    )
                 return AgentResultProcessingResult(AgentResultProcessingOutcome.APPLIED)
             next_input = AnalyzeStepInput(
                 status=verify_transition.next_status.value,
@@ -438,20 +788,58 @@ def process_agent_result_message_with_details(
                 workflow_cycle_count=next_cycle_count,
                 trigger_reason="verification_reanalyze",
             )
-            _create_and_queue_followup_step(
+            queued_step = _complete_step_and_queue_followup_atomically(
+                incident_id=incident_id,
+                current_status=current_status,
+                step_id=step_id,
+                attempt=attempt,
+                dispatch_id=dispatch_id,
+                result_payload=result_payload,
+                result_status=result_status.value,
+                next_status=verify_transition.next_status,
+                next_input_payload=next_input,
+                incident_updates=_incident_update_values(
+                    status=verify_transition.next_status,
+                    workflow_cycle_count=next_cycle_count,
+                    last_step_summary=summary,
+                    last_error="",
+                ),
+                config=settings,
+            )
+            if queued_step is None:
+                return AgentResultProcessingResult(
+                    AgentResultProcessingOutcome.STALE_DUPLICATE,
+                    "completed_transition_rejected",
+                )
+            next_step_id, next_dispatch_id = queued_step
+            _enqueue_step_message(
                 incident_id,
-                verify_transition.next_status,
-                next_input,
-                last_step_summary=summary,
-                workflow_cycle_count=next_cycle_count,
+                step_id=next_step_id,
+                status=verify_transition.next_status,
+                attempt=1,
+                dispatch_id=next_dispatch_id,
+                input_payload=next_input,
+                config=settings,
             )
         elif decision is VerifyDecision.ESCALATE:
-            update_incident_status(
-                incident_id,
-                status=verify_transition.next_status,
-                last_step_summary=summary,
-                last_error="",
-            )
+            if not _complete_step_and_update_incident_atomically(
+                incident_id=incident_id,
+                current_status=current_status,
+                step_id=step_id,
+                attempt=attempt,
+                dispatch_id=dispatch_id,
+                result_payload=result_payload,
+                result_status=result_status.value,
+                incident_updates=_incident_update_values(
+                    status=verify_transition.next_status,
+                    last_step_summary=summary,
+                    last_error="",
+                ),
+            ):
+                return AgentResultProcessingResult(
+                    AgentResultProcessingOutcome.STALE_DUPLICATE,
+                    "completed_transition_rejected",
+                )
         return AgentResultProcessingResult(AgentResultProcessingOutcome.APPLIED)
 
     raise ValueError(f"Unsupported incident status for result processing: {status}")
@@ -486,19 +874,6 @@ def approve_remediation_plan(
 
     acted_at = _now_iso()
     actor = _actor_identifier(user)
-    create_incident_step(
-        incident_id,
-        kind=IncidentStepKind.APPROVAL,
-        actor_type=IncidentStepActorType.HUMAN,
-        state=IncidentStepState.COMPLETED,
-        payload={
-            "decision": "approved",
-            "plan_step_id": plan_step_id,
-            "actor": actor,
-            "acted_at": acted_at,
-        },
-    )
-
     next_status = IncidentStatus.EXECUTING
     next_input = ExecuteStepInput(
         status=next_status.value,
@@ -517,39 +892,82 @@ def approve_remediation_plan(
         },
         workflow_cycle_count=int(incident.get("workflow_cycle_count", 1)),
     )
-    execution_step_id = create_incident_step(
+    approval_step_item = _create_history_step_item(
         incident_id,
-        kind=IncidentStepKind.EXECUTION,
-        actor_type=IncidentStepActorType.AGENT,
-        input_payload=next_input,
-    )
-    queue_existing_step(
-        incident_id,
-        execution_step_id,
-        next_status,
-        attempt=1,
-        config=config,
-    )
-
-    update_incident_status(
-        incident_id,
-        status=transition_incident(
-            IncidentStatus.PENDING_APPROVAL,
-            IncidentLifecycleEvent.REMEDIATION_APPROVED,
-        ),
-        last_step_summary=(plan_step.payload or {}).get("summary", "Remediation approved."),
-        last_error="",
-        remediation={
+        kind=IncidentStepKind.APPROVAL,
+        actor_type=IncidentStepActorType.HUMAN,
+        payload={
+            "decision": "approved",
             "plan_step_id": plan_step_id,
-            "status": RemediationStatus.DISPATCHED.value,
-            "approved_at": acted_at,
-            "approved_by": actor,
-            "rejected_at": None,
-            "rejected_by": None,
-            "rejection_reason": None,
-            "execution_step_id": execution_step_id,
-            "failure_reason": None,
+            "actor": actor,
+            "acted_at": acted_at,
         },
+    )
+    execution_step_id, execution_dispatch_id, execution_step_item, execution_attempt_item = (
+        _build_new_queued_step_artifacts(
+            incident_id,
+            status=next_status,
+            input_payload=next_input,
+            config=config,
+        )
+    )
+    approval_condition = (
+        Attr("status").eq(IncidentStatus.PENDING_APPROVAL.value)
+        & Attr("remediation.plan_step_id").eq(plan_step_id)
+        & Attr("remediation.status").eq(RemediationStatus.PROPOSED.value)
+    )
+    updated = transact_write_items(
+        [
+            build_incident_step_put_transaction(
+                approval_step_item,
+                condition_expression=Attr("step_id").not_exists(),
+            ),
+            build_incident_step_put_transaction(
+                execution_step_item,
+                condition_expression=Attr("step_id").not_exists(),
+            ),
+            build_incident_step_attempt_put_transaction(
+                execution_attempt_item,
+                condition_expression=Attr("step_id").not_exists() & Attr("attempt").not_exists(),
+            ),
+            build_incident_update_transaction(
+                incident_id=incident_id,
+                set_values=_incident_update_values(
+                    status=transition_incident(
+                        IncidentStatus.PENDING_APPROVAL,
+                        IncidentLifecycleEvent.REMEDIATION_APPROVED,
+                    ),
+                    last_step_summary=(plan_step.payload or {}).get(
+                        "summary", "Remediation approved."
+                    ),
+                    last_error="",
+                    remediation={
+                        "plan_step_id": plan_step_id,
+                        "status": RemediationStatus.DISPATCHED.value,
+                        "approved_at": acted_at,
+                        "approved_by": actor,
+                        "rejected_at": None,
+                        "rejected_by": None,
+                        "rejection_reason": None,
+                        "execution_step_id": execution_step_id,
+                        "failure_reason": None,
+                    },
+                ),
+                condition_expression=approval_condition,
+            ),
+        ]
+    )
+    if not updated:
+        raise ValueError(f"Incident {incident_id} approval transition was rejected as stale")
+
+    _enqueue_step_message(
+        incident_id,
+        step_id=execution_step_id,
+        status=next_status,
+        attempt=1,
+        dispatch_id=execution_dispatch_id,
+        input_payload=next_input,
+        config=config,
     )
     updated_incident = get_incident_detail(incident_id)
     if not updated_incident:
@@ -578,51 +996,68 @@ def reject_remediation_plan(
 
     acted_at = _now_iso()
     actor = _actor_identifier(user)
-    create_incident_step(
-        incident_id,
-        kind=IncidentStepKind.APPROVAL,
-        actor_type=IncidentStepActorType.HUMAN,
-        state=IncidentStepState.COMPLETED,
-        payload={
-            "decision": "rejected",
-            "plan_step_id": plan_step_id,
-            "reason": reason,
-            "actor": actor,
-            "acted_at": acted_at,
-        },
+    rejection_condition = (
+        Attr("status").eq(IncidentStatus.PENDING_APPROVAL.value)
+        & Attr("remediation.plan_step_id").eq(plan_step_id)
+        & Attr("remediation.status").eq(RemediationStatus.PROPOSED.value)
     )
-    create_incident_step(
-        incident_id,
-        kind=IncidentStepKind.ESCALATION,
-        actor_type=IncidentStepActorType.SYSTEM,
-        state=IncidentStepState.COMPLETED,
-        payload={
-            "reason": "remediation_rejected",
-            "plan_step_id": plan_step_id,
-            "rejection_reason": reason,
-        },
+    updated = transact_write_items(
+        [
+            build_incident_step_put_transaction(
+                _create_history_step_item(
+                    incident_id,
+                    kind=IncidentStepKind.APPROVAL,
+                    actor_type=IncidentStepActorType.HUMAN,
+                    payload={
+                        "decision": "rejected",
+                        "plan_step_id": plan_step_id,
+                        "reason": reason,
+                        "actor": actor,
+                        "acted_at": acted_at,
+                    },
+                ),
+                condition_expression=Attr("step_id").not_exists(),
+            ),
+            build_incident_step_put_transaction(
+                _create_history_step_item(
+                    incident_id,
+                    kind=IncidentStepKind.ESCALATION,
+                    actor_type=IncidentStepActorType.SYSTEM,
+                    payload={
+                        "reason": "remediation_rejected",
+                        "plan_step_id": plan_step_id,
+                        "rejection_reason": reason,
+                    },
+                ),
+                condition_expression=Attr("step_id").not_exists(),
+            ),
+            build_incident_update_transaction(
+                incident_id=incident_id,
+                set_values=_incident_update_values(
+                    status=transition_incident(
+                        IncidentStatus.PENDING_APPROVAL,
+                        IncidentLifecycleEvent.REMEDIATION_REJECTED,
+                    ),
+                    last_step_summary="Remediation rejected and escalated.",
+                    last_error=reason,
+                    remediation={
+                        "plan_step_id": plan_step_id,
+                        "status": RemediationStatus.REJECTED.value,
+                        "approved_at": None,
+                        "approved_by": None,
+                        "rejected_at": acted_at,
+                        "rejected_by": actor,
+                        "rejection_reason": reason,
+                        "execution_step_id": None,
+                        "failure_reason": None,
+                    },
+                ),
+                condition_expression=rejection_condition,
+            ),
+        ]
     )
-
-    update_incident_status(
-        incident_id,
-        status=transition_incident(
-            IncidentStatus.PENDING_APPROVAL,
-            IncidentLifecycleEvent.REMEDIATION_REJECTED,
-        ),
-        last_step_summary="Remediation rejected and escalated.",
-        last_error=reason,
-        remediation={
-            "plan_step_id": plan_step_id,
-            "status": RemediationStatus.REJECTED.value,
-            "approved_at": None,
-            "approved_by": None,
-            "rejected_at": acted_at,
-            "rejected_by": actor,
-            "rejection_reason": reason,
-            "execution_step_id": None,
-            "failure_reason": None,
-        },
-    )
+    if not updated:
+        raise ValueError(f"Incident {incident_id} rejection transition was rejected as stale")
     updated_incident = get_incident_detail(incident_id)
     if not updated_incident:
         raise ValueError(f"Incident not found after rejection: {incident_id}")

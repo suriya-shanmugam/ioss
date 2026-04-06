@@ -42,7 +42,9 @@ def test_transition_incident_rejects_unsupported_transition():
 
 def test_decision_helpers_map_to_transition_events():
     assert analyze_decision_event(AnalyzeDecision.EXECUTE) is IncidentLifecycleEvent.ANALYZE_EXECUTE
-    assert execute_decision_event(ExecuteDecision.ESCALATE) is IncidentLifecycleEvent.EXECUTE_ESCALATE
+    assert (
+        execute_decision_event(ExecuteDecision.ESCALATE) is IncidentLifecycleEvent.EXECUTE_ESCALATE
+    )
 
 
 def test_verify_transition_for_reanalyze_returns_next_analysis_cycle():

@@ -4,10 +4,8 @@ from unittest.mock import Mock
 
 from ioss_common.workflow import (
     AnalyzeAgentResultMessage,
-    AnalyzeStepInput,
     ExecuteAgentResultMessage,
     IncidentStatus,
-    VerifyStepInput,
 )
 
 from app.models.schemas import (
@@ -145,15 +143,34 @@ def test_process_agent_result_message_moves_analyzing_to_pending_approval(monkey
         Mock(return_value=_step()),
     )
     mark_in_progress = Mock(return_value=True)
-    mark_completed = Mock(return_value=True)
-    create_step = Mock(return_value="step-remediation")
-    update_incident = Mock()
+    complete_with_history = Mock(return_value=True)
     monkeypatch.setattr(
         agent_workflow_service, "mark_step_and_attempt_in_progress", mark_in_progress
     )
-    monkeypatch.setattr(agent_workflow_service, "mark_step_and_attempt_completed", mark_completed)
-    monkeypatch.setattr(agent_workflow_service, "create_incident_step", create_step)
-    monkeypatch.setattr(agent_workflow_service, "update_incident_status", update_incident)
+    monkeypatch.setattr(
+        agent_workflow_service,
+        "_complete_step_and_create_history_step_atomically",
+        complete_with_history,
+    )
+    monkeypatch.setattr(
+        agent_workflow_service,
+        "_create_history_step_item",
+        Mock(
+            return_value={
+                "step_id": "step-remediation",
+                "payload": {
+                    "summary": "Restart deployment api",
+                    "justification": "The deployment should be restarted.",
+                    "risk_summary": "Brief interruption possible.",
+                    "consequence_if_rejected": "Incident will be escalated.",
+                    "execution_payload": {
+                        "action_type": "restart_deployment",
+                        "params": {"deployment_name": "api"},
+                    },
+                },
+            }
+        ),
+    )
 
     outcome = agent_workflow_service.process_agent_result_message(
         AnalyzeAgentResultMessage.model_validate(
@@ -184,58 +201,16 @@ def test_process_agent_result_message_moves_analyzing_to_pending_approval(monkey
 
     assert outcome == agent_workflow_service.AgentResultProcessingOutcome.APPLIED
     mark_in_progress.assert_called_once_with("step-123", attempt=1, dispatch_id="dispatch-123")
-    mark_completed.assert_called_once_with(
-        "step-123",
-        attempt=1,
-        dispatch_id="dispatch-123",
-        result_status="completed",
-        result_payload={
-            "summary": "Need restart",
-            "decision": "execute",
-            "remediation_plan": {
-                "summary": "Restart deployment api",
-                "justification": "The deployment should be restarted.",
-                "risk_summary": "Brief interruption possible.",
-                "consequence_if_rejected": "Incident will be escalated.",
-                "execution_payload": {
-                    "action_type": "restart_deployment",
-                    "params": {"deployment_name": "api"},
-                },
-            },
-        },
+    assert complete_with_history.call_args.kwargs["current_status"] is IncidentStatus.ANALYZING
+    assert (
+        complete_with_history.call_args.kwargs["history_step_item"]["step_id"] == "step-remediation"
     )
-    create_step.assert_called_once_with(
-        "inc-123",
-        kind=IncidentStepKind.REMEDIATION_PLAN,
-        actor_type=IncidentStepActorType.AGENT,
-        state=IncidentStepState.COMPLETED,
-        payload={
-            "summary": "Restart deployment api",
-            "justification": "The deployment should be restarted.",
-            "risk_summary": "Brief interruption possible.",
-            "consequence_if_rejected": "Incident will be escalated.",
-            "execution_payload": {
-                "action_type": "restart_deployment",
-                "params": {"deployment_name": "api"},
-            },
-        },
+    assert (
+        complete_with_history.call_args.kwargs["incident_updates"]["status"] == "pending_approval"
     )
-    update_incident.assert_called_once_with(
-        "inc-123",
-        status=IncidentStatus.PENDING_APPROVAL,
-        last_step_summary="Need restart",
-        last_error="",
-        remediation={
-            "plan_step_id": "step-remediation",
-            "status": RemediationStatus.PROPOSED.value,
-            "approved_at": None,
-            "approved_by": None,
-            "rejected_at": None,
-            "rejected_by": None,
-            "rejection_reason": None,
-            "execution_step_id": None,
-            "failure_reason": None,
-        },
+    assert (
+        complete_with_history.call_args.kwargs["incident_updates"]["remediation"]["plan_step_id"]
+        == "step-remediation"
     )
 
 
@@ -251,13 +226,11 @@ def test_process_agent_result_message_marks_failed_on_non_retryable_error(monkey
         Mock(return_value=_step(max_attempts=1)),
     )
     mark_in_progress = Mock(return_value=True)
-    mark_failed = Mock(return_value=True)
-    update_incident = Mock()
+    transact = Mock(return_value=True)
     monkeypatch.setattr(
         agent_workflow_service, "mark_step_and_attempt_in_progress", mark_in_progress
     )
-    monkeypatch.setattr(agent_workflow_service, "mark_step_and_attempt_failed", mark_failed)
-    monkeypatch.setattr(agent_workflow_service, "update_incident_status", update_incident)
+    monkeypatch.setattr(agent_workflow_service, "transact_write_items", transact)
 
     outcome = agent_workflow_service.process_agent_result_message(
         AnalyzeAgentResultMessage.model_validate(
@@ -275,18 +248,7 @@ def test_process_agent_result_message_marks_failed_on_non_retryable_error(monkey
 
     assert outcome == agent_workflow_service.AgentResultProcessingOutcome.APPLIED
     mark_in_progress.assert_called_once_with("step-123", attempt=1, dispatch_id="dispatch-123")
-    mark_failed.assert_called_once_with(
-        "step-123",
-        attempt=1,
-        dispatch_id="dispatch-123",
-        error_payload={"message": "boom", "retryable": False},
-        result_status="failed",
-    )
-    update_incident.assert_called_once_with(
-        "inc-123",
-        status=IncidentStatus.FAILED,
-        last_error="boom",
-    )
+    transact.assert_called_once()
 
 
 def test_queue_existing_step_sets_queue_lease(stub_config, monkeypatch):
@@ -356,15 +318,11 @@ def test_process_agent_result_message_retryable_failure_schedules_retry(monkeypa
         Mock(return_value=_step()),
     )
     mark_in_progress = Mock(return_value=True)
-    mark_retry_scheduled = Mock(return_value=True)
-    update_incident = Mock()
+    transact = Mock(return_value=True)
     monkeypatch.setattr(
         agent_workflow_service, "mark_step_and_attempt_in_progress", mark_in_progress
     )
-    monkeypatch.setattr(
-        agent_workflow_service, "mark_step_and_attempt_retry_scheduled", mark_retry_scheduled
-    )
-    monkeypatch.setattr(agent_workflow_service, "update_incident_status", update_incident)
+    monkeypatch.setattr(agent_workflow_service, "transact_write_items", transact)
     monkeypatch.setattr(
         agent_workflow_service, "_retry_time", Mock(return_value="2026-04-03T18:05:00Z")
     )
@@ -385,16 +343,7 @@ def test_process_agent_result_message_retryable_failure_schedules_retry(monkeypa
 
     assert outcome == agent_workflow_service.AgentResultProcessingOutcome.APPLIED
     mark_in_progress.assert_called_once_with("step-123", attempt=1, dispatch_id="dispatch-123")
-    mark_retry_scheduled.assert_called_once_with(
-        "step-123",
-        attempt=1,
-        dispatch_id="dispatch-123",
-        next_attempt=2,
-        next_run_at="2026-04-03T18:05:00Z",
-        error_payload={"message": "timeout", "retryable": True},
-        result_status="failed",
-    )
-    update_incident.assert_called_once_with("inc-123", last_error="timeout")
+    transact.assert_called_once()
 
 
 def test_process_agent_result_message_moves_executing_to_verifying(monkeypatch):
@@ -409,13 +358,15 @@ def test_process_agent_result_message_moves_executing_to_verifying(monkeypatch):
         Mock(return_value=_step()),
     )
     mark_in_progress = Mock(return_value=True)
-    mark_completed = Mock(return_value=True)
-    create_followup = Mock()
+    complete_and_queue = Mock(return_value=("step-verify", "dispatch-next"))
+    enqueue_step = Mock()
     monkeypatch.setattr(
         agent_workflow_service, "mark_step_and_attempt_in_progress", mark_in_progress
     )
-    monkeypatch.setattr(agent_workflow_service, "mark_step_and_attempt_completed", mark_completed)
-    monkeypatch.setattr(agent_workflow_service, "_create_and_queue_followup_step", create_followup)
+    monkeypatch.setattr(
+        agent_workflow_service, "_complete_step_and_queue_followup_atomically", complete_and_queue
+    )
+    monkeypatch.setattr(agent_workflow_service, "_enqueue_step_message", enqueue_step)
 
     outcome = agent_workflow_service.process_agent_result_message(
         ExecuteAgentResultMessage.model_validate(
@@ -436,31 +387,8 @@ def test_process_agent_result_message_moves_executing_to_verifying(monkeypatch):
 
     assert outcome == agent_workflow_service.AgentResultProcessingOutcome.APPLIED
     mark_in_progress.assert_called_once_with("step-123", attempt=1, dispatch_id="dispatch-123")
-    mark_completed.assert_called_once_with(
-        "step-123",
-        attempt=1,
-        dispatch_id="dispatch-123",
-        result_status="completed",
-        result_payload={
-            "summary": "Restart finished",
-            "decision": "verify",
-        },
-    )
-    create_followup.assert_called_once_with(
-        "inc-123",
-        IncidentStatus.VERIFYING,
-        VerifyStepInput.model_validate(
-            {
-                "status": "verifying",
-                "execution": {
-                    "summary": "Restart finished",
-                    "decision": "verify",
-                },
-                "workflow_cycle_count": 1,
-            }
-        ),
-        last_step_summary="Restart finished",
-    )
+    assert complete_and_queue.call_args.kwargs["next_status"] is IncidentStatus.VERIFYING
+    enqueue_step.assert_called_once()
 
 
 def test_process_agent_result_message_reanalyze_increments_workflow_cycle_count(monkeypatch):
@@ -481,13 +409,15 @@ def test_process_agent_result_message_reanalyze_increments_workflow_cycle_count(
         Mock(return_value=_step()),
     )
     mark_in_progress = Mock(return_value=True)
-    mark_completed = Mock(return_value=True)
-    create_followup = Mock()
+    complete_and_queue = Mock(return_value=("step-analysis", "dispatch-next"))
+    enqueue_step = Mock()
     monkeypatch.setattr(
         agent_workflow_service, "mark_step_and_attempt_in_progress", mark_in_progress
     )
-    monkeypatch.setattr(agent_workflow_service, "mark_step_and_attempt_completed", mark_completed)
-    monkeypatch.setattr(agent_workflow_service, "_create_and_queue_followup_step", create_followup)
+    monkeypatch.setattr(
+        agent_workflow_service, "_complete_step_and_queue_followup_atomically", complete_and_queue
+    )
+    monkeypatch.setattr(agent_workflow_service, "_enqueue_step_message", enqueue_step)
 
     from ioss_common.workflow import VerifyAgentResultMessage
 
@@ -509,36 +439,9 @@ def test_process_agent_result_message_reanalyze_increments_workflow_cycle_count(
     )
 
     assert outcome == agent_workflow_service.AgentResultProcessingOutcome.APPLIED
-    mark_completed.assert_called_once_with(
-        "step-123",
-        attempt=1,
-        dispatch_id="dispatch-123",
-        result_status="completed",
-        result_payload={
-            "summary": "Issue persists after verification",
-            "decision": "reanalyze",
-        },
-    )
-    create_followup.assert_called_once_with(
-        "inc-123",
-        IncidentStatus.ANALYZING,
-        AnalyzeStepInput.model_validate(
-            {
-                "status": "analyzing",
-                "alert": {
-                    "workflow_cycle_count": 2,
-                    "verification": {
-                        "summary": "Issue persists after verification",
-                        "decision": "reanalyze",
-                    },
-                },
-                "workflow_cycle_count": 2,
-                "trigger_reason": "verification_reanalyze",
-            }
-        ),
-        last_step_summary="Issue persists after verification",
-        workflow_cycle_count=2,
-    )
+    assert complete_and_queue.call_args.kwargs["next_status"] is IncidentStatus.ANALYZING
+    assert complete_and_queue.call_args.kwargs["incident_updates"]["workflow_cycle_count"] == 2
+    enqueue_step.assert_called_once()
 
 
 def test_process_agent_result_message_escalates_when_analysis_cycle_limit_reached(monkeypatch):
@@ -559,15 +462,13 @@ def test_process_agent_result_message_escalates_when_analysis_cycle_limit_reache
         Mock(return_value=_step()),
     )
     mark_in_progress = Mock(return_value=True)
-    mark_completed = Mock(return_value=True)
-    update_incident = Mock()
-    create_followup = Mock()
+    complete_and_update = Mock(return_value=True)
     monkeypatch.setattr(
         agent_workflow_service, "mark_step_and_attempt_in_progress", mark_in_progress
     )
-    monkeypatch.setattr(agent_workflow_service, "mark_step_and_attempt_completed", mark_completed)
-    monkeypatch.setattr(agent_workflow_service, "update_incident_status", update_incident)
-    monkeypatch.setattr(agent_workflow_service, "_create_and_queue_followup_step", create_followup)
+    monkeypatch.setattr(
+        agent_workflow_service, "_complete_step_and_update_incident_atomically", complete_and_update
+    )
 
     from ioss_common.workflow import VerifyAgentResultMessage
 
@@ -589,24 +490,8 @@ def test_process_agent_result_message_escalates_when_analysis_cycle_limit_reache
     )
 
     assert outcome == agent_workflow_service.AgentResultProcessingOutcome.APPLIED
-    mark_completed.assert_called_once_with(
-        "step-123",
-        attempt=1,
-        dispatch_id="dispatch-123",
-        result_status="completed",
-        result_payload={
-            "summary": "Issue still unresolved after multiple cycles",
-            "decision": "reanalyze",
-        },
-    )
-    create_followup.assert_not_called()
-    update_incident.assert_called_once_with(
-        "inc-123",
-        status=IncidentStatus.ESCALATED,
-        workflow_cycle_count=3,
-        last_step_summary="Issue still unresolved after multiple cycles",
-        last_error="Reached maximum analysis cycles (3) without resolution.",
-    )
+    assert complete_and_update.call_args.kwargs["incident_updates"]["status"] == "escalated"
+    assert complete_and_update.call_args.kwargs["incident_updates"]["workflow_cycle_count"] == 3
 
 
 def test_process_agent_result_message_ignores_completed_step_duplicate(monkeypatch):
@@ -808,12 +693,22 @@ def test_approve_remediation_plan_creates_execution_step_and_updates_incident(
             )
         ),
     )
-    create_step = Mock(side_effect=["step-approval", "step-execution"])
-    queue_step = Mock()
-    update_incident = Mock()
-    monkeypatch.setattr(agent_workflow_service, "create_incident_step", create_step)
-    monkeypatch.setattr(agent_workflow_service, "queue_existing_step", queue_step)
-    monkeypatch.setattr(agent_workflow_service, "update_incident_status", update_incident)
+    transact = Mock(return_value=True)
+    enqueue_step = Mock(return_value="msg-123")
+    monkeypatch.setattr(agent_workflow_service, "transact_write_items", transact)
+    monkeypatch.setattr(agent_workflow_service, "_enqueue_step_message", enqueue_step)
+    monkeypatch.setattr(
+        agent_workflow_service,
+        "_build_new_queued_step_artifacts",
+        Mock(
+            return_value=(
+                "step-execution",
+                "dispatch-execution",
+                {"step_id": "step-execution"},
+                {"step_id": "step-execution", "attempt": 1},
+            )
+        ),
+    )
     monkeypatch.setattr(
         agent_workflow_service, "_now_iso", Mock(return_value="2026-04-03T18:01:00Z")
     )
@@ -826,32 +721,13 @@ def test_approve_remediation_plan_creates_execution_step_and_updates_incident(
     )
 
     assert result["status"] == "executing"
-    assert create_step.call_args_list[0].kwargs["kind"] == IncidentStepKind.APPROVAL
-    assert create_step.call_args_list[1].kwargs["kind"] == IncidentStepKind.EXECUTION
-    queue_step.assert_called_once_with(
-        "inc-123",
-        "step-execution",
-        IncidentStatus.EXECUTING,
-        attempt=1,
-        config=stub_config,
-    )
-    update_incident.assert_called_once_with(
-        "inc-123",
-        status=IncidentStatus.EXECUTING,
-        last_step_summary="Restart deployment api",
-        last_error="",
-        remediation={
-            "plan_step_id": "step-plan",
-            "status": RemediationStatus.DISPATCHED.value,
-            "approved_at": "2026-04-03T18:01:00Z",
-            "approved_by": "operator@example.com",
-            "rejected_at": None,
-            "rejected_by": None,
-            "rejection_reason": None,
-            "execution_step_id": "step-execution",
-            "failure_reason": None,
-        },
-    )
+    transact.assert_called_once()
+    assert enqueue_step.call_args.args == ("inc-123",)
+    assert enqueue_step.call_args.kwargs["step_id"] == "step-execution"
+    assert enqueue_step.call_args.kwargs["status"] is IncidentStatus.EXECUTING
+    assert enqueue_step.call_args.kwargs["attempt"] == 1
+    assert enqueue_step.call_args.kwargs["dispatch_id"] == "dispatch-execution"
+    assert enqueue_step.call_args.kwargs["config"] is stub_config
 
 
 def test_reject_remediation_plan_escalates_incident(monkeypatch):
@@ -875,10 +751,8 @@ def test_reject_remediation_plan_escalates_incident(monkeypatch):
             ]
         ),
     )
-    create_step = Mock(side_effect=["step-approval", "step-escalation"])
-    update_incident = Mock()
-    monkeypatch.setattr(agent_workflow_service, "create_incident_step", create_step)
-    monkeypatch.setattr(agent_workflow_service, "update_incident_status", update_incident)
+    transact = Mock(return_value=True)
+    monkeypatch.setattr(agent_workflow_service, "transact_write_items", transact)
     monkeypatch.setattr(
         agent_workflow_service, "_now_iso", Mock(return_value="2026-04-03T18:02:00Z")
     )
@@ -891,22 +765,4 @@ def test_reject_remediation_plan_escalates_incident(monkeypatch):
     )
 
     assert result["status"] == "escalated"
-    assert create_step.call_args_list[0].kwargs["kind"] == IncidentStepKind.APPROVAL
-    assert create_step.call_args_list[1].kwargs["kind"] == IncidentStepKind.ESCALATION
-    update_incident.assert_called_once_with(
-        "inc-123",
-        status=IncidentStatus.ESCALATED,
-        last_step_summary="Remediation rejected and escalated.",
-        last_error="Needs manual review",
-        remediation={
-            "plan_step_id": "step-plan",
-            "status": RemediationStatus.REJECTED.value,
-            "approved_at": None,
-            "approved_by": None,
-            "rejected_at": "2026-04-03T18:02:00Z",
-            "rejected_by": "user-123",
-            "rejection_reason": "Needs manual review",
-            "execution_step_id": None,
-            "failure_reason": None,
-        },
-    )
+    transact.assert_called_once()

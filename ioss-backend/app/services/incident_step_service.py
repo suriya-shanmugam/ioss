@@ -26,6 +26,57 @@ def _serialize_payload(value: Any) -> Any:
     return value
 
 
+def build_incident_step_item(
+    incident_id: str,
+    *,
+    step_id: str,
+    kind: IncidentStepKind = IncidentStepKind.ANALYSIS,
+    actor_type: IncidentStepActorType = IncidentStepActorType.AGENT,
+    state: IncidentStepState = IncidentStepState.PENDING,
+    input_payload: Any | None = None,
+    payload: dict[str, Any] | None = None,
+    max_attempts: int = 3,
+    attempt: int | None = None,
+    next_run_at: str | None = None,
+    result_payload: Any | None = None,
+    error_payload: Any | None = None,
+    claimed_until: str | None = None,
+    dispatch_id: str | None = None,
+    worker_message_id: str | None = None,
+    created_at: str | None = None,
+    updated_at: str | None = None,
+) -> dict[str, Any]:
+    created_timestamp = created_at or _now_iso()
+    updated_timestamp = updated_at or created_timestamp
+    return {
+        "step_id": step_id,
+        "incident_id": incident_id,
+        "kind": kind.value if isinstance(kind, IncidentStepKind) else kind,
+        "actor_type": actor_type.value
+        if isinstance(actor_type, IncidentStepActorType)
+        else actor_type,
+        "state": state.value if isinstance(state, IncidentStepState) else state,
+        "attempt": attempt
+        if attempt is not None
+        else 1
+        if kind in RUNNABLE_INCIDENT_STEP_KINDS
+        else None,
+        "max_attempts": max_attempts if kind in RUNNABLE_INCIDENT_STEP_KINDS else None,
+        "next_run_at": next_run_at,
+        "input_payload": _serialize_payload(input_payload) if input_payload is not None else None,
+        "payload": payload,
+        "result_payload": _serialize_payload(result_payload)
+        if result_payload is not None
+        else None,
+        "error_payload": _serialize_payload(error_payload) if error_payload is not None else None,
+        "claimed_until": claimed_until,
+        "dispatch_id": dispatch_id,
+        "worker_message_id": worker_message_id,
+        "created_at": created_timestamp,
+        "updated_at": updated_timestamp,
+    }
+
+
 def create_incident_step(
     incident_id: str,
     *,
@@ -37,28 +88,16 @@ def create_incident_step(
     max_attempts: int = 3,
 ) -> str:
     step_id = f"step-{str(uuid.uuid4())[:8]}"
-    now = _now_iso()
-    item = {
-        "step_id": step_id,
-        "incident_id": incident_id,
-        "kind": kind.value if isinstance(kind, IncidentStepKind) else kind,
-        "actor_type": actor_type.value
-        if isinstance(actor_type, IncidentStepActorType)
-        else actor_type,
-        "state": state.value if isinstance(state, IncidentStepState) else state,
-        "attempt": 1 if kind in RUNNABLE_INCIDENT_STEP_KINDS else None,
-        "max_attempts": max_attempts if kind in RUNNABLE_INCIDENT_STEP_KINDS else None,
-        "next_run_at": None,
-        "input_payload": _serialize_payload(input_payload) if input_payload is not None else None,
-        "payload": payload,
-        "result_payload": None,
-        "error_payload": None,
-        "claimed_until": None,
-        "dispatch_id": None,
-        "worker_message_id": None,
-        "created_at": now,
-        "updated_at": now,
-    }
+    item = build_incident_step_item(
+        incident_id,
+        step_id=step_id,
+        kind=kind,
+        actor_type=actor_type,
+        state=state,
+        input_payload=input_payload,
+        payload=payload,
+        max_attempts=max_attempts,
+    )
     get_incident_steps_table().put_item(Item=item)
     return step_id
 

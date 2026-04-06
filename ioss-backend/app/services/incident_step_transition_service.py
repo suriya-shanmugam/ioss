@@ -166,6 +166,46 @@ def _transact_write_items(transact_items: list[dict[str, Any]]) -> bool:
         raise
 
 
+def transact_write_items(transact_items: list[dict[str, Any]]) -> bool:
+    return _transact_write_items(transact_items)
+
+
+def build_incident_update_transaction(
+    *,
+    incident_id: str,
+    set_values: dict[str, Any],
+    condition_expression=None,
+) -> dict[str, Any]:
+    return _build_update_transaction(
+        table_name=settings.DYNAMODB_TABLE_NAME,
+        key={"incident_id": incident_id},
+        set_values=set_values,
+        condition_expression=condition_expression,
+    )
+
+
+def build_incident_step_put_transaction(
+    item: dict[str, Any], *, condition_expression=None
+) -> dict[str, Any]:
+    return _build_put_transaction(
+        table_name=settings.INCIDENT_STEPS_TABLE_NAME,
+        item=item,
+        condition_expression=condition_expression,
+    )
+
+
+def build_incident_step_attempt_put_transaction(
+    item: dict[str, Any],
+    *,
+    condition_expression=None,
+) -> dict[str, Any]:
+    return _build_put_transaction(
+        table_name=settings.INCIDENT_STEP_ATTEMPTS_TABLE_NAME,
+        item=item,
+        condition_expression=condition_expression,
+    )
+
+
 def build_mark_step_and_attempt_dispatched_transact_items(
     step: IncidentStep,
     *,
@@ -280,6 +320,48 @@ def mark_step_and_attempt_dispatched(
     return _transact_write_items(transact_items)
 
 
+def build_mark_step_and_attempt_completed_transact_items(
+    step_id: str,
+    *,
+    attempt: int,
+    dispatch_id: str,
+    result_payload: Any | None,
+    result_status: str,
+) -> list[dict[str, Any]]:
+    now = _now_iso()
+    condition = (
+        Attr("attempt").eq(attempt)
+        & Attr("dispatch_id").eq(dispatch_id)
+        & Attr("state").eq(IncidentStepState.IN_PROGRESS.value)
+    )
+    return [
+        _build_update_transaction(
+            table_name=settings.INCIDENT_STEPS_TABLE_NAME,
+            key={"step_id": step_id},
+            set_values={
+                "updated_at": now,
+                "state": IncidentStepState.COMPLETED.value,
+                "result_payload": result_payload,
+            },
+            remove_fields=["claimed_until", "error_payload"],
+            condition_expression=condition,
+        ),
+        _build_update_transaction(
+            table_name=settings.INCIDENT_STEP_ATTEMPTS_TABLE_NAME,
+            key={"step_id": step_id, "attempt": attempt},
+            set_values={
+                "updated_at": now,
+                "step_state": IncidentStepState.COMPLETED.value,
+                "result_status": result_status,
+                "result_payload": result_payload,
+                "finished_at": now,
+            },
+            remove_fields=["claimed_until"],
+            condition_expression=Attr("dispatch_id").eq(dispatch_id),
+        ),
+    ]
+
+
 def mark_step_and_attempt_in_progress(step_id: str, *, attempt: int, dispatch_id: str) -> bool:
     now = _now_iso()
     condition = (
@@ -324,6 +406,28 @@ def mark_step_and_attempt_retry_scheduled(
     error_payload: Any | None,
     result_status: str,
 ) -> bool:
+    transact_items = build_mark_step_and_attempt_retry_scheduled_transact_items(
+        step_id,
+        attempt=attempt,
+        dispatch_id=dispatch_id,
+        next_attempt=next_attempt,
+        next_run_at=next_run_at,
+        error_payload=error_payload,
+        result_status=result_status,
+    )
+    return _transact_write_items(transact_items)
+
+
+def build_mark_step_and_attempt_retry_scheduled_transact_items(
+    step_id: str,
+    *,
+    attempt: int,
+    dispatch_id: str,
+    next_attempt: int,
+    next_run_at: str,
+    error_payload: Any | None,
+    result_status: str,
+) -> list[dict[str, Any]]:
     now = _now_iso()
     condition = (
         Attr("attempt").eq(attempt)
@@ -359,7 +463,7 @@ def mark_step_and_attempt_retry_scheduled(
             condition_expression=Attr("dispatch_id").eq(dispatch_id),
         ),
     ]
-    return _transact_write_items(transact_items)
+    return transact_items
 
 
 def mark_step_and_attempt_failed(
@@ -370,6 +474,24 @@ def mark_step_and_attempt_failed(
     error_payload: Any | None,
     result_status: str,
 ) -> bool:
+    transact_items = build_mark_step_and_attempt_failed_transact_items(
+        step_id,
+        attempt=attempt,
+        dispatch_id=dispatch_id,
+        error_payload=error_payload,
+        result_status=result_status,
+    )
+    return _transact_write_items(transact_items)
+
+
+def build_mark_step_and_attempt_failed_transact_items(
+    step_id: str,
+    *,
+    attempt: int,
+    dispatch_id: str,
+    error_payload: Any | None,
+    result_status: str,
+) -> list[dict[str, Any]]:
     now = _now_iso()
     condition = (
         Attr("attempt").eq(attempt)
@@ -402,7 +524,7 @@ def mark_step_and_attempt_failed(
             condition_expression=Attr("dispatch_id").eq(dispatch_id),
         ),
     ]
-    return _transact_write_items(transact_items)
+    return transact_items
 
 
 def mark_step_and_attempt_completed(
@@ -413,36 +535,11 @@ def mark_step_and_attempt_completed(
     result_payload: Any | None,
     result_status: str,
 ) -> bool:
-    now = _now_iso()
-    condition = (
-        Attr("attempt").eq(attempt)
-        & Attr("dispatch_id").eq(dispatch_id)
-        & Attr("state").eq(IncidentStepState.IN_PROGRESS.value)
+    transact_items = build_mark_step_and_attempt_completed_transact_items(
+        step_id,
+        attempt=attempt,
+        dispatch_id=dispatch_id,
+        result_payload=result_payload,
+        result_status=result_status,
     )
-    transact_items = [
-        _build_update_transaction(
-            table_name=settings.INCIDENT_STEPS_TABLE_NAME,
-            key={"step_id": step_id},
-            set_values={
-                "updated_at": now,
-                "state": IncidentStepState.COMPLETED.value,
-                "result_payload": result_payload,
-            },
-            remove_fields=["claimed_until", "error_payload"],
-            condition_expression=condition,
-        ),
-        _build_update_transaction(
-            table_name=settings.INCIDENT_STEP_ATTEMPTS_TABLE_NAME,
-            key={"step_id": step_id, "attempt": attempt},
-            set_values={
-                "updated_at": now,
-                "step_state": IncidentStepState.COMPLETED.value,
-                "result_status": result_status,
-                "result_payload": result_payload,
-                "finished_at": now,
-            },
-            remove_fields=["claimed_until"],
-            condition_expression=Attr("dispatch_id").eq(dispatch_id),
-        ),
-    ]
     return _transact_write_items(transact_items)

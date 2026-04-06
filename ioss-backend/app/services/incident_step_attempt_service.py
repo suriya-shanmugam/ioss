@@ -18,6 +18,49 @@ def _serialize_payload(value: Any) -> Any:
     return value
 
 
+def build_incident_step_attempt_item(
+    *,
+    step_id: str,
+    attempt: int,
+    incident_id: str,
+    dispatch_id: str,
+    workflow_status: str,
+    step_state: str | IncidentStepState,
+    input_payload: Any,
+    result_status: str | None = None,
+    result_payload: Any | None = None,
+    error_payload: Any | None = None,
+    worker_id: str | None = None,
+    worker_message_id: str | None = None,
+    claimed_until: str | None = None,
+    started_at: str | None = None,
+    finished_at: str | None = None,
+    created_at: str | None = None,
+    updated_at: str | None = None,
+) -> dict[str, Any]:
+    created_timestamp = created_at or _now_iso()
+    updated_timestamp = updated_at or created_timestamp
+    return {
+        "step_id": step_id,
+        "attempt": attempt,
+        "incident_id": incident_id,
+        "dispatch_id": dispatch_id,
+        "workflow_status": workflow_status,
+        "step_state": step_state.value if isinstance(step_state, IncidentStepState) else step_state,
+        "result_status": result_status,
+        "input_payload": _serialize_payload(input_payload),
+        "result_payload": _serialize_payload(result_payload),
+        "error_payload": _serialize_payload(error_payload),
+        "worker_id": worker_id,
+        "worker_message_id": worker_message_id,
+        "claimed_until": claimed_until,
+        "started_at": started_at,
+        "finished_at": finished_at,
+        "created_at": created_timestamp,
+        "updated_at": updated_timestamp,
+    }
+
+
 def create_incident_step_attempt(
     *,
     step_id: str,
@@ -36,26 +79,23 @@ def create_incident_step_attempt(
     started_at: str | None = None,
     finished_at: str | None = None,
 ) -> None:
-    now = _now_iso()
-    item = {
-        "step_id": step_id,
-        "attempt": attempt,
-        "incident_id": incident_id,
-        "dispatch_id": dispatch_id,
-        "workflow_status": workflow_status,
-        "step_state": step_state.value if isinstance(step_state, IncidentStepState) else step_state,
-        "result_status": result_status,
-        "input_payload": _serialize_payload(input_payload),
-        "result_payload": _serialize_payload(result_payload),
-        "error_payload": _serialize_payload(error_payload),
-        "worker_id": worker_id,
-        "worker_message_id": worker_message_id,
-        "claimed_until": claimed_until,
-        "started_at": started_at,
-        "finished_at": finished_at,
-        "created_at": now,
-        "updated_at": now,
-    }
+    item = build_incident_step_attempt_item(
+        step_id=step_id,
+        attempt=attempt,
+        incident_id=incident_id,
+        dispatch_id=dispatch_id,
+        workflow_status=workflow_status,
+        step_state=step_state,
+        input_payload=input_payload,
+        result_status=result_status,
+        result_payload=result_payload,
+        error_payload=error_payload,
+        worker_id=worker_id,
+        worker_message_id=worker_message_id,
+        claimed_until=claimed_until,
+        started_at=started_at,
+        finished_at=finished_at,
+    )
     get_incident_step_attempts_table().put_item(Item=item)
 
 
