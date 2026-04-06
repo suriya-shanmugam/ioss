@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from execution_policy import execution_policy_from_state
 from investigation.ledger import ExecutionLedger
+from tool_guardrails import validate_kubernetes_tool_call
 from tools import dispatch_tool
 
 LEDGER_FETCH_TOOL = "ledger_fetch"
@@ -29,10 +31,24 @@ def execute_next_invocation(
     args: dict,
     registry: dict,
     ledger: ExecutionLedger,
+    state: dict | None = None,
 ) -> tuple[dict, dict]:
     """Returns (result, args_used)."""
     _ = unique_id, registry
     work_args = dict(args)
     if tool == LEDGER_FETCH_TOOL:
         return run_ledger_fetch(ledger, work_args), work_args
+    validation = validate_kubernetes_tool_call(
+        tool,
+        work_args,
+        execution_policy_from_state(state or {}),
+    )
+    if not validation.allowed:
+        return {
+            "blocked_by_policy": True,
+            "reason": validation.reason,
+            "tool": tool,
+            "params": work_args,
+        }, work_args
+    work_args = validation.normalized_params
     return run_dispatch(tool, work_args), work_args

@@ -17,6 +17,18 @@ def _llm_text(response: object) -> str:
     return str(response.content) if hasattr(response, "content") else str(response)
 
 
+def _result_error_message(result: object) -> str | None:
+    if not isinstance(result, dict):
+        return None
+    if result.get("blocked_by_policy"):
+        return str(result.get("reason") or "Execution blocked by policy.")
+    if result.get("error"):
+        return str(result["error"])
+    if result.get("isError"):
+        return "Kubernetes MCP tool returned an error."
+    return None
+
+
 def run_planner(state: AgentState) -> AgentState:
     state["session_stuck_reason"] = state.get("session_stuck_reason") or ""
     ledger = ExecutionLedger.from_dict(state.get("execution_ledger"))
@@ -97,6 +109,7 @@ def execute_invocation(state: AgentState) -> AgentState:
         args=args,
         registry=state["tool_registry"],
         ledger=ledger,
+        state=state,
     )
 
     entry = LedgerEntry(unique_id=uid, tool=tool, args=args_used, result=result)
@@ -110,6 +123,9 @@ def execute_invocation(state: AgentState) -> AgentState:
     }
     state["next_action"] = None
     state["remediation_step_count"] = int(state.get("remediation_step_count") or 0) + 1
+    error_message = _result_error_message(result)
+    if error_message:
+        state["session_stuck_reason"] = state.get("session_stuck_reason") or error_message
     return state
 
 

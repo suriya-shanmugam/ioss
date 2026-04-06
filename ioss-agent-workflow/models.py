@@ -24,6 +24,7 @@ class AgentState(TypedDict):
 
     alert: dict
     diagnosis_context: dict[str, Any]
+    execution_policy: dict[str, Any]
     config_context: str
     runbook_context: str
     platform_context: str

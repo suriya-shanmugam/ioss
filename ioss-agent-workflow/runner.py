@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from execution_policy import build_execution_policy
 from graph_builder import build_graph
 from models import AgentState
 
@@ -29,9 +30,11 @@ def run_remediation_workflow(
     remediation_max_steps: int = 20,
 ) -> dict[str, Any]:
     graph = build_graph()
+    execution_policy = build_execution_policy(diagnosis_context).to_prompt_dict()
     initial_state: AgentState = {
         "alert": alert or _alert_from_diagnosis_context(diagnosis_context),
         "diagnosis_context": diagnosis_context,
+        "execution_policy": execution_policy,
         "config_context": "",
         "runbook_context": "",
         "platform_context": "",
@@ -48,11 +51,18 @@ def run_remediation_workflow(
     }
     final_state = graph.invoke(initial_state)
     entries = (final_state.get("execution_ledger") or {}).get("entries") or []
+    successful_entries = [
+        entry
+        for entry in entries
+        if not (entry.get("result") or {}).get("blocked_by_policy")
+        and not (entry.get("result") or {}).get("error")
+        and not (entry.get("result") or {}).get("isError")
+    ]
     return {
         "final_report": final_state.get("final_report") or "",
         "execution_ledger": final_state.get("execution_ledger") or {},
         "session_stuck_reason": final_state.get("session_stuck_reason") or "",
         "execution_complete": bool(final_state.get("execution_complete")),
-        "executed_actions": [entry.get("tool") for entry in entries],
-        "action_count": len(entries),
+        "executed_actions": [entry.get("tool") for entry in successful_entries],
+        "action_count": len(successful_entries),
     }

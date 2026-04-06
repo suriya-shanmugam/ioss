@@ -11,6 +11,7 @@ Usage:
 import json
 import sys
 
+from execution_policy import build_execution_policy
 from graph_builder import build_graph
 from models import AgentState
 
@@ -103,10 +104,12 @@ def main():
 
     print(f"\n{DIM}Building remediation agent…{RESET}")
     graph = build_graph()
+    execution_policy = build_execution_policy(SAMPLE_DIAGNOSIS_CONTEXT).to_prompt_dict()
 
     initial_state: AgentState = {
         "alert": SAMPLE_ALERT,
         "diagnosis_context": SAMPLE_DIAGNOSIS_CONTEXT,
+        "execution_policy": execution_policy,
         "config_context": "",
         "runbook_context": "",
         "platform_context": "",

@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from graph_builder import build_graph
 from models import AgentState
+from runner import run_remediation_workflow
 
 
 def _planner_opening():
@@ -103,3 +104,82 @@ def test_route_stops_when_no_next_invocation(base_agent_state: AgentState):
     assert "next_action" in out["session_stuck_reason"].lower() or "No next" in out["session_stuck_reason"]
     entries = (out.get("execution_ledger") or {}).get("entries") or []
     assert len(entries) == 0
+
+
+def test_graph_blocks_out_of_scope_invocation(base_agent_state: AgentState):
+    opening = json.dumps(
+        {
+            "insight_for_last_step": None,
+            "remediation_plan": [
+                {
+                    "tool": "mcp:kubernetes:pods_delete",
+                    "args": {"namespace": "other", "name": "api-999"},
+                    "note": "delete an unrelated pod",
+                }
+            ],
+            "next_action": {
+                "tool": "mcp:kubernetes:pods_delete",
+                "args": {"namespace": "other", "name": "api-999"},
+            },
+            "execution_complete": False,
+        }
+    )
+    follow_up = json.dumps(
+        {
+            "insight_for_last_step": "The attempted remediation was blocked by execution policy.",
+            "remediation_plan": [],
+            "next_action": None,
+            "execution_complete": True,
+        }
+    )
+    report = "Blocked."
+
+    class SeqLLM:
+        def __init__(self, responses: list[str]):
+            self._q = list(responses)
+
+        def invoke(self, _prompt):
+            from types import SimpleNamespace
+
+            return SimpleNamespace(content=self._q.pop(0))
+
+    with patch("graph_investigation.nodes.make_llm", return_value=SeqLLM([opening, follow_up, report])):
+        g = build_graph()
+        out = g.invoke(base_agent_state)
+
+    assert "outside allowed namespace" in out["session_stuck_reason"]
+    entries = (out.get("execution_ledger") or {}).get("entries") or []
+    assert len(entries) == 1
+    assert entries[0]["result"]["blocked_by_policy"] is True
+
+
+def test_runner_does_not_count_blocked_actions(base_agent_state: AgentState):
+    class FakeGraph:
+        def invoke(self, _state):
+            return {
+                "final_report": "Blocked.",
+                "execution_ledger": {
+                    "entries": [
+                        {
+                            "unique_id": "u1",
+                            "tool": "mcp:kubernetes:pods_delete",
+                            "args": {"namespace": "other", "name": "api-999"},
+                            "result": {
+                                "blocked_by_policy": True,
+                                "reason": "Namespace 'other' is outside allowed namespace 'app'.",
+                            },
+                        }
+                    ]
+                },
+                "session_stuck_reason": "Namespace 'other' is outside allowed namespace 'app'.",
+                "execution_complete": True,
+            }
+
+    with patch("runner.build_graph", return_value=FakeGraph()):
+        result = run_remediation_workflow(
+            diagnosis_context=base_agent_state["diagnosis_context"],
+            alert=base_agent_state["alert"],
+        )
+
+    assert result["executed_actions"] == []
+    assert result["action_count"] == 0
