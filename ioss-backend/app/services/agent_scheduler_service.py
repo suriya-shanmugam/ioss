@@ -7,6 +7,11 @@ from app.config import settings
 from app.db.dynamo import get_incident_steps_table
 from app.models.schemas import IncidentStep, IncidentStepState
 from app.services.agent_workflow_service import queue_existing_step
+from app.services.incident_lifecycle_state_machine import (
+    IncidentLifecycleEvent,
+    is_terminal_incident_status,
+    transition_incident,
+)
 from app.services.incident_service import get_incident_detail, update_incident_status
 from app.services.incident_step_service import update_incident_step
 
@@ -76,7 +81,7 @@ def process_due_steps_once(config=settings) -> int:
             continue
 
         status = IncidentStatus(incident["status"])
-        if status in (IncidentStatus.RESOLVED, IncidentStatus.ESCALATED, IncidentStatus.FAILED):
+        if is_terminal_incident_status(status):
             update_incident_step(
                 step.step_id,
                 state=IncidentStepState.CANCELLED,
@@ -93,7 +98,10 @@ def process_due_steps_once(config=settings) -> int:
             )
             update_incident_status(
                 step.incident_id,
-                status=IncidentStatus.ESCALATED,
+                status=transition_incident(
+                    status,
+                    IncidentLifecycleEvent.IN_PROGRESS_LEASE_EXPIRED,
+                ),
                 last_step_summary=(
                     f"Escalated {status.value} step after in-progress lease expiry."
                 ),

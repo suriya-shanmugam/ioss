@@ -29,6 +29,14 @@ from app.models.schemas import (
     RemediationStatus,
 )
 from app.services.agent_queue_service import enqueue_agent_work
+from app.services.incident_lifecycle_state_machine import (
+    IncidentLifecycleEvent,
+    analyze_decision_event,
+    execute_decision_event,
+    step_kind_for_runnable_status,
+    transition_incident,
+    verify_transition_for_decision,
+)
 from app.services.incident_service import (
     create_incident_in_db,
     find_active_incident_by_fingerprint,
@@ -103,16 +111,6 @@ def _lease_expiry(seconds: int) -> str:
     )
 
 
-def _step_kind_for_status(status: IncidentStatus) -> IncidentStepKind:
-    if status is IncidentStatus.ANALYZING:
-        return IncidentStepKind.ANALYSIS
-    if status is IncidentStatus.EXECUTING:
-        return IncidentStepKind.EXECUTION
-    if status is IncidentStatus.VERIFYING:
-        return IncidentStepKind.VERIFICATION
-    raise ValueError(f"Unsupported runnable status: {status.value}")
-
-
 def enqueue_incident_for_analysis(payload: GrafanaWebhook, config=settings) -> str | None:
     if payload.status != "firing":
         logger.info(
@@ -165,7 +163,7 @@ def enqueue_incident_for_analysis(payload: GrafanaWebhook, config=settings) -> s
     )
     update_incident_status(
         incident_id,
-        status=IncidentStatus.ANALYZING,
+        status=transition_incident(IncidentStatus.NEW, IncidentLifecycleEvent.ANALYSIS_QUEUED),
         last_step_summary="Analysis queued.",
         last_error="",
     )
@@ -314,7 +312,7 @@ def process_agent_result_message_with_details(
             )
         update_incident_status(
             incident_id,
-            status=IncidentStatus.FAILED,
+            status=transition_incident(status, IncidentLifecycleEvent.AGENT_STEP_FAILED),
             last_error=(error_payload or {}).get("message", "Agent step failed"),
         )
         return AgentResultProcessingResult(AgentResultProcessingOutcome.APPLIED)
@@ -335,6 +333,7 @@ def process_agent_result_message_with_details(
     current_status = IncidentStatus(status)
     if current_status is IncidentStatus.ANALYZING:
         decision = message.result_payload.decision if message.result_payload else None
+        next_status = transition_incident(current_status, analyze_decision_event(decision))
         if decision is AnalyzeDecision.EXECUTE:
             remediation_step_id = create_incident_step(
                 incident_id,
@@ -345,7 +344,7 @@ def process_agent_result_message_with_details(
             )
             update_incident_status(
                 incident_id,
-                status=IncidentStatus.PENDING_APPROVAL,
+                status=next_status,
                 last_step_summary=summary,
                 last_error="",
                 remediation={
@@ -363,7 +362,7 @@ def process_agent_result_message_with_details(
         elif decision is AnalyzeDecision.RESOLVE:
             update_incident_status(
                 incident_id,
-                status=IncidentStatus.RESOLVED,
+                status=next_status,
                 last_step_summary=summary,
                 resolution_summary=summary,
                 last_error="",
@@ -371,28 +370,24 @@ def process_agent_result_message_with_details(
         elif decision is AnalyzeDecision.ESCALATE:
             update_incident_status(
                 incident_id,
-                status=IncidentStatus.ESCALATED,
+                status=next_status,
                 last_step_summary=summary,
                 last_error="",
             )
-        else:
-            raise ValueError(f"Unsupported analyze decision: {decision}")
         return AgentResultProcessingResult(AgentResultProcessingOutcome.APPLIED)
 
     if current_status is IncidentStatus.EXECUTING:
         decision = message.result_payload.decision if message.result_payload else None
+        next_status = transition_incident(current_status, execute_decision_event(decision))
         if decision is ExecuteDecision.ESCALATE:
             update_incident_status(
                 incident_id,
-                status=IncidentStatus.ESCALATED,
+                status=next_status,
                 last_step_summary=summary,
                 last_error="",
             )
             return AgentResultProcessingResult(AgentResultProcessingOutcome.APPLIED)
-        if decision is not ExecuteDecision.VERIFY:
-            raise ValueError(f"Unsupported execute decision: {decision}")
 
-        next_status = IncidentStatus.VERIFYING
         next_input = VerifyStepInput(
             status=next_status.value,
             execution=message.result_payload,
@@ -408,30 +403,34 @@ def process_agent_result_message_with_details(
 
     if current_status is IncidentStatus.VERIFYING:
         decision = message.result_payload.decision if message.result_payload else None
+        verify_transition = verify_transition_for_decision(
+            decision,
+            workflow_cycle_count=int(incident.get("workflow_cycle_count", 1)),
+            max_analysis_cycles=MAX_ANALYSIS_CYCLES,
+        )
         if decision is VerifyDecision.RESOLVE:
             update_incident_status(
                 incident_id,
-                status=IncidentStatus.RESOLVED,
+                status=verify_transition.next_status,
                 last_step_summary=summary,
                 resolution_summary=summary,
                 last_error="",
             )
         elif decision is VerifyDecision.REANALYZE:
-            next_cycle_count = int(incident.get("workflow_cycle_count", 1)) + 1
-            if next_cycle_count > MAX_ANALYSIS_CYCLES:
+            next_cycle_count = verify_transition.next_workflow_cycle_count
+            if verify_transition.cycle_limit_reached:
                 update_incident_status(
                     incident_id,
-                    status=IncidentStatus.ESCALATED,
-                    workflow_cycle_count=int(incident.get("workflow_cycle_count", 1)),
+                    status=verify_transition.next_status,
+                    workflow_cycle_count=next_cycle_count,
                     last_step_summary=summary,
                     last_error=(
                         f"Reached maximum analysis cycles ({MAX_ANALYSIS_CYCLES}) without resolution."
                     ),
                 )
                 return AgentResultProcessingResult(AgentResultProcessingOutcome.APPLIED)
-            next_status = IncidentStatus.ANALYZING
             next_input = AnalyzeStepInput(
-                status=next_status.value,
+                status=verify_transition.next_status.value,
                 alert={
                     "workflow_cycle_count": next_cycle_count,
                     "verification": result_payload,
@@ -441,7 +440,7 @@ def process_agent_result_message_with_details(
             )
             _create_and_queue_followup_step(
                 incident_id,
-                next_status,
+                verify_transition.next_status,
                 next_input,
                 last_step_summary=summary,
                 workflow_cycle_count=next_cycle_count,
@@ -449,12 +448,10 @@ def process_agent_result_message_with_details(
         elif decision is VerifyDecision.ESCALATE:
             update_incident_status(
                 incident_id,
-                status=IncidentStatus.ESCALATED,
+                status=verify_transition.next_status,
                 last_step_summary=summary,
                 last_error="",
             )
-        else:
-            raise ValueError(f"Unsupported verify decision: {decision}")
         return AgentResultProcessingResult(AgentResultProcessingOutcome.APPLIED)
 
     raise ValueError(f"Unsupported incident status for result processing: {status}")
@@ -536,7 +533,10 @@ def approve_remediation_plan(
 
     update_incident_status(
         incident_id,
-        status=IncidentStatus.EXECUTING,
+        status=transition_incident(
+            IncidentStatus.PENDING_APPROVAL,
+            IncidentLifecycleEvent.REMEDIATION_APPROVED,
+        ),
         last_step_summary=(plan_step.payload or {}).get("summary", "Remediation approved."),
         last_error="",
         remediation={
@@ -605,7 +605,10 @@ def reject_remediation_plan(
 
     update_incident_status(
         incident_id,
-        status=IncidentStatus.ESCALATED,
+        status=transition_incident(
+            IncidentStatus.PENDING_APPROVAL,
+            IncidentLifecycleEvent.REMEDIATION_REJECTED,
+        ),
         last_step_summary="Remediation rejected and escalated.",
         last_error=reason,
         remediation={
@@ -652,7 +655,7 @@ def _create_and_queue_followup_step(
 ):
     step_id = create_incident_step(
         incident_id,
-        kind=_step_kind_for_status(status),
+        kind=step_kind_for_runnable_status(status),
         actor_type=IncidentStepActorType.AGENT,
         input_payload=input_payload,
     )

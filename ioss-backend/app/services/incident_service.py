@@ -10,6 +10,7 @@ from ioss_common.workflow import IncidentStatus
 
 from app.db.dynamo import get_incidents_table
 from app.models.schemas import GrafanaWebhook
+from app.services.incident_lifecycle_state_machine import is_active_incident_status
 from app.services.incident_step_attempt_service import list_incident_step_attempts
 from app.services.incident_step_service import list_incident_steps
 
@@ -46,13 +47,6 @@ def _lease_expiry_iso(lease_seconds: int) -> str:
     )
 
 
-ACTIVE_INCIDENT_STATUSES = {
-    IncidentStatus.NEW.value,
-    IncidentStatus.ANALYZING.value,
-    IncidentStatus.PENDING_APPROVAL.value,
-    IncidentStatus.EXECUTING.value,
-    IncidentStatus.VERIFYING.value,
-}
 DEDUP_CREATED_AT_WINDOW_SECONDS = 300
 
 
@@ -108,7 +102,9 @@ def find_active_incident_by_fingerprint(
     incidents_table = get_incidents_table()
     response = incidents_table.scan(
         FilterExpression=Attr("grafana_metadata.fingerprint").eq(fingerprint)
-        & Attr("status").is_in(list(ACTIVE_INCIDENT_STATUSES))
+        & Attr("status").is_in(
+            [status.value for status in IncidentStatus if is_active_incident_status(status)]
+        )
     )
     items = response.get("Items", [])
     if not items:
