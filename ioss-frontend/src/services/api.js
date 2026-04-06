@@ -116,68 +116,6 @@ class ApiService {
     }
   }
 
-  async approveRemediation(incidentId, planStepId) {
-    try {
-      const headers = await this.createHeaders({
-        'Content-Type': 'application/json',
-      })
-      const response = await fetch(
-        `${API_BASE_URL}/incidents/${incidentId}/remediation/approve`,
-        {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ plan_step_id: planStepId }),
-        }
-      )
-
-      if (!response.ok) {
-        const errorBody = await response.json().catch(() => null)
-        const detail = formatApiErrorDetail(errorBody?.detail)
-        throw new Error(
-          detail
-            ? `API Error: ${response.status} ${detail}`
-            : `API Error: ${response.status} ${response.statusText}`
-        )
-      }
-
-      return await response.json()
-    } catch (error) {
-      console.error('Error approving remediation:', error)
-      throw error
-    }
-  }
-
-  async rejectRemediation(incidentId, planStepId, reason) {
-    try {
-      const headers = await this.createHeaders({
-        'Content-Type': 'application/json',
-      })
-      const response = await fetch(
-        `${API_BASE_URL}/incidents/${incidentId}/remediation/reject`,
-        {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ plan_step_id: planStepId, reason }),
-        }
-      )
-
-      if (!response.ok) {
-        const errorBody = await response.json().catch(() => null)
-        const detail = formatApiErrorDetail(errorBody?.detail)
-        throw new Error(
-          detail
-            ? `API Error: ${response.status} ${detail}`
-            : `API Error: ${response.status} ${response.statusText}`
-        )
-      }
-
-      return await response.json()
-    } catch (error) {
-      console.error('Error rejecting remediation:', error)
-      throw error
-    }
-  }
-
   async createAlert(payload) {
     try {
       const headers = await this.createHeaders({

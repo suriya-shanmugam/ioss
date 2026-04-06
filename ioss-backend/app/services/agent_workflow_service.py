@@ -26,7 +26,6 @@ from ioss_common.workflow import (
 
 from app.config import settings
 from app.models import (
-    AuthenticatedUser,
     GrafanaWebhook,
     IncidentDetail,
     IncidentRemediation,
@@ -737,28 +736,6 @@ def process_agent_result_message_with_details(
         )
 
     raise ValueError(f"Unsupported incident status for result processing: {status}")
-
-
-def approve_remediation_plan(
-    incident_id: str,
-    *,
-    plan_step_id: str,
-    user: AuthenticatedUser,
-    config=settings,
-) -> IncidentDetail:
-    _ = (incident_id, plan_step_id, user, config)
-    raise ValueError("Remediation approval flow has been removed")
-
-
-def reject_remediation_plan(
-    incident_id: str,
-    *,
-    plan_step_id: str,
-    reason: str,
-    user: AuthenticatedUser,
-) -> IncidentDetail:
-    _ = (incident_id, plan_step_id, reason, user)
-    raise ValueError("Remediation approval flow has been removed")
 
 
 def _validate_agent_result_message(message: dict[str, Any] | str) -> BaseAgentResultMessage:

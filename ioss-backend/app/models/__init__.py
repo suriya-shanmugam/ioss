@@ -8,8 +8,6 @@ from app.models.incidents import (
     IncidentSummary,
     IncidentWorkflowUpdate,
     InsightItem,
-    RejectRemediationRequest,
-    RemediationDecisionRequest,
     RemediationStatus,
 )
 from app.models.steps import (
@@ -42,8 +40,6 @@ __all__ = [
     "IncidentWorkflowUpdate",
     "InsightItem",
     "RUNNABLE_INCIDENT_STEP_KINDS",
-    "RejectRemediationRequest",
-    "RemediationDecisionRequest",
     "RemediationStatus",
     "UpdateUserProfileRequest",
     "UserProfile",

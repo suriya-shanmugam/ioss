@@ -2,7 +2,6 @@ import logging
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-import pytest
 from ioss_common.workflow import (
     AnalyzeAgentResultMessage,
     ExecuteAgentResultMessage,
@@ -10,7 +9,6 @@ from ioss_common.workflow import (
 )
 
 from app.models import (
-    AuthenticatedUser,
     IncidentDetail,
     IncidentRemediation,
     IncidentStep,
@@ -888,23 +886,3 @@ def test_process_agent_result_message_ignores_stale_dispatch_id(monkeypatch):
 
     assert outcome.outcome == agent_workflow_service.AgentResultProcessingOutcome.STALE_DUPLICATE
     assert outcome.reason is agent_workflow_service.AgentResultProcessingReason.DISPATCH_MISMATCH
-
-
-def test_approve_remediation_plan_is_disabled(stub_config):
-    with pytest.raises(ValueError, match="approval flow has been removed"):
-        agent_workflow_service.approve_remediation_plan(
-            "inc-123",
-            plan_step_id="step-plan",
-            user=AuthenticatedUser(email="operator@example.com"),
-            config=stub_config,
-        )
-
-
-def test_reject_remediation_plan_is_disabled():
-    with pytest.raises(ValueError, match="approval flow has been removed"):
-        agent_workflow_service.reject_remediation_plan(
-            "inc-123",
-            plan_step_id="step-plan",
-            reason="Needs manual review",
-            user=AuthenticatedUser(sub="user-123"),
-        )

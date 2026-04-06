@@ -1,7 +1,7 @@
 from enum import StrEnum
 from typing import Any
 
-from ioss_common.workflow import IncidentStatus
+from ioss_common.workflow import DiagnosisContextPayload, IncidentStatus
 from pydantic import BaseModel, Field
 
 from app.models.steps import IncidentStep
@@ -91,13 +91,6 @@ class IncidentDetail(BaseModel):
     insights: list[InsightItem] = Field(default_factory=list)
     actions: list[ActionItem] = Field(default_factory=list)
     resolution_summary: str | None = ""
+    diagnosis_context: DiagnosisContextPayload | None = None
     remediation: IncidentRemediation | None = None
     steps: list[IncidentStep] = Field(default_factory=list)
-
-
-class RemediationDecisionRequest(BaseModel):
-    plan_step_id: str
-
-
-class RejectRemediationRequest(RemediationDecisionRequest):
-    reason: str

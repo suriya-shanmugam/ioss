@@ -11,7 +11,7 @@ import Badge from '../UI/Badge'
 import InsightItem from './InsightItem'
 import ActionItem from './ActionItem'
 import ResolutionSummary from './ResolutionSummary'
-import RemediationPlan from './RemediationPlan'
+import DiagnosisContext from './DiagnosisContext'
 import LoadingSpinner from '../UI/LoadingSpinner'
 import ErrorMessage from '../UI/ErrorMessage'
 import { formatDate } from '../../utils/dateFormatter'
@@ -21,8 +21,7 @@ const formatPayload = (payload) => JSON.stringify(payload, null, 2)
 const formatLabel = (value) => value.replaceAll('_', ' ')
 
 const IncidentDetailModal = ({ incidentId, onClose }) => {
-  const { incident, loading, error, setIncident } =
-    useIncidentDetail(incidentId)
+  const { incident, loading, error } = useIncidentDetail(incidentId)
   const [stepsExpanded, setStepsExpanded] = useState(false)
   const [expandedAttempts, setExpandedAttempts] = useState({})
 
@@ -71,6 +70,7 @@ const IncidentDetailModal = ({ incidentId, onClose }) => {
     insights,
     actions,
     resolution_summary,
+    diagnosis_context,
     steps,
     created_at,
     updated_at,
@@ -120,7 +120,7 @@ const IncidentDetailModal = ({ incidentId, onClose }) => {
         {/* Content */}
         <div className="flex-1 overflow-y-auto p-6">
           {/* Insights Section */}
-          <RemediationPlan incident={incident} onIncidentUpdate={setIncident} />
+          <DiagnosisContext diagnosisContext={diagnosis_context} />
 
           {insights && insights.length > 0 && (
             <section className="mb-8">
