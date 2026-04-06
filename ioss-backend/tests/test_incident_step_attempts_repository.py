@@ -1,6 +1,6 @@
 from unittest.mock import Mock
 
-from ioss_common.workflow import AgentResultStatus, IncidentStatus
+from ioss_common.workflow import AgentResultStatus, AnalyzeResultPayload, IncidentStatus
 
 from app.models import IncidentStepAttempt, IncidentStepState
 from app.repositories import incident_step_attempts as attempt_repo
@@ -153,3 +153,49 @@ def test_update_incident_step_attempt_updates_expected_fields(monkeypatch):
     assert (
         kwargs["ExpressionAttributeValues"][":result_status"] == AgentResultStatus.COMPLETED.value
     )
+
+
+def test_put_incident_step_attempt_item_accepts_typed_model(monkeypatch):
+    table = Mock()
+    monkeypatch.setattr(
+        attempt_repo,
+        "get_incident_step_attempts_table",
+        Mock(return_value=table),
+    )
+
+    attempt_repo.put_incident_step_attempt_item(
+        IncidentStepAttempt(
+            step_id="step-123",
+            attempt=1,
+            incident_id="inc-123",
+            dispatch_id="dispatch-123",
+            workflow_status=IncidentStatus.ANALYZING,
+            step_state=IncidentStepState.QUEUED,
+            input_payload={"status": "analyzing", "alert": {"receiver": "grafana"}},
+            created_at="2026-04-03T18:00:00Z",
+        )
+    )
+
+    table.put_item.assert_called_once()
+    item = table.put_item.call_args.kwargs["Item"]
+    assert item["step_id"] == "step-123"
+    assert item["attempt"] == 1
+    assert item["step_state"] == IncidentStepState.QUEUED.value
+
+
+def test_update_incident_step_attempt_serializes_typed_result_payload(monkeypatch):
+    table = Mock()
+    monkeypatch.setattr(
+        attempt_repo,
+        "get_incident_step_attempts_table",
+        Mock(return_value=table),
+    )
+
+    attempt_repo.update_incident_step_attempt(
+        "step-123",
+        2,
+        result_payload=AnalyzeResultPayload(summary="done", decision="resolve"),
+    )
+
+    values = table.update_item.call_args.kwargs["ExpressionAttributeValues"]
+    assert values[":result_payload"] == {"summary": "done", "decision": "resolve"}

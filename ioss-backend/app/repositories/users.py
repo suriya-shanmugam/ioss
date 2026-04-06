@@ -4,33 +4,37 @@ from typing import Any
 from boto3.dynamodb.conditions import Attr
 
 from app.db.dynamo import get_users_table
+from app.models import UserProfile
 
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def build_default_user_profile(claims: dict[str, Any]) -> dict[str, Any]:
+def build_default_user_profile(claims: dict[str, Any]) -> UserProfile:
     now = _now_iso()
-    return {
-        "user_id": claims["sub"],
-        "email": claims.get("email", ""),
-        "display_name": claims.get("name", ""),
-        "phone_number": None,
-        "sms_opt_in": False,
-        "email_opt_in": False,
-        "created_at": now,
-        "updated_at": now,
-    }
+    return UserProfile(
+        user_id=claims["sub"],
+        email=claims.get("email", ""),
+        display_name=claims.get("name", ""),
+        phone_number=None,
+        sms_opt_in=False,
+        email_opt_in=False,
+        created_at=now,
+        updated_at=now,
+    )
 
 
-def get_user_profile_item(user_id: str) -> dict[str, Any] | None:
+def get_user_profile_item(user_id: str) -> UserProfile | None:
     response = get_users_table().get_item(Key={"user_id": user_id})
-    return response.get("Item")
+    item = response.get("Item")
+    if not item:
+        return None
+    return UserProfile.model_validate(item)
 
 
-def put_user_profile_item(profile: dict[str, Any]) -> None:
-    get_users_table().put_item(Item=profile)
+def put_user_profile_item(profile: UserProfile) -> None:
+    get_users_table().put_item(Item=profile.model_dump(mode="json"))
 
 
 def list_email_notification_recipients() -> list[str]:

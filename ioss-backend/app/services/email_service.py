@@ -1,9 +1,9 @@
 import logging
-from typing import Dict
 
 import boto3
 
 from app.config import settings
+from app.models import IncidentDetail
 
 logger = logging.getLogger(__name__)
 
@@ -29,12 +29,12 @@ def _incident_url(incident_id: str, config=settings) -> str:
     return f"{base_url}/incidents/{incident_id}"
 
 
-def build_incident_email_content(incident: Dict, config=settings) -> tuple[str, str]:
-    incident_id = incident["incident_id"]
-    alert_name = incident.get("alert_name", "Incident")
-    severity = incident.get("severity", "unknown")
-    created_at = incident.get("created_at", "")
-    annotations = incident.get("grafana_metadata", {}).get("annotations", {})
+def build_incident_email_content(incident: IncidentDetail, config=settings) -> tuple[str, str]:
+    incident_id = incident.incident_id
+    alert_name = incident.alert_name
+    severity = incident.severity
+    created_at = incident.created_at
+    annotations = incident.grafana_metadata.get("annotations", {})
     summary = annotations.get("summary") or annotations.get("description") or "No summary provided."
     incident_url = _incident_url(incident_id, config=config)
 
@@ -55,12 +55,14 @@ def build_incident_email_content(incident: Dict, config=settings) -> tuple[str, 
     return subject, body
 
 
-def send_incident_notification_email(recipient_email: str, incident: Dict, config=settings) -> None:
+def send_incident_notification_email(
+    recipient_email: str, incident: IncidentDetail, config=settings
+) -> None:
     subject, body = build_incident_email_content(incident, config=config)
     logger.info(
         "Preparing incident notification email recipient=%s incident_id=%s subject=%s body=%s",
         recipient_email,
-        incident["incident_id"],
+        incident.incident_id,
         subject,
         body,
     )

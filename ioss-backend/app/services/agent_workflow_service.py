@@ -24,6 +24,7 @@ from ioss_common.workflow import (
 from app.config import settings
 from app.models import (
     GrafanaWebhook,
+    IncidentDetail,
     IncidentStepActorType,
     IncidentStepKind,
     IncidentStepState,
@@ -385,11 +386,11 @@ def enqueue_incident_for_analysis(payload: GrafanaWebhook, config=settings) -> s
     if existing_incident:
         logger.info(
             "Deduped alert to existing active incident incident_id=%s alertname=%s fingerprint=%s",
-            existing_incident["incident_id"],
+            existing_incident.incident_id,
             main_alert.labels.alertname,
             main_alert.fingerprint,
         )
-        return existing_incident["incident_id"]
+        return existing_incident.incident_id
 
     incident_id = create_incident_in_db(payload)
     step_id = create_incident_step(
@@ -500,15 +501,15 @@ def process_agent_result_message_with_details(
             f"terminal_step_state step_state={step.state.value}",
         )
 
-    if incident["status"] != status:
+    if incident.status.value != status:
         if step.state in (IncidentStepState.QUEUED, IncidentStepState.IN_PROGRESS):
             return AgentResultProcessingResult(
                 AgentResultProcessingOutcome.INVALID,
-                f"incident_status_mismatch_active_step incident_status={incident['status']} message_status={status}",
+                f"incident_status_mismatch_active_step incident_status={incident.status.value} message_status={status}",
             )
         return AgentResultProcessingResult(
             AgentResultProcessingOutcome.STALE_DUPLICATE,
-            f"incident_status_mismatch_stale incident_status={incident['status']} message_status={status}",
+            f"incident_status_mismatch_stale incident_status={incident.status.value} message_status={status}",
         )
 
     if step.state not in (IncidentStepState.QUEUED, IncidentStepState.IN_PROGRESS):
@@ -691,7 +692,7 @@ def process_agent_result_message_with_details(
         next_input = VerifyStepInput(
             status=next_status.value,
             execution=message.result_payload,
-            workflow_cycle_count=int(incident.get("workflow_cycle_count", 1)),
+            workflow_cycle_count=int(incident.workflow_cycle_count),
         )
         queued_step = _complete_step_and_queue_followup_atomically(
             incident_id=incident_id,
@@ -731,7 +732,7 @@ def process_agent_result_message_with_details(
         decision = message.result_payload.decision if message.result_payload else None
         verify_transition = verify_transition_for_decision(
             decision,
-            workflow_cycle_count=int(incident.get("workflow_cycle_count", 1)),
+            workflow_cycle_count=int(incident.workflow_cycle_count),
             max_analysis_cycles=MAX_ANALYSIS_CYCLES,
         )
         if decision is VerifyDecision.RESOLVE:
@@ -851,18 +852,20 @@ def approve_remediation_plan(
     plan_step_id: str,
     user: dict[str, Any],
     config=settings,
-) -> dict[str, Any]:
+) -> IncidentDetail:
     incident = get_incident_detail(incident_id)
     if not incident:
         raise ValueError(f"Incident not found: {incident_id}")
 
-    remediation = incident.get("remediation") or {}
-    if incident["status"] != IncidentStatus.PENDING_APPROVAL.value:
-        raise ValueError(f"Incident {incident_id} is not awaiting approval: {incident['status']}")
-    if remediation.get("plan_step_id") != plan_step_id:
+    remediation = incident.remediation
+    if incident.status is not IncidentStatus.PENDING_APPROVAL:
+        raise ValueError(
+            f"Incident {incident_id} is not awaiting approval: {incident.status.value}"
+        )
+    if remediation is None or remediation.plan_step_id != plan_step_id:
         raise ValueError("Remediation plan does not match the active proposal")
-    if remediation.get("status") != RemediationStatus.PROPOSED.value:
-        raise ValueError(f"Remediation plan is not pending approval: {remediation.get('status')}")
+    if remediation.status is not RemediationStatus.PROPOSED:
+        raise ValueError(f"Remediation plan is not pending approval: {remediation.status.value}")
 
     plan_step = get_incident_step(plan_step_id)
     if not plan_step or plan_step.kind is not IncidentStepKind.REMEDIATION_PLAN:
@@ -890,7 +893,7 @@ def approve_remediation_plan(
                 "execution_payload": execution_payload,
             },
         },
-        workflow_cycle_count=int(incident.get("workflow_cycle_count", 1)),
+        workflow_cycle_count=int(incident.workflow_cycle_count),
     )
     approval_step_item = _create_history_step_item(
         incident_id,
@@ -981,18 +984,20 @@ def reject_remediation_plan(
     plan_step_id: str,
     reason: str,
     user: dict[str, Any],
-) -> dict[str, Any]:
+) -> IncidentDetail:
     incident = get_incident_detail(incident_id)
     if not incident:
         raise ValueError(f"Incident not found: {incident_id}")
 
-    remediation = incident.get("remediation") or {}
-    if incident["status"] != IncidentStatus.PENDING_APPROVAL.value:
-        raise ValueError(f"Incident {incident_id} is not awaiting approval: {incident['status']}")
-    if remediation.get("plan_step_id") != plan_step_id:
+    remediation = incident.remediation
+    if incident.status is not IncidentStatus.PENDING_APPROVAL:
+        raise ValueError(
+            f"Incident {incident_id} is not awaiting approval: {incident.status.value}"
+        )
+    if remediation is None or remediation.plan_step_id != plan_step_id:
         raise ValueError("Remediation plan does not match the active proposal")
-    if remediation.get("status") != RemediationStatus.PROPOSED.value:
-        raise ValueError(f"Remediation plan is not pending approval: {remediation.get('status')}")
+    if remediation.status is not RemediationStatus.PROPOSED:
+        raise ValueError(f"Remediation plan is not pending approval: {remediation.status.value}")
 
     acted_at = _now_iso()
     actor = _actor_identifier(user)

@@ -3,7 +3,13 @@ from unittest.mock import Mock
 from botocore.exceptions import ClientError
 from ioss_common.workflow import IncidentStatus
 
-from app.models import IncidentStep, IncidentStepAttempt, IncidentStepState
+from app.models import (
+    IncidentDetail,
+    IncidentListResponse,
+    IncidentStep,
+    IncidentStepAttempt,
+    IncidentStepState,
+)
 from app.repositories import incidents as incident_repo
 
 
@@ -44,12 +50,20 @@ def test_find_active_incident_by_fingerprint_returns_newest_active_match(monkeyp
                 "incident_id": "inc-older",
                 "status": IncidentStatus.ANALYZING.value,
                 "created_at": "2026-04-03T10:01:00Z",
+                "alert_name": "HighCPUUsage",
+                "severity": "critical",
+                "grafana_metadata": {"labels": {}, "annotations": {}},
+                "workflow_cycle_count": 1,
             },
             {
                 "incident_id": "inc-newer",
                 "status": IncidentStatus.EXECUTING.value,
                 "updated_at": "2026-04-03T11:00:00Z",
                 "created_at": "2026-04-03T10:03:00Z",
+                "alert_name": "HighCPUUsage",
+                "severity": "critical",
+                "grafana_metadata": {"labels": {}, "annotations": {}},
+                "workflow_cycle_count": 1,
             },
         ]
     }
@@ -60,7 +74,7 @@ def test_find_active_incident_by_fingerprint_returns_newest_active_match(monkeyp
         "2026-04-03T10:05:00Z",
     )
 
-    assert incident["incident_id"] == "inc-newer"
+    assert incident.incident_id == "inc-newer"
     table.scan.assert_called_once()
 
 
@@ -76,6 +90,10 @@ def test_find_active_incident_by_fingerprint_returns_none_outside_freshness_boun
                 "incident_id": "inc-old",
                 "status": IncidentStatus.ANALYZING.value,
                 "created_at": "2026-04-03T10:00:00Z",
+                "alert_name": "HighCPUUsage",
+                "severity": "critical",
+                "grafana_metadata": {"labels": {}, "annotations": {}},
+                "workflow_cycle_count": 1,
             }
         ]
     }
@@ -110,24 +128,52 @@ def test_update_incident_analysis_updates_expected_fields(monkeypatch):
 
 def test_list_incidents_uses_scan_without_status(monkeypatch):
     table = Mock()
-    table.scan.return_value = {"Items": [{"incident_id": "inc-1"}]}
+    table.scan.return_value = {
+        "Items": [
+            {
+                "incident_id": "inc-1",
+                "created_at": "2026-04-03T18:00:00Z",
+                "status": "analyzing",
+                "alert_name": "HighCPUUsage",
+                "severity": "critical",
+                "grafana_metadata": {"labels": {}, "annotations": {}},
+                "workflow_cycle_count": 1,
+            }
+        ]
+    }
     monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
 
     result = incident_repo.list_incidents(limit=5)
 
-    assert result == {"items": [{"incident_id": "inc-1"}], "next_token": None}
+    assert isinstance(result, IncidentListResponse)
+    assert result.next_token is None
+    assert result.items[0].incident_id == "inc-1"
     table.scan.assert_called_once()
     table.query.assert_not_called()
 
 
 def test_list_incidents_uses_query_with_status(monkeypatch):
     table = Mock()
-    table.query.return_value = {"Items": [{"incident_id": "inc-2"}]}
+    table.query.return_value = {
+        "Items": [
+            {
+                "incident_id": "inc-2",
+                "created_at": "2026-04-03T18:00:00Z",
+                "status": "resolved",
+                "alert_name": "HighCPUUsage",
+                "severity": "critical",
+                "grafana_metadata": {"labels": {}, "annotations": {}},
+                "workflow_cycle_count": 1,
+            }
+        ]
+    }
     monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
 
     result = incident_repo.list_incidents(status="resolved", limit=3)
 
-    assert result == {"items": [{"incident_id": "inc-2"}], "next_token": None}
+    assert isinstance(result, IncidentListResponse)
+    assert result.next_token is None
+    assert result.items[0].incident_id == "inc-2"
     table.query.assert_called_once()
     assert table.query.call_args.kwargs["IndexName"] == "StatusIndex"
 
@@ -139,6 +185,13 @@ def test_get_incident_detail_includes_steps(monkeypatch):
             "incident_id": "inc-123",
             "status": "analyzing",
             "created_at": "2026-04-03T18:00:00Z",
+            "alert_name": "HighCPUUsage",
+            "severity": "critical",
+            "grafana_metadata": {"labels": {}, "annotations": {}},
+            "workflow_cycle_count": 1,
+            "insights": [],
+            "actions": [],
+            "resolution_summary": "",
         }
     }
     monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
@@ -190,9 +243,10 @@ def test_get_incident_detail_includes_steps(monkeypatch):
 
     detail = incident_repo.get_incident_detail("inc-123")
 
-    assert detail["steps"][0]["step_id"] == "step-1"
-    assert detail["steps"][0]["attempts"][0]["attempt"] == 1
-    assert detail["steps"][0]["attempts"][0]["dispatch_id"] == "dispatch-123"
+    assert isinstance(detail, IncidentDetail)
+    assert detail.steps[0].step_id == "step-1"
+    assert detail.steps[0].attempts[0].attempt == 1
+    assert detail.steps[0].attempts[0].dispatch_id == "dispatch-123"
 
 
 def test_acquire_incident_email_notification_lease_returns_false_on_conditional_failure(

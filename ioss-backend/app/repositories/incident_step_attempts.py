@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from boto3.dynamodb.conditions import Key
+from ioss_common.workflow import AgentResultErrorPayload, StepInputPayload, StepResultPayload
 from pydantic import BaseModel
 
 from app.db.dynamo import get_incident_step_attempts_table
@@ -18,6 +19,12 @@ def _serialize_payload(value: Any) -> Any:
     return value
 
 
+def _serialize_attempt_item(item: IncidentStepAttempt | dict[str, Any]) -> dict[str, Any]:
+    if isinstance(item, IncidentStepAttempt):
+        return item.model_dump(mode="json", exclude_none=True)
+    return item
+
+
 def build_incident_step_attempt_item(
     *,
     step_id: str,
@@ -26,10 +33,10 @@ def build_incident_step_attempt_item(
     dispatch_id: str,
     workflow_status: str,
     step_state: str | IncidentStepState,
-    input_payload: Any,
+    input_payload: StepInputPayload | dict[str, Any],
     result_status: str | None = None,
-    result_payload: Any | None = None,
-    error_payload: Any | None = None,
+    result_payload: StepResultPayload | dict[str, Any] | None = None,
+    error_payload: AgentResultErrorPayload | dict[str, Any] | None = None,
     worker_id: str | None = None,
     worker_message_id: str | None = None,
     claimed_until: str | None = None,
@@ -69,10 +76,10 @@ def create_incident_step_attempt(
     dispatch_id: str,
     workflow_status: str,
     step_state: str | IncidentStepState,
-    input_payload: Any,
+    input_payload: StepInputPayload | dict[str, Any],
     result_status: str | None = None,
-    result_payload: Any | None = None,
-    error_payload: Any | None = None,
+    result_payload: StepResultPayload | dict[str, Any] | None = None,
+    error_payload: AgentResultErrorPayload | dict[str, Any] | None = None,
     worker_id: str | None = None,
     worker_message_id: str | None = None,
     claimed_until: str | None = None,
@@ -99,8 +106,8 @@ def create_incident_step_attempt(
     get_incident_step_attempts_table().put_item(Item=item)
 
 
-def put_incident_step_attempt_item(item: dict[str, Any]) -> None:
-    get_incident_step_attempts_table().put_item(Item=item)
+def put_incident_step_attempt_item(item: IncidentStepAttempt | dict[str, Any]) -> None:
+    get_incident_step_attempts_table().put_item(Item=_serialize_attempt_item(item))
 
 
 def get_incident_step_attempt(step_id: str, attempt: int) -> IncidentStepAttempt | None:
@@ -128,8 +135,8 @@ def update_incident_step_attempt(
     *,
     step_state: str | IncidentStepState | None = None,
     result_status: str | None = None,
-    result_payload: Any | None = None,
-    error_payload: Any | None = None,
+    result_payload: StepResultPayload | dict[str, Any] | None = None,
+    error_payload: AgentResultErrorPayload | dict[str, Any] | None = None,
     worker_id: str | None = None,
     worker_message_id: str | None = None,
     claimed_until: str | None = None,

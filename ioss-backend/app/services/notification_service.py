@@ -1,6 +1,9 @@
 import logging
 
+from ioss_common.workflow import IncidentStatus
+
 from app.config import settings
+from app.models import IncidentDetail
 from app.repositories.incidents import (
     acquire_incident_email_notification_lease,
     complete_incident_email_notification,
@@ -13,19 +16,21 @@ from app.services.email_service import send_incident_notification_email
 logger = logging.getLogger(__name__)
 
 
-def _get_incident_skip_reason(incident_id: str, incident: dict | None) -> str | None:
+def _get_incident_skip_reason(incident_id: str, incident: IncidentDetail | None) -> str | None:
     if not incident:
         logger.info("Incident not found; skipping email notification incident_id=%s", incident_id)
         return "missing"
 
-    if incident.get("status") == "resolved":
+    if incident.status is IncidentStatus.RESOLVED:
         logger.info("Incident resolved; no email sent incident_id=%s", incident_id)
         return "resolved"
 
     return None
 
 
-def _send_incident_notifications(incident: dict, recipients: list[str], config=settings) -> int:
+def _send_incident_notifications(
+    incident: IncidentDetail, recipients: list[str], config=settings
+) -> int:
     for recipient in recipients:
         send_incident_notification_email(recipient, incident, config=config)
 

@@ -1,7 +1,5 @@
 from datetime import datetime, timezone
 
-from ioss_common.workflow import IncidentStatus
-
 from app.config import settings
 from app.models import IncidentStepState
 from app.repositories.incident_steps import (
@@ -37,7 +35,7 @@ def process_due_steps_once(config=settings) -> int:
             processed += 1
             continue
 
-        status = IncidentStatus(incident["status"])
+        status = incident.status
         if is_terminal_incident_status(status):
             update_incident_step(
                 step.step_id,

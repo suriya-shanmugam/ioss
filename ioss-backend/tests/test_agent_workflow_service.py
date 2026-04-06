@@ -9,6 +9,8 @@ from ioss_common.workflow import (
 )
 
 from app.models import (
+    IncidentDetail,
+    IncidentRemediation,
     IncidentStep,
     IncidentStepActorType,
     IncidentStepKind,
@@ -38,6 +40,26 @@ def _step(
         dispatch_id=dispatch_id,
         input_payload={"status": IncidentStatus.ANALYZING.value, "alert": {"receiver": "grafana"}},
         created_at="2026-04-03T18:00:00Z",
+    )
+
+
+def _incident(
+    *,
+    incident_id: str = "inc-123",
+    status: IncidentStatus = IncidentStatus.ANALYZING,
+    workflow_cycle_count: int = 1,
+    remediation: IncidentRemediation | None = None,
+) -> IncidentDetail:
+    return IncidentDetail(
+        incident_id=incident_id,
+        created_at="2026-04-03T18:00:00Z",
+        status=status,
+        alert_name="HighCPUUsage",
+        severity="critical",
+        grafana_metadata={"labels": {}, "annotations": {}},
+        workflow_cycle_count=workflow_cycle_count,
+        remediation=remediation,
+        steps=[],
     )
 
 
@@ -103,7 +125,7 @@ def test_enqueue_incident_for_analysis_reuses_existing_fingerprint_match(
     sample_webhook, stub_config, monkeypatch, caplog
 ):
     caplog.set_level(logging.INFO)
-    find_existing = Mock(return_value={"incident_id": "inc-existing"})
+    find_existing = Mock(return_value=_incident(incident_id="inc-existing"))
     monkeypatch.setattr(
         agent_workflow_service,
         "find_active_incident_by_fingerprint",
@@ -135,7 +157,7 @@ def test_process_agent_result_message_moves_analyzing_to_pending_approval(monkey
     monkeypatch.setattr(
         agent_workflow_service,
         "get_incident_detail",
-        Mock(return_value={"incident_id": "inc-123", "status": "analyzing"}),
+        Mock(return_value=_incident(status=IncidentStatus.ANALYZING)),
     )
     monkeypatch.setattr(
         agent_workflow_service,
@@ -218,7 +240,7 @@ def test_process_agent_result_message_analysis_execute_writes_atomic_transaction
     monkeypatch.setattr(
         agent_workflow_service,
         "get_incident_detail",
-        Mock(return_value={"incident_id": "inc-123", "status": "analyzing"}),
+        Mock(return_value=_incident(status=IncidentStatus.ANALYZING)),
     )
     monkeypatch.setattr(agent_workflow_service, "get_incident_step", Mock(return_value=_step()))
     monkeypatch.setattr(
@@ -276,7 +298,7 @@ def test_process_agent_result_message_marks_failed_on_non_retryable_error(monkey
     monkeypatch.setattr(
         agent_workflow_service,
         "get_incident_detail",
-        Mock(return_value={"incident_id": "inc-123", "status": "analyzing"}),
+        Mock(return_value=_incident(status=IncidentStatus.ANALYZING)),
     )
     monkeypatch.setattr(
         agent_workflow_service,
@@ -368,7 +390,7 @@ def test_process_agent_result_message_retryable_failure_schedules_retry(monkeypa
     monkeypatch.setattr(
         agent_workflow_service,
         "get_incident_detail",
-        Mock(return_value={"incident_id": "inc-123", "status": "analyzing"}),
+        Mock(return_value=_incident(status=IncidentStatus.ANALYZING)),
     )
     monkeypatch.setattr(
         agent_workflow_service,
@@ -408,7 +430,7 @@ def test_process_agent_result_message_moves_executing_to_verifying(monkeypatch):
     monkeypatch.setattr(
         agent_workflow_service,
         "get_incident_detail",
-        Mock(return_value={"incident_id": "inc-123", "status": "executing"}),
+        Mock(return_value=_incident(status=IncidentStatus.EXECUTING)),
     )
     monkeypatch.setattr(
         agent_workflow_service,
@@ -456,7 +478,7 @@ def test_process_agent_result_message_execute_verify_commits_transaction_before_
     monkeypatch.setattr(
         agent_workflow_service,
         "get_incident_detail",
-        Mock(return_value={"incident_id": "inc-123", "status": "executing"}),
+        Mock(return_value=_incident(status=IncidentStatus.EXECUTING)),
     )
     monkeypatch.setattr(agent_workflow_service, "get_incident_step", Mock(return_value=_step()))
     monkeypatch.setattr(
@@ -515,13 +537,7 @@ def test_process_agent_result_message_reanalyze_increments_workflow_cycle_count(
     monkeypatch.setattr(
         agent_workflow_service,
         "get_incident_detail",
-        Mock(
-            return_value={
-                "incident_id": "inc-123",
-                "status": "verifying",
-                "workflow_cycle_count": 1,
-            }
-        ),
+        Mock(return_value=_incident(status=IncidentStatus.VERIFYING, workflow_cycle_count=1)),
     )
     monkeypatch.setattr(
         agent_workflow_service,
@@ -573,13 +589,7 @@ def test_process_agent_result_message_verify_reanalyze_commits_transaction_befor
     monkeypatch.setattr(
         agent_workflow_service,
         "get_incident_detail",
-        Mock(
-            return_value={
-                "incident_id": "inc-123",
-                "status": "verifying",
-                "workflow_cycle_count": 1,
-            }
-        ),
+        Mock(return_value=_incident(status=IncidentStatus.VERIFYING, workflow_cycle_count=1)),
     )
     monkeypatch.setattr(agent_workflow_service, "get_incident_step", Mock(return_value=_step()))
     monkeypatch.setattr(
@@ -636,13 +646,7 @@ def test_process_agent_result_message_escalates_when_analysis_cycle_limit_reache
     monkeypatch.setattr(
         agent_workflow_service,
         "get_incident_detail",
-        Mock(
-            return_value={
-                "incident_id": "inc-123",
-                "status": "verifying",
-                "workflow_cycle_count": 3,
-            }
-        ),
+        Mock(return_value=_incident(status=IncidentStatus.VERIFYING, workflow_cycle_count=3)),
     )
     monkeypatch.setattr(
         agent_workflow_service,
@@ -686,7 +690,7 @@ def test_process_agent_result_message_ignores_completed_step_duplicate(monkeypat
     monkeypatch.setattr(
         agent_workflow_service,
         "get_incident_detail",
-        Mock(return_value={"incident_id": "inc-123", "status": "resolved"}),
+        Mock(return_value=_incident(status=IncidentStatus.RESOLVED)),
     )
     monkeypatch.setattr(
         agent_workflow_service,
@@ -717,7 +721,7 @@ def test_process_agent_result_message_ignores_lease_expired_step(monkeypatch):
     monkeypatch.setattr(
         agent_workflow_service,
         "get_incident_detail",
-        Mock(return_value={"incident_id": "inc-123", "status": "escalated"}),
+        Mock(return_value=_incident(status=IncidentStatus.ESCALATED)),
     )
     monkeypatch.setattr(
         agent_workflow_service,
@@ -749,7 +753,7 @@ def test_process_agent_result_message_ignores_older_attempt(monkeypatch):
     monkeypatch.setattr(
         agent_workflow_service,
         "get_incident_detail",
-        Mock(return_value={"incident_id": "inc-123", "status": "analyzing"}),
+        Mock(return_value=_incident(status=IncidentStatus.ANALYZING)),
     )
     monkeypatch.setattr(
         agent_workflow_service,
@@ -780,7 +784,7 @@ def test_process_agent_result_message_marks_missing_step_invalid(monkeypatch):
     monkeypatch.setattr(
         agent_workflow_service,
         "get_incident_detail",
-        Mock(return_value={"incident_id": "inc-123", "status": "analyzing"}),
+        Mock(return_value=_incident(status=IncidentStatus.ANALYZING)),
     )
     monkeypatch.setattr(agent_workflow_service, "get_incident_step", Mock(return_value=None))
 
@@ -808,7 +812,7 @@ def test_process_agent_result_message_ignores_stale_dispatch_id(monkeypatch):
     monkeypatch.setattr(
         agent_workflow_service,
         "get_incident_detail",
-        Mock(return_value={"incident_id": "inc-123", "status": "analyzing"}),
+        Mock(return_value=_incident(status=IncidentStatus.ANALYZING)),
     )
     monkeypatch.setattr(
         agent_workflow_service,
@@ -844,19 +848,15 @@ def test_approve_remediation_plan_creates_execution_step_and_updates_incident(
         "get_incident_detail",
         Mock(
             side_effect=[
-                {
-                    "incident_id": "inc-123",
-                    "status": "pending_approval",
-                    "workflow_cycle_count": 1,
-                    "remediation": {
-                        "plan_step_id": "step-plan",
-                        "status": RemediationStatus.PROPOSED.value,
-                    },
-                },
-                {
-                    "incident_id": "inc-123",
-                    "status": "executing",
-                },
+                _incident(
+                    status=IncidentStatus.PENDING_APPROVAL,
+                    workflow_cycle_count=1,
+                    remediation=IncidentRemediation(
+                        plan_step_id="step-plan",
+                        status=RemediationStatus.PROPOSED,
+                    ),
+                ),
+                _incident(status=IncidentStatus.EXECUTING),
             ]
         ),
     )
@@ -908,7 +908,7 @@ def test_approve_remediation_plan_creates_execution_step_and_updates_incident(
         config=stub_config,
     )
 
-    assert result["status"] == "executing"
+    assert result.status is IncidentStatus.EXECUTING
     transact.assert_called_once()
     assert enqueue_step.call_args.args == ("inc-123",)
     assert enqueue_step.call_args.kwargs["step_id"] == "step-execution"
@@ -925,16 +925,15 @@ def test_approve_remediation_plan_commits_transaction_before_enqueue(stub_config
         "get_incident_detail",
         Mock(
             side_effect=[
-                {
-                    "incident_id": "inc-123",
-                    "status": "pending_approval",
-                    "workflow_cycle_count": 1,
-                    "remediation": {
-                        "plan_step_id": "step-plan",
-                        "status": RemediationStatus.PROPOSED.value,
-                    },
-                },
-                {"incident_id": "inc-123", "status": "executing"},
+                _incident(
+                    status=IncidentStatus.PENDING_APPROVAL,
+                    workflow_cycle_count=1,
+                    remediation=IncidentRemediation(
+                        plan_step_id="step-plan",
+                        status=RemediationStatus.PROPOSED,
+                    ),
+                ),
+                _incident(status=IncidentStatus.EXECUTING),
             ]
         ),
     )
@@ -986,7 +985,7 @@ def test_approve_remediation_plan_commits_transaction_before_enqueue(stub_config
         config=stub_config,
     )
 
-    assert result["status"] == "executing"
+    assert result.status is IncidentStatus.EXECUTING
     assert [entry[0] for entry in call_order] == ["transact", "enqueue"]
     transact_items = call_order[0][1]
     assert len(transact_items) == 4
@@ -1002,18 +1001,14 @@ def test_reject_remediation_plan_escalates_incident(monkeypatch):
         "get_incident_detail",
         Mock(
             side_effect=[
-                {
-                    "incident_id": "inc-123",
-                    "status": "pending_approval",
-                    "remediation": {
-                        "plan_step_id": "step-plan",
-                        "status": RemediationStatus.PROPOSED.value,
-                    },
-                },
-                {
-                    "incident_id": "inc-123",
-                    "status": "escalated",
-                },
+                _incident(
+                    status=IncidentStatus.PENDING_APPROVAL,
+                    remediation=IncidentRemediation(
+                        plan_step_id="step-plan",
+                        status=RemediationStatus.PROPOSED,
+                    ),
+                ),
+                _incident(status=IncidentStatus.ESCALATED),
             ]
         ),
     )
@@ -1030,5 +1025,5 @@ def test_reject_remediation_plan_escalates_incident(monkeypatch):
         user={"sub": "user-123"},
     )
 
-    assert result["status"] == "escalated"
+    assert result.status is IncidentStatus.ESCALATED
     transact.assert_called_once()

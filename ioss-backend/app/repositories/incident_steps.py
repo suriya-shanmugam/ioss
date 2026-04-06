@@ -4,6 +4,7 @@ from typing import Any
 
 from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
+from ioss_common.workflow import AgentResultErrorPayload, StepInputPayload, StepResultPayload
 from pydantic import BaseModel
 
 from app.db.dynamo import get_incident_steps_table
@@ -26,6 +27,12 @@ def _serialize_payload(value: Any) -> Any:
     return value
 
 
+def _serialize_step_item(item: IncidentStep | dict[str, Any]) -> dict[str, Any]:
+    if isinstance(item, IncidentStep):
+        return item.model_dump(mode="json", exclude_none=True)
+    return item
+
+
 def build_incident_step_item(
     incident_id: str,
     *,
@@ -33,13 +40,13 @@ def build_incident_step_item(
     kind: IncidentStepKind = IncidentStepKind.ANALYSIS,
     actor_type: IncidentStepActorType = IncidentStepActorType.AGENT,
     state: IncidentStepState = IncidentStepState.PENDING,
-    input_payload: Any | None = None,
+    input_payload: StepInputPayload | dict[str, Any] | None = None,
     payload: dict[str, Any] | None = None,
     max_attempts: int = 3,
     attempt: int | None = None,
     next_run_at: str | None = None,
-    result_payload: Any | None = None,
-    error_payload: Any | None = None,
+    result_payload: StepResultPayload | dict[str, Any] | None = None,
+    error_payload: AgentResultErrorPayload | dict[str, Any] | None = None,
     claimed_until: str | None = None,
     dispatch_id: str | None = None,
     worker_message_id: str | None = None,
@@ -81,7 +88,7 @@ def create_incident_step(
     kind: IncidentStepKind = IncidentStepKind.ANALYSIS,
     actor_type: IncidentStepActorType = IncidentStepActorType.AGENT,
     state: IncidentStepState = IncidentStepState.PENDING,
-    input_payload: Any | None = None,
+    input_payload: StepInputPayload | dict[str, Any] | None = None,
     payload: dict[str, Any] | None = None,
     max_attempts: int = 3,
 ) -> str:
@@ -100,8 +107,8 @@ def create_incident_step(
     return step_id
 
 
-def put_incident_step_item(item: dict[str, Any]) -> None:
-    get_incident_steps_table().put_item(Item=item)
+def put_incident_step_item(item: IncidentStep | dict[str, Any]) -> None:
+    get_incident_steps_table().put_item(Item=_serialize_step_item(item))
 
 
 def get_incident_step(step_id: str) -> IncidentStep | None:
@@ -173,8 +180,8 @@ def update_incident_step(
     state: str | IncidentStepState | None = None,
     attempt: int | None = None,
     next_run_at: str | None = None,
-    result_payload: Any | None = None,
-    error_payload: Any | None = None,
+    result_payload: StepResultPayload | dict[str, Any] | None = None,
+    error_payload: AgentResultErrorPayload | dict[str, Any] | None = None,
     claimed_until: str | None = None,
     dispatch_id: str | None = None,
     worker_message_id: str | None = None,
@@ -182,7 +189,7 @@ def update_incident_step(
     clear_claimed_until: bool = False,
     clear_error_payload: bool = False,
     condition_expression=None,
-):
+) -> None:
     updates: list[str] = ["updated_at = :updated_at"]
     removes: list[str] = []
     values: dict[str, Any] = {":updated_at": _now_iso()}
@@ -243,7 +250,7 @@ def update_incident_step(
     if condition_expression is not None:
         kwargs["ConditionExpression"] = condition_expression
 
-    return get_incident_steps_table().update_item(**kwargs)
+    get_incident_steps_table().update_item(**kwargs)
 
 
 def _conditional_step_update(
@@ -253,8 +260,8 @@ def _conditional_step_update(
     state: str | IncidentStepState | None = None,
     attempt: int | None = None,
     next_run_at: str | None = None,
-    result_payload: Any | None = None,
-    error_payload: Any | None = None,
+    result_payload: StepResultPayload | dict[str, Any] | None = None,
+    error_payload: AgentResultErrorPayload | dict[str, Any] | None = None,
     claimed_until: str | None = None,
     dispatch_id: str | None = None,
     worker_message_id: str | None = None,

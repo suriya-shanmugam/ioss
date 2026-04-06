@@ -2,7 +2,7 @@ from unittest.mock import Mock
 
 from ioss_common.workflow import IncidentStatus
 
-from app.models import IncidentStep, IncidentStepState
+from app.models import IncidentDetail, IncidentStep, IncidentStepState
 from app.services import agent_scheduler_service
 
 
@@ -25,6 +25,20 @@ def _step(
     )
 
 
+def _incident(
+    *, incident_id: str = "inc-123", status: IncidentStatus = IncidentStatus.ANALYZING
+) -> IncidentDetail:
+    return IncidentDetail(
+        incident_id=incident_id,
+        created_at="2026-04-03T18:00:00Z",
+        status=status,
+        alert_name="HighCPUUsage",
+        severity="critical",
+        grafana_metadata={"labels": {}, "annotations": {}},
+        steps=[],
+    )
+
+
 def test_process_due_steps_once_requeues_due_retry_step(stub_config, monkeypatch):
     monkeypatch.setattr(
         agent_scheduler_service,
@@ -35,7 +49,7 @@ def test_process_due_steps_once_requeues_due_retry_step(stub_config, monkeypatch
     monkeypatch.setattr(
         agent_scheduler_service,
         "get_incident_detail",
-        Mock(return_value={"incident_id": "inc-123", "status": "analyzing"}),
+        Mock(return_value=_incident(status=IncidentStatus.ANALYZING)),
     )
     queue_existing = Mock()
     update_incident = Mock()
@@ -68,7 +82,7 @@ def test_process_due_steps_once_cancels_terminal_incident_steps(stub_config, mon
     monkeypatch.setattr(
         agent_scheduler_service,
         "get_incident_detail",
-        Mock(return_value={"incident_id": "inc-123", "status": "resolved"}),
+        Mock(return_value=_incident(status=IncidentStatus.RESOLVED)),
     )
     update_step = Mock()
     monkeypatch.setattr(agent_scheduler_service, "update_incident_step", update_step)
@@ -94,7 +108,7 @@ def test_process_due_steps_once_escalates_stale_in_progress_step(stub_config, mo
     monkeypatch.setattr(
         agent_scheduler_service,
         "get_incident_detail",
-        Mock(return_value={"incident_id": "inc-123", "status": "executing"}),
+        Mock(return_value=_incident(status=IncidentStatus.EXECUTING)),
     )
     update_step = Mock()
     update_incident = Mock()
