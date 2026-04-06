@@ -166,7 +166,6 @@ def _runnable_step(
         "error_payload": None,
         "claimed_until": None,
         "dispatch_id": None,
-        "worker_message_id": None,
         "created_at": _iso(created_at),
         "updated_at": _iso(created_at + timedelta(minutes=1)),
     }
@@ -193,7 +192,6 @@ def _runnable_step(
                 "result_payload": result_payload if is_final_attempt and result_status else None,
                 "error_payload": None,
                 "worker_id": "seed-worker",
-                "worker_message_id": f"msg-{uuid.uuid4().hex[:8]}",
                 "claimed_until": _iso(attempt_created + timedelta(minutes=5)),
                 "started_at": _iso(attempt_created),
                 "finished_at": _iso(attempt_created + timedelta(seconds=20))
@@ -205,7 +203,6 @@ def _runnable_step(
         )
         if is_final_attempt:
             step["dispatch_id"] = dispatch_id
-            step["worker_message_id"] = attempts[-1]["worker_message_id"]
             step["claimed_until"] = attempts[-1]["claimed_until"]
 
     return step, attempts
@@ -234,7 +231,6 @@ def _history_step(
         "error_payload": None,
         "claimed_until": None,
         "dispatch_id": None,
-        "worker_message_id": None,
         "created_at": _iso(created_at),
         "updated_at": _iso(created_at),
     }

@@ -49,7 +49,6 @@ def build_incident_step_item(
     error_payload: AgentResultErrorPayload | dict[str, Any] | None = None,
     claimed_until: str | None = None,
     dispatch_id: str | None = None,
-    worker_message_id: str | None = None,
     created_at: str | None = None,
     updated_at: str | None = None,
 ) -> dict[str, Any]:
@@ -76,7 +75,6 @@ def build_incident_step_item(
         "error_payload": _serialize_payload(error_payload) if error_payload is not None else None,
         "claimed_until": claimed_until,
         "dispatch_id": dispatch_id,
-        "worker_message_id": worker_message_id,
         "created_at": created_timestamp,
         "updated_at": updated_timestamp,
     }
@@ -184,7 +182,6 @@ def update_incident_step(
     error_payload: AgentResultErrorPayload | dict[str, Any] | None = None,
     claimed_until: str | None = None,
     dispatch_id: str | None = None,
-    worker_message_id: str | None = None,
     clear_next_run_at: bool = False,
     clear_claimed_until: bool = False,
     clear_error_payload: bool = False,
@@ -224,10 +221,6 @@ def update_incident_step(
         updates.append("dispatch_id = :dispatch_id")
         values[":dispatch_id"] = dispatch_id
 
-    if worker_message_id is not None:
-        updates.append("worker_message_id = :worker_message_id")
-        values[":worker_message_id"] = worker_message_id
-
     if clear_next_run_at:
         removes.append("next_run_at")
 
@@ -264,7 +257,6 @@ def _conditional_step_update(
     error_payload: AgentResultErrorPayload | dict[str, Any] | None = None,
     claimed_until: str | None = None,
     dispatch_id: str | None = None,
-    worker_message_id: str | None = None,
     clear_next_run_at: bool = False,
     clear_claimed_until: bool = False,
     clear_error_payload: bool = False,
@@ -279,7 +271,6 @@ def _conditional_step_update(
             error_payload=error_payload,
             claimed_until=claimed_until,
             dispatch_id=dispatch_id,
-            worker_message_id=worker_message_id,
             clear_next_run_at=clear_next_run_at,
             clear_claimed_until=clear_claimed_until,
             clear_error_payload=clear_error_payload,

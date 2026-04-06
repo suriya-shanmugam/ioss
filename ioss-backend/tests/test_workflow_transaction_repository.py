@@ -31,7 +31,6 @@ def test_mark_step_and_attempt_dispatched_writes_transaction(monkeypatch):
         attempt=1,
         dispatch_id="dispatch-123",
         claimed_until="lease-123",
-        worker_message_id="msg-123",
         expected_states=(IncidentStepState.PENDING,),
     )
 

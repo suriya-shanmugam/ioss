@@ -65,7 +65,6 @@ class IncidentStep(BaseModel):
     error_payload: AgentResultErrorPayload | None = None
     claimed_until: str | None = None
     dispatch_id: str | None = None
-    worker_message_id: str | None = None
     created_at: str
     updated_at: str | None = None
     attempts: list[IncidentStepAttempt] = Field(default_factory=list)
@@ -127,7 +126,6 @@ class IncidentStepAttempt(BaseModel):
     result_payload: StepResultPayload | None = None
     error_payload: AgentResultErrorPayload | None = None
     worker_id: str | None = None
-    worker_message_id: str | None = None
     claimed_until: str | None = None
     started_at: str | None = None
     finished_at: str | None = None

@@ -38,7 +38,6 @@ def build_incident_step_attempt_item(
     result_payload: StepResultPayload | dict[str, Any] | None = None,
     error_payload: AgentResultErrorPayload | dict[str, Any] | None = None,
     worker_id: str | None = None,
-    worker_message_id: str | None = None,
     claimed_until: str | None = None,
     started_at: str | None = None,
     finished_at: str | None = None,
@@ -59,7 +58,6 @@ def build_incident_step_attempt_item(
         "result_payload": _serialize_payload(result_payload),
         "error_payload": _serialize_payload(error_payload),
         "worker_id": worker_id,
-        "worker_message_id": worker_message_id,
         "claimed_until": claimed_until,
         "started_at": started_at,
         "finished_at": finished_at,
@@ -81,7 +79,6 @@ def create_incident_step_attempt(
     result_payload: StepResultPayload | dict[str, Any] | None = None,
     error_payload: AgentResultErrorPayload | dict[str, Any] | None = None,
     worker_id: str | None = None,
-    worker_message_id: str | None = None,
     claimed_until: str | None = None,
     started_at: str | None = None,
     finished_at: str | None = None,
@@ -98,7 +95,6 @@ def create_incident_step_attempt(
         result_payload=result_payload,
         error_payload=error_payload,
         worker_id=worker_id,
-        worker_message_id=worker_message_id,
         claimed_until=claimed_until,
         started_at=started_at,
         finished_at=finished_at,
@@ -138,7 +134,6 @@ def update_incident_step_attempt(
     result_payload: StepResultPayload | dict[str, Any] | None = None,
     error_payload: AgentResultErrorPayload | dict[str, Any] | None = None,
     worker_id: str | None = None,
-    worker_message_id: str | None = None,
     claimed_until: str | None = None,
     started_at: str | None = None,
     finished_at: str | None = None,
@@ -169,10 +164,6 @@ def update_incident_step_attempt(
     if worker_id is not None:
         updates.append("worker_id = :worker_id")
         values[":worker_id"] = worker_id
-
-    if worker_message_id is not None:
-        updates.append("worker_message_id = :worker_message_id")
-        values[":worker_message_id"] = worker_message_id
 
     if claimed_until is not None:
         updates.append("claimed_until = :claimed_until")

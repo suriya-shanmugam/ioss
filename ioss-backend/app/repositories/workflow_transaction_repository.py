@@ -117,7 +117,6 @@ def _build_queued_step_artifacts(
         workflow_status=status.value,
         step_state=IncidentStepState.QUEUED,
         input_payload=serialized_input_payload,
-        worker_message_id=None,
         claimed_until=lease_until,
         created_at=created_at,
         updated_at=created_at,
@@ -312,7 +311,6 @@ def _build_mark_step_and_attempt_dispatched_transact_items(
     attempt: int,
     dispatch_id: str,
     claimed_until: str,
-    worker_message_id: str | None,
     expected_states: tuple[IncidentStepState, ...],
 ) -> list[dict[str, Any]]:
     if step.input_payload is None:
@@ -339,10 +337,6 @@ def _build_mark_step_and_attempt_dispatched_transact_items(
         ":dispatch_id": dispatch_id,
         ":claimed_until": claimed_until,
     }
-    if worker_message_id is not None:
-        update_expression += ", #worker_message_id = :worker_message_id"
-        expression_attribute_names["#worker_message_id"] = "worker_message_id"
-        expression_attribute_values[":worker_message_id"] = worker_message_id
     if step.next_run_at is not None:
         update_expression += " REMOVE #next_run_at"
         expression_attribute_names["#next_run_at"] = "next_run_at"
@@ -379,7 +373,6 @@ def _build_mark_step_and_attempt_dispatched_transact_items(
                         "result_payload": None,
                         "error_payload": None,
                         "worker_id": None,
-                        "worker_message_id": worker_message_id,
                         "claimed_until": claimed_until,
                         "started_at": None,
                         "finished_at": None,
@@ -405,7 +398,6 @@ def mark_step_and_attempt_dispatched(
     attempt: int,
     dispatch_id: str,
     claimed_until: str,
-    worker_message_id: str | None,
     expected_states: tuple[IncidentStepState, ...],
 ) -> bool:
     transact_items = _build_mark_step_and_attempt_dispatched_transact_items(
@@ -415,7 +407,6 @@ def mark_step_and_attempt_dispatched(
         attempt=attempt,
         dispatch_id=dispatch_id,
         claimed_until=claimed_until,
-        worker_message_id=worker_message_id,
         expected_states=expected_states,
     )
     return _transact_write_items(transact_items)

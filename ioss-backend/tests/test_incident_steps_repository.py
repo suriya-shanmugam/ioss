@@ -43,7 +43,6 @@ def test_get_incident_step_returns_item(monkeypatch):
             "error_payload": None,
             "claimed_until": None,
             "dispatch_id": None,
-            "worker_message_id": None,
             "created_at": "2026-04-03T18:00:00Z",
             "updated_at": "2026-04-03T18:00:00Z",
         }
@@ -62,7 +61,6 @@ def test_get_incident_step_returns_item(monkeypatch):
         error_payload=None,
         claimed_until=None,
         dispatch_id=None,
-        worker_message_id=None,
         created_at="2026-04-03T18:00:00Z",
         updated_at="2026-04-03T18:00:00Z",
     )
@@ -120,7 +118,6 @@ def test_list_incident_steps_returns_sorted_steps(monkeypatch):
                 "error_payload": None,
                 "claimed_until": None,
                 "dispatch_id": None,
-                "worker_message_id": None,
                 "created_at": "2026-04-03T18:05:00Z",
                 "updated_at": "2026-04-03T18:05:00Z",
             },
@@ -136,7 +133,6 @@ def test_list_incident_steps_returns_sorted_steps(monkeypatch):
                 "error_payload": None,
                 "claimed_until": None,
                 "dispatch_id": None,
-                "worker_message_id": None,
                 "created_at": "2026-04-03T18:00:00Z",
                 "updated_at": "2026-04-03T18:00:00Z",
             },

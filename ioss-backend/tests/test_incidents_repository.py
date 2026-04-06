@@ -212,7 +212,6 @@ def test_get_incident_detail_includes_steps(monkeypatch):
                     error_payload=None,
                     claimed_until=None,
                     dispatch_id=None,
-                    worker_message_id=None,
                     created_at="2026-04-03T18:00:00Z",
                     updated_at="2026-04-03T18:00:00Z",
                 )
@@ -232,7 +231,6 @@ def test_get_incident_detail_includes_steps(monkeypatch):
                     workflow_status=IncidentStatus.ANALYZING,
                     step_state=IncidentStepState.QUEUED,
                     input_payload={"status": "analyzing", "alert": {"receiver": "grafana"}},
-                    worker_message_id="msg-123",
                     claimed_until="2026-04-03T18:03:00Z",
                     created_at="2026-04-03T18:00:00Z",
                     updated_at="2026-04-03T18:00:00Z",
