@@ -45,7 +45,6 @@ docker-compose up -d --build
 This starts:
 - **LocalStack** (DynamoDB) on port `4566`
 - **IOSS Backend** on port `8000`
-- **Init container** to create DynamoDB table
 
 ### Option 2: Local Development
 
@@ -62,8 +61,7 @@ pip install -r requirements.txt
 cp env.example .env
 # Edit .env with your settings
 
-# 4. Create DynamoDB table
-python create_table.py
+# 4. Provision DynamoDB tables using Terraform or your infrastructure workflow
 
 # 5. Run the application
 python run.py
@@ -109,7 +107,6 @@ ioss_backend/
 │   └── services/
 │       ├── incident_service.py # DynamoDB CRUD operations
 │       └── analysis_service.py # Agent service integration
-├── create_table.py             # DynamoDB table provisioning
 ├── run.py                      # Application entry point
 ├── Dockerfile                  # Multi-stage Docker build
 ├── docker-compose.yml          # Local dev with LocalStack

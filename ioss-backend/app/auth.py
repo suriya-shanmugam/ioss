@@ -7,6 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import InvalidTokenError, PyJWKClient
 
 from app.config import settings
+from app.models import AuthenticatedUser
 
 bearer_scheme = HTTPBearer(auto_error=True)
 
@@ -66,11 +67,13 @@ def get_jwt_verifier() -> CognitoJWTVerifier:
 
 def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
-) -> Dict[str, Any]:
+) -> AuthenticatedUser:
     verifier = get_jwt_verifier()
 
     try:
-        return verifier.verify_access_token(credentials.credentials)
+        return AuthenticatedUser.model_validate(
+            verifier.verify_access_token(credentials.credentials)
+        )
     except HTTPException:
         raise
     except InvalidTokenError as exc:

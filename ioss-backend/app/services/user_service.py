@@ -1,57 +1,74 @@
 from datetime import datetime, timezone
-from typing import Any, Dict
 
-from app.db.dynamo import get_users_table
-from app.models.schemas import UpdateUserProfileRequest
+from app.models import AuthenticatedUser, UpdateUserProfileRequest, UserProfile
+from app.repositories.users import (
+    build_default_user_profile,
+    get_user_profile_item,
+    put_user_profile_item,
+)
 
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def build_default_user_profile(claims: Dict[str, Any]) -> Dict[str, Any]:
-    now = _now_iso()
-    return {
-        "user_id": claims["sub"],
-        "email": claims.get("email", ""),
-        "display_name": claims.get("name", ""),
-        "phone_number": None,
-        "sms_opt_in": False,
-        "email_opt_in": False,
-        "created_at": now,
-        "updated_at": now,
-    }
+def get_user_profile(actor: AuthenticatedUser) -> UserProfile:
+    if not actor.sub:
+        raise ValueError("AuthenticatedUser.sub is required")
 
-
-def get_user_profile(claims: Dict[str, Any]) -> Dict[str, Any]:
-    users_table = get_users_table()
-    response = users_table.get_item(Key={"user_id": claims["sub"]})
-    item = response.get("Item")
+    item = get_user_profile_item(actor.sub)
 
     if item:
         return item
 
-    return build_default_user_profile(claims)
+    return build_default_user_profile(actor)
 
 
-def upsert_user_profile(
-    claims: Dict[str, Any], payload: UpdateUserProfileRequest
-) -> Dict[str, Any]:
-    users_table = get_users_table()
-    existing_profile = get_user_profile(claims)
+def upsert_user_profile(actor: AuthenticatedUser, payload: UpdateUserProfileRequest) -> UserProfile:
+    if not actor.sub:
+        raise ValueError("AuthenticatedUser.sub is required")
+
+    existing_profile = get_user_profile(actor)
     timestamp = _now_iso()
+    provided_fields = payload.model_fields_set
 
-    profile = {
-        "user_id": claims["sub"],
-        "email": payload.email or claims.get("email", existing_profile.get("email", "")),
-        "display_name": payload.display_name
-        or claims.get("name", existing_profile.get("display_name", "")),
-        "phone_number": payload.phone_number,
-        "sms_opt_in": payload.sms_opt_in,
-        "email_opt_in": payload.email_opt_in,
-        "created_at": existing_profile.get("created_at", timestamp),
-        "updated_at": timestamp,
-    }
+    email = existing_profile.email
+    if "email" in provided_fields:
+        email = payload.email or ""
+    elif actor.email:
+        email = actor.email
 
-    users_table.put_item(Item=profile)
+    display_name = existing_profile.display_name
+    if "display_name" in provided_fields:
+        display_name = payload.display_name or ""
+    elif actor.name:
+        display_name = actor.name
+
+    phone_number = existing_profile.phone_number
+    if "phone_number" in provided_fields:
+        phone_number = payload.phone_number
+
+    sms_opt_in = existing_profile.sms_opt_in
+    if "sms_opt_in" in provided_fields:
+        sms_opt_in = bool(payload.sms_opt_in)
+
+    email_opt_in = existing_profile.email_opt_in
+    if "email_opt_in" in provided_fields:
+        email_opt_in = bool(payload.email_opt_in)
+
+    if sms_opt_in and not phone_number:
+        raise ValueError("phone_number is required when sms_opt_in is enabled")
+
+    profile = UserProfile(
+        user_id=actor.sub,
+        email=email,
+        display_name=display_name,
+        phone_number=phone_number,
+        sms_opt_in=sms_opt_in,
+        email_opt_in=email_opt_in,
+        created_at=existing_profile.created_at or timestamp,
+        updated_at=timestamp,
+    )
+
+    put_user_profile_item(profile)
     return profile

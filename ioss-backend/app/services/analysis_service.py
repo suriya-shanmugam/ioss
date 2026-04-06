@@ -4,8 +4,8 @@ import httpx
 from ioss_common.workflow import IncidentStatus
 
 from app.config import settings
-from app.models.schemas import GrafanaWebhook
-from app.services.incident_service import update_incident_analysis
+from app.models import AgentServiceResponse, GrafanaWebhook
+from app.repositories.incidents import update_incident_analysis
 
 logger = logging.getLogger(__name__)
 
@@ -57,15 +57,14 @@ async def call_agent_service(
             )
             response.raise_for_status()
 
-            result = response.json()
+            result = AgentServiceResponse.model_validate(response.json())
             logger.info(
                 "Received agent service response incident_id=%s response=%s", incident_id, result
             )
 
-            # Extract data from agent response
-            insights = result.get("insights", [])
-            actions = result.get("actions", [])
-            resolution_summary = result.get("resolution_summary", "")
+            insights = result.insights
+            actions = result.actions
+            resolution_summary = result.resolution_summary
 
             # Map the legacy one-shot agent call onto the new incident lifecycle.
             if actions or resolution_summary:

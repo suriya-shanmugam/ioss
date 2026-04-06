@@ -2,6 +2,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from app.models import IncidentDetail
 from app.services import notification_service
 
 
@@ -11,8 +12,9 @@ def test_get_incident_skip_reason_for_missing_incident():
 
 def test_get_incident_skip_reason_for_resolved_incident(sample_incident):
     sample_incident["status"] = "resolved"
+    incident = IncidentDetail.model_validate({**sample_incident, "steps": []})
 
-    assert notification_service._get_incident_skip_reason("inc-123", sample_incident) == "resolved"
+    assert notification_service._get_incident_skip_reason("inc-123", incident) == "resolved"
 
 
 def test_send_incident_notifications_sends_to_each_recipient(
@@ -33,9 +35,8 @@ def test_process_leased_incident_email_notification_completes_when_resolved_afte
     sample_incident, stub_config, monkeypatch
 ):
     sample_incident["status"] = "resolved"
-    monkeypatch.setattr(
-        notification_service, "get_incident_detail", Mock(return_value=sample_incident)
-    )
+    incident = IncidentDetail.model_validate({**sample_incident, "steps": []})
+    monkeypatch.setattr(notification_service, "get_incident_detail", Mock(return_value=incident))
     complete = Mock()
     monkeypatch.setattr(notification_service, "complete_incident_email_notification", complete)
 
@@ -50,9 +51,8 @@ def test_process_leased_incident_email_notification_completes_when_resolved_afte
 def test_process_leased_incident_email_notification_sends_and_completes(
     sample_incident, stub_config, monkeypatch
 ):
-    monkeypatch.setattr(
-        notification_service, "get_incident_detail", Mock(return_value=sample_incident)
-    )
+    incident = IncidentDetail.model_validate({**sample_incident, "steps": []})
+    monkeypatch.setattr(notification_service, "get_incident_detail", Mock(return_value=incident))
     monkeypatch.setattr(
         notification_service,
         "list_email_notification_recipients",
@@ -93,9 +93,8 @@ def test_process_incident_email_notification_returns_missing(stub_config, monkey
 def test_process_incident_email_notification_returns_already_processed(
     sample_incident, stub_config, monkeypatch
 ):
-    monkeypatch.setattr(
-        notification_service, "get_incident_detail", Mock(return_value=sample_incident)
-    )
+    incident = IncidentDetail.model_validate({**sample_incident, "steps": []})
+    monkeypatch.setattr(notification_service, "get_incident_detail", Mock(return_value=incident))
     monkeypatch.setattr(
         notification_service, "acquire_incident_email_notification_lease", Mock(return_value=False)
     )
@@ -110,9 +109,8 @@ def test_process_incident_email_notification_returns_already_processed(
 def test_process_incident_email_notification_releases_lease_on_error(
     sample_incident, stub_config, monkeypatch
 ):
-    monkeypatch.setattr(
-        notification_service, "get_incident_detail", Mock(return_value=sample_incident)
-    )
+    incident = IncidentDetail.model_validate({**sample_incident, "steps": []})
+    monkeypatch.setattr(notification_service, "get_incident_detail", Mock(return_value=incident))
     monkeypatch.setattr(
         notification_service, "acquire_incident_email_notification_lease", Mock(return_value=True)
     )

@@ -57,7 +57,11 @@ function IncidentDashboard({ route, onNavigate }) {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <Header activeView={route.view} onViewChange={onNavigate} />
+      <Header
+        activeView={route.view}
+        onViewChange={onNavigate}
+        onSeedSuccess={refetch}
+      />
 
       {route.view === 'settings' ? (
         <ProfileSettingsPage />

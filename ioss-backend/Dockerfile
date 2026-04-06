@@ -30,7 +30,6 @@ ENV PATH="/opt/venv/bin:$PATH"
 # Copy application code
 COPY ioss-backend/app/ ./app/
 COPY ioss-backend/run.py .
-COPY ioss-backend/create_table.py .
 COPY ioss-common/ioss_common/ ./ioss_common/
 
 # Create non-root user for security

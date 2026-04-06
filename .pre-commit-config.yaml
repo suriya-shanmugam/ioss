@@ -11,6 +11,12 @@ repos:
         files: ^(k8s_outage_orchestrator|ioss-agent|ioss-backend)/.*\.py$
   - repo: local
     hooks:
+      - id: ty-check-backend
+        name: ty-check-backend
+        entry: bash -lc 'uvx --from ty --with-requirements ioss-backend/requirements.txt ty check'
+        language: system
+        pass_filenames: false
+        files: ^ioss-backend/app/.*\.py$
       - id: terraform-fmt
         name: terraform-fmt
         entry: terraform fmt -recursive terraform

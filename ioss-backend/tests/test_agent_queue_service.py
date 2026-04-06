@@ -18,6 +18,7 @@ def test_enqueue_agent_work_requires_queue_url(stub_config, monkeypatch):
             IncidentStatus.ANALYZING,
             attempt=1,
             dispatch_id="dispatch-123",
+            input_payload={"status": "analyzing", "alert": {"receiver": "grafana"}},
             config=stub_config,
         )
 

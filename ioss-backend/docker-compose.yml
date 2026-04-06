@@ -54,24 +54,5 @@ services:
       retries: 3
       start_period: 10s
 
-  # Init container to create DynamoDB table
-  init-dynamodb:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: ioss-init-dynamodb
-    environment:
-      - AWS_REGION=us-east-1
-      - DYNAMODB_TABLE_NAME=Incidents
-      - INCIDENT_STEPS_TABLE_NAME=IncidentSteps
-      - INCIDENT_STEP_ATTEMPTS_TABLE_NAME=IncidentStepAttempts
-      - DYNAMODB_ENDPOINT_URL=http://localstack:4566
-      - AWS_ACCESS_KEY_ID=test
-      - AWS_SECRET_ACCESS_KEY=test
-    command: python create_table.py
-    depends_on:
-      localstack:
-        condition: service_healthy
-
 volumes:
   localstack_data:

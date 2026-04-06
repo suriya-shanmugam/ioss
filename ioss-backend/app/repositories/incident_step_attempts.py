@@ -2,10 +2,11 @@ from datetime import datetime, timezone
 from typing import Any
 
 from boto3.dynamodb.conditions import Key
+from ioss_common.workflow import AgentResultErrorPayload, StepInputPayload, StepResultPayload
 from pydantic import BaseModel
 
 from app.db.dynamo import get_incident_step_attempts_table
-from app.models.schemas import IncidentStepAttempt, IncidentStepState
+from app.models import IncidentStepAttempt, IncidentStepState
 
 
 def _now_iso() -> str:
@@ -18,7 +19,13 @@ def _serialize_payload(value: Any) -> Any:
     return value
 
 
-def create_incident_step_attempt(
+def _serialize_attempt_item(item: IncidentStepAttempt | dict[str, Any]) -> dict[str, Any]:
+    if isinstance(item, IncidentStepAttempt):
+        return item.model_dump(mode="json", exclude_none=True)
+    return item
+
+
+def build_incident_step_attempt_item(
     *,
     step_id: str,
     attempt: int,
@@ -26,18 +33,20 @@ def create_incident_step_attempt(
     dispatch_id: str,
     workflow_status: str,
     step_state: str | IncidentStepState,
-    input_payload: Any,
+    input_payload: StepInputPayload | dict[str, Any],
     result_status: str | None = None,
-    result_payload: Any | None = None,
-    error_payload: Any | None = None,
+    result_payload: StepResultPayload | dict[str, Any] | None = None,
+    error_payload: AgentResultErrorPayload | dict[str, Any] | None = None,
     worker_id: str | None = None,
-    worker_message_id: str | None = None,
     claimed_until: str | None = None,
     started_at: str | None = None,
     finished_at: str | None = None,
-) -> None:
-    now = _now_iso()
-    item = {
+    created_at: str | None = None,
+    updated_at: str | None = None,
+) -> dict[str, Any]:
+    created_timestamp = created_at or _now_iso()
+    updated_timestamp = updated_at or created_timestamp
+    return {
         "step_id": step_id,
         "attempt": attempt,
         "incident_id": incident_id,
@@ -49,14 +58,52 @@ def create_incident_step_attempt(
         "result_payload": _serialize_payload(result_payload),
         "error_payload": _serialize_payload(error_payload),
         "worker_id": worker_id,
-        "worker_message_id": worker_message_id,
         "claimed_until": claimed_until,
         "started_at": started_at,
         "finished_at": finished_at,
-        "created_at": now,
-        "updated_at": now,
+        "created_at": created_timestamp,
+        "updated_at": updated_timestamp,
     }
+
+
+def create_incident_step_attempt(
+    *,
+    step_id: str,
+    attempt: int,
+    incident_id: str,
+    dispatch_id: str,
+    workflow_status: str,
+    step_state: str | IncidentStepState,
+    input_payload: StepInputPayload | dict[str, Any],
+    result_status: str | None = None,
+    result_payload: StepResultPayload | dict[str, Any] | None = None,
+    error_payload: AgentResultErrorPayload | dict[str, Any] | None = None,
+    worker_id: str | None = None,
+    claimed_until: str | None = None,
+    started_at: str | None = None,
+    finished_at: str | None = None,
+) -> None:
+    item = build_incident_step_attempt_item(
+        step_id=step_id,
+        attempt=attempt,
+        incident_id=incident_id,
+        dispatch_id=dispatch_id,
+        workflow_status=workflow_status,
+        step_state=step_state,
+        input_payload=input_payload,
+        result_status=result_status,
+        result_payload=result_payload,
+        error_payload=error_payload,
+        worker_id=worker_id,
+        claimed_until=claimed_until,
+        started_at=started_at,
+        finished_at=finished_at,
+    )
     get_incident_step_attempts_table().put_item(Item=item)
+
+
+def put_incident_step_attempt_item(item: IncidentStepAttempt | dict[str, Any]) -> None:
+    get_incident_step_attempts_table().put_item(Item=_serialize_attempt_item(item))
 
 
 def get_incident_step_attempt(step_id: str, attempt: int) -> IncidentStepAttempt | None:
@@ -78,16 +125,25 @@ def list_incident_step_attempts(step_id: str) -> list[IncidentStepAttempt]:
     return [IncidentStepAttempt.model_validate(item) for item in items]
 
 
+def list_incident_step_attempts_for_incident(incident_id: str) -> list[IncidentStepAttempt]:
+    response = get_incident_step_attempts_table().query(
+        IndexName="IncidentIdIndex",
+        KeyConditionExpression=Key("incident_id").eq(incident_id),
+        ScanIndexForward=True,
+    )
+    items = response.get("Items", [])
+    return [IncidentStepAttempt.model_validate(item) for item in items]
+
+
 def update_incident_step_attempt(
     step_id: str,
     attempt: int,
     *,
     step_state: str | IncidentStepState | None = None,
     result_status: str | None = None,
-    result_payload: Any | None = None,
-    error_payload: Any | None = None,
+    result_payload: StepResultPayload | dict[str, Any] | None = None,
+    error_payload: AgentResultErrorPayload | dict[str, Any] | None = None,
     worker_id: str | None = None,
-    worker_message_id: str | None = None,
     claimed_until: str | None = None,
     started_at: str | None = None,
     finished_at: str | None = None,
@@ -119,10 +175,6 @@ def update_incident_step_attempt(
         updates.append("worker_id = :worker_id")
         values[":worker_id"] = worker_id
 
-    if worker_message_id is not None:
-        updates.append("worker_message_id = :worker_message_id")
-        values[":worker_message_id"] = worker_message_id
-
     if claimed_until is not None:
         updates.append("claimed_until = :claimed_until")
         values[":claimed_until"] = claimed_until
@@ -147,3 +199,25 @@ def update_incident_step_attempt(
         ExpressionAttributeValues=values,
         ReturnValues="UPDATED_NEW",
     )
+
+
+def scan_all_incident_step_attempts() -> list[dict[str, Any]]:
+    table = get_incident_step_attempts_table()
+    response = table.scan()
+    items = response.get("Items", [])
+    while response.get("LastEvaluatedKey"):
+        response = table.scan(ExclusiveStartKey=response["LastEvaluatedKey"])
+        items.extend(response.get("Items", []))
+    return items
+
+
+def delete_incident_step_attempts(attempts: list[dict[str, Any]]) -> None:
+    with get_incident_step_attempts_table().batch_writer() as batch:
+        for attempt in attempts:
+            batch.delete_item(Key={"step_id": attempt["step_id"], "attempt": attempt["attempt"]})
+
+
+def put_incident_step_attempt_items(items: list[dict[str, Any]]) -> None:
+    with get_incident_step_attempts_table().batch_writer() as batch:
+        for item in items:
+            batch.put_item(Item=item)

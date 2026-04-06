@@ -21,7 +21,9 @@ class _Payload(BaseModel):
 
 def test_non_retryable_workflow_error_is_not_retryable():
     assert not is_retryable_error(
-        NonRetryableWorkflowError("execution stage requires analysis.execution_payload")
+        NonRetryableWorkflowError(
+            "execution stage requires analysis.remediation_plan.execution_payload"
+        )
     )
 
 

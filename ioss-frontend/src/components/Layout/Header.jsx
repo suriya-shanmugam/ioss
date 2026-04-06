@@ -1,14 +1,48 @@
-import React from 'react'
-import { AlertCircle } from 'lucide-react'
+import React, { useState } from 'react'
+import { AlertCircle, Database, Trash2 } from 'lucide-react'
 import { useAuth } from '../../auth/useAuth'
+import apiService from '../../services/api'
 
 const INCIDENTS_PATH = '/incidents'
 const SETTINGS_PATH = '/settings'
 
-const Header = ({ activeView, onViewChange }) => {
+const Header = ({ activeView, onViewChange, onSeedSuccess }) => {
   const { logout, user } = useAuth()
+  const [isSeeding, setIsSeeding] = useState(false)
+  const [isClearing, setIsClearing] = useState(false)
 
   const displayName = user?.name || user?.email || user?.username || 'Signed in'
+
+  const handleSeed = async () => {
+    try {
+      setIsSeeding(true)
+      await apiService.seedIncidents()
+      if (onSeedSuccess) {
+        await onSeedSuccess()
+      }
+    } finally {
+      setIsSeeding(false)
+    }
+  }
+
+  const handleClear = async () => {
+    const confirmed = window.confirm(
+      'Clear all incident, step, and attempt records from the database?'
+    )
+    if (!confirmed) {
+      return
+    }
+
+    try {
+      setIsClearing(true)
+      await apiService.clearIncidents()
+      if (onSeedSuccess) {
+        await onSeedSuccess()
+      }
+    } finally {
+      setIsClearing(false)
+    }
+  }
 
   return (
     <header className="bg-white border-b border-gray-200 sticky top-0 z-10 shadow-sm">
@@ -27,6 +61,26 @@ const Header = ({ activeView, onViewChange }) => {
           </div>
 
           <div className="flex items-center gap-3">
+            {activeView === 'incidents' && (
+              <>
+                <button
+                  onClick={handleSeed}
+                  disabled={isSeeding || isClearing}
+                  className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <Database size={16} />
+                  {isSeeding ? 'Seeding...' : 'Seed Data'}
+                </button>
+                <button
+                  onClick={handleClear}
+                  disabled={isSeeding || isClearing}
+                  className="inline-flex items-center gap-2 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-800 transition-colors hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <Trash2 size={16} />
+                  {isClearing ? 'Clearing...' : 'Clear Data'}
+                </button>
+              </>
+            )}
             <button
               onClick={() => onViewChange(INCIDENTS_PATH)}
               className={`rounded-lg px-3 py-2 text-sm font-medium transition-colors ${

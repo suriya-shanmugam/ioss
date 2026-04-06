@@ -2,30 +2,39 @@ import base64
 import json
 import logging
 import uuid
+from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 from ioss_common.workflow import IncidentStatus
 
 from app.db.dynamo import get_incidents_table
-from app.models.schemas import GrafanaWebhook
-from app.services.incident_step_attempt_service import list_incident_step_attempts
-from app.services.incident_step_service import list_incident_steps
+from app.models import (
+    ActionItem,
+    GrafanaWebhook,
+    IncidentDetail,
+    IncidentListResponse,
+    IncidentRemediation,
+    IncidentSummary,
+    InsightItem,
+)
+from app.repositories.incident_step_attempts import list_incident_step_attempts_for_incident
+from app.repositories.incident_steps import list_incident_steps
+from app.services.incident_lifecycle_state_machine import is_active_incident_status
 
 logger = logging.getLogger(__name__)
+DEDUP_CREATED_AT_WINDOW_SECONDS = 300
 
 
-# --- HELPER: Pagination Token Handling ---
-def encode_token(key: dict) -> str:
-    """Encodes DynamoDB LastEvaluatedKey to a base64 string"""
+def encode_token(key: dict[str, Any] | None) -> str | None:
     if not key:
         return None
     return base64.urlsafe_b64encode(json.dumps(key).encode()).decode()
 
 
-def decode_token(token: str) -> dict:
-    """Decodes base64 string back to DynamoDB Key"""
+def decode_token(token: str | None) -> dict[str, Any] | None:
     if not token:
         return None
     try:
@@ -46,25 +55,17 @@ def _lease_expiry_iso(lease_seconds: int) -> str:
     )
 
 
-ACTIVE_INCIDENT_STATUSES = {
-    IncidentStatus.NEW.value,
-    IncidentStatus.ANALYZING.value,
-    IncidentStatus.EXECUTING.value,
-    IncidentStatus.VERIFYING.value,
-}
-DEDUP_CREATED_AT_WINDOW_SECONDS = 300
-
-
 def _parse_iso8601(value: str | None) -> datetime | None:
     if not value:
         return None
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-# --- WRITE FUNCTIONS ---
 def create_incident_in_db(webhook: GrafanaWebhook) -> str:
     try:
         incidents_table = get_incidents_table()
+        if not webhook.alerts:
+            raise ValueError("Grafana webhook must include at least one alert")
         main_alert = webhook.alerts[0]
         incident_id = f"inc-{str(uuid.uuid4())[:8]}"
 
@@ -85,6 +86,7 @@ def create_incident_in_db(webhook: GrafanaWebhook) -> str:
             "insights": [],
             "actions": [],
             "resolution_summary": "",
+            "remediation": None,
         }
 
         incidents_table.put_item(Item=item)
@@ -92,21 +94,39 @@ def create_incident_in_db(webhook: GrafanaWebhook) -> str:
             "Created incident incident_id=%s status=%s", incident_id, IncidentStatus.NEW.value
         )
         return incident_id
-    except Exception as e:
-        logger.exception("Failed to create incident error=%s", e)
-        raise e
+    except Exception as exc:
+        logger.exception("Failed to create incident error=%s", exc)
+        raise
+
+
+def put_incident_item(item: dict[str, Any]) -> None:
+    get_incidents_table().put_item(Item=item)
+
+
+def _validate_incident_summary(item: dict[str, Any]) -> IncidentSummary:
+    return IncidentSummary.model_validate(item)
+
+
+def _serialize_insights(insights: Sequence[InsightItem | dict[str, Any]]) -> list[dict[str, Any]]:
+    return [InsightItem.model_validate(item).model_dump(mode="json") for item in insights]
+
+
+def _serialize_actions(actions: Sequence[ActionItem | dict[str, Any]]) -> list[dict[str, Any]]:
+    return [ActionItem.model_validate(item).model_dump(mode="json") for item in actions]
 
 
 def find_active_incident_by_fingerprint(
     fingerprint: str | None, incoming_created_at: str | None
-) -> dict | None:
+) -> IncidentSummary | None:
     if not fingerprint or not incoming_created_at:
         return None
 
     incidents_table = get_incidents_table()
     response = incidents_table.scan(
         FilterExpression=Attr("grafana_metadata.fingerprint").eq(fingerprint)
-        & Attr("status").is_in(list(ACTIVE_INCIDENT_STATUSES))
+        & Attr("status").is_in(
+            [status.value for status in IncidentStatus if is_active_incident_status(status)]
+        )
     )
     items = response.get("Items", [])
     if not items:
@@ -130,39 +150,38 @@ def find_active_incident_by_fingerprint(
     if not matching_items:
         return None
 
-    return max(
-        matching_items,
-        key=lambda item: item.get("updated_at") or item.get("created_at") or "",
+    return _validate_incident_summary(
+        max(
+            matching_items,
+            key=lambda item: item.get("updated_at") or item.get("created_at") or "",
+        )
     )
 
 
 def update_incident_analysis(
     incident_id: str,
-    new_insights: list,
-    new_actions: list,
+    new_insights: Sequence[InsightItem | dict[str, Any]],
+    new_actions: Sequence[ActionItem | dict[str, Any]],
     summary: str,
-    final_status: str | IncidentStatus,
-):
+    final_status: IncidentStatus,
+) -> None:
     try:
         incidents_table = get_incidents_table()
-        status_value = (
-            final_status.value if isinstance(final_status, IncidentStatus) else final_status
-        )
         response = incidents_table.update_item(
             Key={"incident_id": incident_id},
             UpdateExpression="""
-                SET #status = :status, 
-                    resolution_summary = :summary, 
+                SET #status = :status,
+                    resolution_summary = :summary,
                     insights = list_append(if_not_exists(insights, :empty_list), :new_insights),
                     actions = list_append(if_not_exists(actions, :empty_list), :new_actions),
                     updated_at = :timestamp
             """,
             ExpressionAttributeNames={"#status": "status"},
             ExpressionAttributeValues={
-                ":status": status_value,
+                ":status": final_status.value,
                 ":summary": summary,
-                ":new_insights": new_insights,
-                ":new_actions": new_actions,
+                ":new_insights": _serialize_insights(new_insights),
+                ":new_actions": _serialize_actions(new_actions),
                 ":timestamp": _now_iso(),
                 ":empty_list": [],
             },
@@ -172,22 +191,23 @@ def update_incident_analysis(
             "Updated incident analysis incident_id=%s final_status=%s", incident_id, final_status
         )
         return response
-    except Exception as e:
+    except Exception as exc:
         logger.exception(
-            "Failed to update incident analysis incident_id=%s error=%s", incident_id, e
+            "Failed to update incident analysis incident_id=%s error=%s", incident_id, exc
         )
-        raise e
+        raise
 
 
 def update_incident_status(
     incident_id: str,
     *,
-    status: str | IncidentStatus | None = None,
+    status: IncidentStatus | None = None,
     workflow_cycle_count: int | None = None,
     last_step_summary: str | None = None,
     resolution_summary: str | None = None,
     last_error: str | None = None,
-):
+    remediation: IncidentRemediation | dict[str, Any] | None = None,
+) -> None:
     try:
         incidents_table = get_incidents_table()
 
@@ -198,7 +218,7 @@ def update_incident_status(
         if status is not None:
             names["#status"] = "status"
             updates.append("#status = :status")
-            values[":status"] = status.value if isinstance(status, IncidentStatus) else status
+            values[":status"] = status.value
 
         if workflow_cycle_count is not None:
             updates.append("workflow_cycle_count = :workflow_cycle_count")
@@ -216,6 +236,12 @@ def update_incident_status(
             updates.append("last_error = :last_error")
             values[":last_error"] = last_error
 
+        if remediation is not None:
+            updates.append("remediation = :remediation")
+            values[":remediation"] = IncidentRemediation.model_validate(remediation).model_dump(
+                mode="json"
+            )
+
         kwargs = {
             "Key": {"incident_id": incident_id},
             "UpdateExpression": "SET " + ", ".join(updates),
@@ -226,9 +252,11 @@ def update_incident_status(
             kwargs["ExpressionAttributeNames"] = names
 
         return incidents_table.update_item(**kwargs)
-    except Exception as e:
-        logger.exception("Failed to update incident status incident_id=%s error=%s", incident_id, e)
-        raise e
+    except Exception as exc:
+        logger.exception(
+            "Failed to update incident status incident_id=%s error=%s", incident_id, exc
+        )
+        raise
 
 
 def acquire_incident_email_notification_lease(
@@ -314,17 +342,10 @@ def release_incident_email_notification_lease(incident_id: str, lease_owner: str
             raise
 
 
-# --- READ FUNCTIONS ---
-
-
-def list_incidents(status: str = None, limit: int = 10, next_token: str = None) -> dict:
-    """
-    Lists incidents.
-    Uses ProjectionExpression to exclude insights/actions/summary but includes metadata.
-    """
-
-    # 1. Prepare Query Params
-    scan_params = {
+def list_incidents(
+    status: str | None = None, limit: int = 10, next_token: str | None = None
+) -> IncidentListResponse:
+    scan_params: dict[str, Any] = {
         "Limit": limit,
         "ProjectionExpression": (
             "incident_id, created_at, updated_at, #s, alert_name, severity, workflow_cycle_count, "
@@ -334,11 +355,12 @@ def list_incidents(status: str = None, limit: int = 10, next_token: str = None) 
     }
 
     if next_token:
-        scan_params["ExclusiveStartKey"] = decode_token(next_token)
+        start_key = decode_token(next_token)
+        if start_key is not None:
+            scan_params["ExclusiveStartKey"] = start_key
 
     try:
         incidents_table = get_incidents_table()
-        # 2. Execute Query or Scan
         if status:
             response = incidents_table.query(
                 IndexName="StatusIndex",
@@ -349,33 +371,53 @@ def list_incidents(status: str = None, limit: int = 10, next_token: str = None) 
         else:
             response = incidents_table.scan(**scan_params)
 
-        # 3. Format Response
-        items = response.get("Items", [])
+        items = [_validate_incident_summary(item) for item in response.get("Items", [])]
         last_key = response.get("LastEvaluatedKey", None)
 
-        return {"items": items, "next_token": encode_token(last_key)}
+        return IncidentListResponse(items=items, next_token=encode_token(last_key))
 
-    except Exception as e:
-        logger.exception("Failed to list incidents status=%s error=%s", status, e)
-        raise e
+    except Exception as exc:
+        logger.exception("Failed to list incidents status=%s error=%s", status, exc)
+        raise
 
 
-def get_incident_detail(incident_id: str) -> dict:
+def get_incident_detail(incident_id: str) -> IncidentDetail | None:
     try:
         incidents_table = get_incidents_table()
         response = incidents_table.get_item(Key={"incident_id": incident_id})
         item = response.get("Item")
         if item:
             steps = list_incident_steps(incident_id)
-            item["steps"] = []
+            attempts_by_step_id: dict[str, list] = {}
+            for attempt in list_incident_step_attempts_for_incident(incident_id):
+                attempts_by_step_id.setdefault(attempt.step_id, []).append(attempt)
             for step in steps:
-                step_data = step.model_dump(mode="json")
-                step_data["attempts"] = [
-                    attempt.model_dump(mode="json")
-                    for attempt in list_incident_step_attempts(step.step_id)
-                ]
-                item["steps"].append(step_data)
-        return item
-    except Exception as e:
-        logger.exception("Failed to get incident detail incident_id=%s error=%s", incident_id, e)
-        raise e
+                step.attempts = attempts_by_step_id.get(step.step_id, [])
+            item["steps"] = [step.model_dump(mode="json") for step in steps]
+            return IncidentDetail.model_validate(item)
+        return None
+    except Exception as exc:
+        logger.exception("Failed to get incident detail incident_id=%s error=%s", incident_id, exc)
+        raise
+
+
+def scan_all_incidents() -> list[dict[str, Any]]:
+    table = get_incidents_table()
+    response = table.scan()
+    items = response.get("Items", [])
+    while response.get("LastEvaluatedKey"):
+        response = table.scan(ExclusiveStartKey=response["LastEvaluatedKey"])
+        items.extend(response.get("Items", []))
+    return items
+
+
+def delete_incidents(items: list[dict[str, Any]]) -> None:
+    with get_incidents_table().batch_writer() as batch:
+        for incident in items:
+            batch.delete_item(Key={"incident_id": incident["incident_id"]})
+
+
+def put_incident_items(items: list[dict[str, Any]]) -> None:
+    with get_incidents_table().batch_writer() as batch:
+        for item in items:
+            batch.put_item(Item=item)

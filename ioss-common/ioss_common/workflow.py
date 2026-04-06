@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 class IncidentStatus(StrEnum):
     NEW = "new"
     ANALYZING = "analyzing"
+    PENDING_APPROVAL = "pending_approval"
     EXECUTING = "executing"
     VERIFYING = "verifying"
     RESOLVED = "resolved"
@@ -75,18 +76,26 @@ class ExecutionRequestPayload(BaseModel):
     params: Dict[str, Any] = Field(default_factory=dict)
 
 
+class RemediationPlanPayload(BaseModel):
+    summary: str = ""
+    justification: str = ""
+    risk_summary: str = ""
+    consequence_if_rejected: str = ""
+    execution_payload: ExecutionRequestPayload
+
+
 class AnalyzeResultPayload(BaseModel):
     model_config = ConfigDict(use_enum_values=False)
 
     summary: str = ""
     decision: AnalyzeDecision
-    execution_payload: Optional[ExecutionRequestPayload] = None
+    remediation_plan: Optional[RemediationPlanPayload] = None
     data: Optional[Dict[str, Any]] = None
 
     @model_validator(mode="after")
     def validate_execution_payload(self):
-        if self.decision is AnalyzeDecision.EXECUTE and self.execution_payload is None:
-            raise ValueError("execution_payload is required when analyze decision is execute")
+        if self.decision is AnalyzeDecision.EXECUTE and self.remediation_plan is None:
+            raise ValueError("remediation_plan is required when analyze decision is execute")
         return self
 
 

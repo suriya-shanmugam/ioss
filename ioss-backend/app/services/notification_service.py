@@ -1,55 +1,36 @@
 import logging
 
-from boto3.dynamodb.conditions import Attr
+from ioss_common.workflow import IncidentStatus
 
 from app.config import settings
-from app.db.dynamo import get_users_table
-from app.services.email_service import send_incident_notification_email
-from app.services.incident_service import (
+from app.models import IncidentDetail
+from app.repositories.incidents import (
     acquire_incident_email_notification_lease,
     complete_incident_email_notification,
     get_incident_detail,
     release_incident_email_notification_lease,
 )
+from app.repositories.users import list_email_notification_recipients
+from app.services.email_service import send_incident_notification_email
 
 logger = logging.getLogger(__name__)
 
 
-def list_email_notification_recipients() -> list[str]:
-    users_table = get_users_table()
-    recipients = []
-    scan_kwargs = {
-        "FilterExpression": Attr("email_opt_in").eq(True)
-        & Attr("email").exists()
-        & Attr("email").ne("")
-    }
-
-    while True:
-        response = users_table.scan(**scan_kwargs)
-        recipients.extend(item["email"] for item in response.get("Items", []))
-
-        last_key = response.get("LastEvaluatedKey")
-        if not last_key:
-            break
-
-        scan_kwargs["ExclusiveStartKey"] = last_key
-
-    return sorted(set(recipients))
-
-
-def _get_incident_skip_reason(incident_id: str, incident: dict | None) -> str | None:
+def _get_incident_skip_reason(incident_id: str, incident: IncidentDetail | None) -> str | None:
     if not incident:
         logger.info("Incident not found; skipping email notification incident_id=%s", incident_id)
         return "missing"
 
-    if incident.get("status") == "resolved":
+    if incident.status is IncidentStatus.RESOLVED:
         logger.info("Incident resolved; no email sent incident_id=%s", incident_id)
         return "resolved"
 
     return None
 
 
-def _send_incident_notifications(incident: dict, recipients: list[str], config=settings) -> int:
+def _send_incident_notifications(
+    incident: IncidentDetail, recipients: list[str], config=settings
+) -> int:
     for recipient in recipients:
         send_incident_notification_email(recipient, incident, config=config)
 
@@ -77,6 +58,7 @@ def _process_leased_incident_email_notification(
         len(recipients),
         recipients,
     )
+    assert incident is not None
     recipient_count = _send_incident_notifications(incident, recipients, config=config)
 
     complete_incident_email_notification(incident_id, lease_owner, recipient_count)

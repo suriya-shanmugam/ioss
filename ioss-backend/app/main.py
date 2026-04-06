@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.logging_setup import configure_logging
-from app.routers import alerts, users
+from app.routers import alerts, incidents, seed, users
 
 configure_logging()
 
@@ -20,6 +20,8 @@ app.add_middleware(
 
 # Register Routers
 app.include_router(alerts.router)
+app.include_router(incidents.router)
+app.include_router(seed.router)
 app.include_router(users.router)
 
 

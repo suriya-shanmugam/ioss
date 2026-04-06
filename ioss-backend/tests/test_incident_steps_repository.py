@@ -1,15 +1,17 @@
 from unittest.mock import Mock
 
-from app.models.schemas import IncidentStep, IncidentStepState
-from app.services import incident_step_service
+from ioss_common.workflow import AnalyzeResultPayload
+
+from app.models import IncidentStep, IncidentStepState
+from app.repositories import incident_steps as step_repo
 
 
 def test_create_incident_step_writes_expected_item(monkeypatch):
     table = Mock()
-    monkeypatch.setattr(incident_step_service, "get_incident_steps_table", Mock(return_value=table))
-    monkeypatch.setattr(incident_step_service.uuid, "uuid4", Mock(return_value="abcd1234efgh5678"))
+    monkeypatch.setattr(step_repo, "get_incident_steps_table", Mock(return_value=table))
+    monkeypatch.setattr(step_repo.uuid, "uuid4", Mock(return_value="abcd1234efgh5678"))
 
-    step_id = incident_step_service.create_incident_step(
+    step_id = step_repo.create_incident_step(
         "inc-123",
         input_payload={"status": "analyzing"},
         max_attempts=5,
@@ -41,14 +43,13 @@ def test_get_incident_step_returns_item(monkeypatch):
             "error_payload": None,
             "claimed_until": None,
             "dispatch_id": None,
-            "worker_message_id": None,
             "created_at": "2026-04-03T18:00:00Z",
             "updated_at": "2026-04-03T18:00:00Z",
         }
     }
-    monkeypatch.setattr(incident_step_service, "get_incident_steps_table", Mock(return_value=table))
+    monkeypatch.setattr(step_repo, "get_incident_steps_table", Mock(return_value=table))
 
-    assert incident_step_service.get_incident_step("step-123") == IncidentStep(
+    assert step_repo.get_incident_step("step-123") == IncidentStep(
         step_id="step-123",
         incident_id="inc-123",
         state=IncidentStepState.QUEUED,
@@ -60,10 +61,45 @@ def test_get_incident_step_returns_item(monkeypatch):
         error_payload=None,
         claimed_until=None,
         dispatch_id=None,
-        worker_message_id=None,
         created_at="2026-04-03T18:00:00Z",
         updated_at="2026-04-03T18:00:00Z",
     )
+
+
+def test_put_incident_step_item_accepts_typed_model(monkeypatch):
+    table = Mock()
+    monkeypatch.setattr(step_repo, "get_incident_steps_table", Mock(return_value=table))
+
+    step_repo.put_incident_step_item(
+        IncidentStep(
+            step_id="step-123",
+            incident_id="inc-123",
+            state=IncidentStepState.QUEUED,
+            attempt=1,
+            max_attempts=3,
+            input_payload={"status": "analyzing", "alert": {"receiver": "grafana"}},
+            created_at="2026-04-03T18:00:00Z",
+        )
+    )
+
+    table.put_item.assert_called_once()
+    item = table.put_item.call_args.kwargs["Item"]
+    assert item["step_id"] == "step-123"
+    assert item["state"] == IncidentStepState.QUEUED.value
+
+
+def test_update_incident_step_serializes_typed_result_payload(monkeypatch):
+    table = Mock()
+    monkeypatch.setattr(step_repo, "get_incident_steps_table", Mock(return_value=table))
+
+    step_repo.update_incident_step(
+        "step-123",
+        result_payload=AnalyzeResultPayload(summary="done", decision="resolve"),
+    )
+
+    table.update_item.assert_called_once()
+    values = table.update_item.call_args.kwargs["ExpressionAttributeValues"]
+    assert values[":result_payload"] == {"summary": "done", "decision": "resolve"}
 
 
 def test_list_incident_steps_returns_sorted_steps(monkeypatch):
@@ -82,7 +118,6 @@ def test_list_incident_steps_returns_sorted_steps(monkeypatch):
                 "error_payload": None,
                 "claimed_until": None,
                 "dispatch_id": None,
-                "worker_message_id": None,
                 "created_at": "2026-04-03T18:05:00Z",
                 "updated_at": "2026-04-03T18:05:00Z",
             },
@@ -98,15 +133,14 @@ def test_list_incident_steps_returns_sorted_steps(monkeypatch):
                 "error_payload": None,
                 "claimed_until": None,
                 "dispatch_id": None,
-                "worker_message_id": None,
                 "created_at": "2026-04-03T18:00:00Z",
                 "updated_at": "2026-04-03T18:00:00Z",
             },
         ]
     }
-    monkeypatch.setattr(incident_step_service, "get_incident_steps_table", Mock(return_value=table))
+    monkeypatch.setattr(step_repo, "get_incident_steps_table", Mock(return_value=table))
 
-    steps = incident_step_service.list_incident_steps("inc-123")
+    steps = step_repo.list_incident_steps("inc-123")
 
     assert [step.step_id for step in steps] == ["step-1", "step-2"]
     table.query.assert_called_once()
