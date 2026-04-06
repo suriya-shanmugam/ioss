@@ -1,9 +1,10 @@
-from typing import Any, Dict, Optional
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.auth import get_current_user
 from app.models import (
+    AuthenticatedUser,
     IncidentDetail,
     IncidentListResponse,
     RejectRemediationRequest,
@@ -20,7 +21,7 @@ router = APIRouter(prefix="/incidents", tags=["Incidents"])
 
 @router.get("", response_model=IncidentListResponse)
 def list_incident_records(
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(get_current_user),
     status: Optional[str] = Query(
         None,
         description="Filter by status (new/analyzing/pending_approval/executing/verifying/resolved/escalated/failed). Enables sorting.",
@@ -37,7 +38,7 @@ def list_incident_records(
 
 @router.get("/{incident_id}", response_model=IncidentDetail)
 def get_incident_records_detail(
-    incident_id: str, current_user: Dict[str, Any] = Depends(get_current_user)
+    incident_id: str, current_user: AuthenticatedUser = Depends(get_current_user)
 ):
     _ = current_user
     item = get_incident_detail(incident_id)
@@ -50,7 +51,7 @@ def get_incident_records_detail(
 def approve_remediation(
     incident_id: str,
     payload: RemediationDecisionRequest,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     try:
         return approve_remediation_plan(
@@ -66,7 +67,7 @@ def approve_remediation(
 def reject_remediation(
     incident_id: str,
     payload: RejectRemediationRequest,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     try:
         return reject_remediation_plan(

@@ -67,6 +67,16 @@ class IncidentRemediation(BaseModel):
     failure_reason: str | None = None
 
 
+class IncidentWorkflowUpdate(BaseModel):
+    updated_at: str
+    status: IncidentStatus | None = None
+    workflow_cycle_count: int | None = None
+    last_step_summary: str | None = None
+    resolution_summary: str | None = None
+    last_error: str | None = None
+    remediation: IncidentRemediation | None = None
+
+
 class IncidentDetail(BaseModel):
     incident_id: str
     created_at: str

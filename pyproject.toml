@@ -27,3 +27,14 @@ ignore = [
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"
+
+[tool.ty.environment]
+python = "./ioss-backend/.venv/bin/python"
+python-version = "3.12"
+root = ["./ioss-backend"]
+
+[tool.ty.src]
+include = [
+    "./ioss-backend/app",
+    "./ioss-backend/tests",
+]

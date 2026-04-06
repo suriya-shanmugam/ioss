@@ -6,6 +6,7 @@ from app.models.incidents import (
     IncidentListResponse,
     IncidentRemediation,
     IncidentSummary,
+    IncidentWorkflowUpdate,
     InsightItem,
     RejectRemediationRequest,
     RemediationDecisionRequest,
@@ -19,10 +20,11 @@ from app.models.steps import (
     IncidentStepKind,
     IncidentStepState,
 )
-from app.models.users import UpdateUserProfileRequest, UserProfile
+from app.models.users import AuthenticatedUser, UpdateUserProfileRequest, UserProfile
 
 __all__ = [
     "ActionItem",
+    "AuthenticatedUser",
     "AgentServiceResponse",
     "GrafanaAlert",
     "GrafanaAnnotation",
@@ -37,6 +39,7 @@ __all__ = [
     "IncidentStepKind",
     "IncidentStepState",
     "IncidentSummary",
+    "IncidentWorkflowUpdate",
     "InsightItem",
     "RUNNABLE_INCIDENT_STEP_KINDS",
     "RejectRemediationRequest",

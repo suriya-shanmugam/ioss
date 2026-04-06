@@ -1,18 +1,42 @@
 import json
 import logging
-from datetime import datetime, timezone
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from boto3.dynamodb.conditions import Attr, ConditionExpressionBuilder
 from boto3.dynamodb.types import TypeSerializer
 from botocore.exceptions import ClientError
+from ioss_common.workflow import IncidentStatus, StepInputPayload
+from pydantic import BaseModel
 
 from app.config import settings
 from app.db.dynamo import get_dynamodb_client
-from app.models import IncidentStep, IncidentStepState
+from app.models import (
+    IncidentStep,
+    IncidentStepActorType,
+    IncidentStepKind,
+    IncidentStepState,
+    IncidentWorkflowUpdate,
+)
+from app.repositories.incident_step_attempts import build_incident_step_attempt_item
+from app.repositories.incident_steps import build_incident_step_item
+from app.services.incident_lifecycle_state_machine import step_kind_for_runnable_status
 
 _SERIALIZER = TypeSerializer()
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class QueuedStepTransitionResult:
+    step_id: str
+    dispatch_id: str
+
+
+@dataclass(frozen=True)
+class HistoryStepTransitionResult:
+    step_id: str
 
 
 def _now_iso() -> str:
@@ -25,6 +49,80 @@ def _serialize_value(value: Any) -> dict[str, Any]:
 
 def _serialize_item(item: dict[str, Any]) -> dict[str, Any]:
     return {key: _serialize_value(value) for key, value in item.items()}
+
+
+def _serialize_payload(value: Any) -> Any:
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json", exclude_none=True)
+    return value
+
+
+def _build_history_step_item(
+    incident_id: str,
+    *,
+    kind: IncidentStepKind,
+    actor_type: IncidentStepActorType,
+    payload: dict[str, Any],
+    step_id: str | None = None,
+) -> dict[str, Any]:
+    created_at = _now_iso()
+    return build_incident_step_item(
+        incident_id,
+        step_id=step_id or f"step-{str(uuid.uuid4())[:8]}",
+        kind=kind,
+        actor_type=actor_type,
+        state=IncidentStepState.COMPLETED,
+        payload=payload,
+        created_at=created_at,
+        updated_at=created_at,
+    )
+
+
+def _build_queued_step_artifacts(
+    incident_id: str,
+    *,
+    status: IncidentStatus,
+    input_payload: StepInputPayload | dict[str, Any],
+    config=settings,
+    step_id: str | None = None,
+    actor_type: IncidentStepActorType = IncidentStepActorType.AGENT,
+) -> tuple[str, str, dict[str, Any], dict[str, Any]]:
+    created_at = _now_iso()
+    dispatch_id = f"dispatch-{uuid.uuid4().hex[:12]}"
+    next_step_id = step_id or f"step-{str(uuid.uuid4())[:8]}"
+    serialized_input_payload = _serialize_payload(input_payload)
+    lease_until = (
+        (datetime.now(timezone.utc) + timedelta(seconds=config.AGENT_STEP_LEASE_SECONDS))
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
+    step_item = build_incident_step_item(
+        incident_id,
+        step_id=next_step_id,
+        kind=step_kind_for_runnable_status(status),
+        actor_type=actor_type,
+        state=IncidentStepState.QUEUED,
+        attempt=1,
+        input_payload=serialized_input_payload,
+        claimed_until=lease_until,
+        dispatch_id=dispatch_id,
+        created_at=created_at,
+        updated_at=created_at,
+    )
+    attempt_item = build_incident_step_attempt_item(
+        step_id=next_step_id,
+        attempt=1,
+        incident_id=incident_id,
+        dispatch_id=dispatch_id,
+        workflow_status=status.value,
+        step_state=IncidentStepState.QUEUED,
+        input_payload=serialized_input_payload,
+        worker_message_id=None,
+        claimed_until=lease_until,
+        created_at=created_at,
+        updated_at=created_at,
+    )
+    return next_step_id, dispatch_id, step_item, attempt_item
 
 
 def _build_condition_expression(condition_expression) -> tuple[str, dict[str, str], dict[str, Any]]:
@@ -166,25 +264,25 @@ def _transact_write_items(transact_items: list[dict[str, Any]]) -> bool:
         raise
 
 
-def transact_write_items(transact_items: list[dict[str, Any]]) -> bool:
-    return _transact_write_items(transact_items)
-
-
-def build_incident_update_transaction(
+def _build_incident_update_transaction(
     *,
     incident_id: str,
     set_values: dict[str, Any],
     condition_expression=None,
 ) -> dict[str, Any]:
+    serialized_values = {
+        key: _serialize_payload(value) if isinstance(value, BaseModel) else value
+        for key, value in set_values.items()
+    }
     return _build_update_transaction(
         table_name=settings.DYNAMODB_TABLE_NAME,
         key={"incident_id": incident_id},
-        set_values=set_values,
+        set_values=serialized_values,
         condition_expression=condition_expression,
     )
 
 
-def build_incident_step_put_transaction(
+def _build_incident_step_put_transaction(
     item: dict[str, Any], *, condition_expression=None
 ) -> dict[str, Any]:
     return _build_put_transaction(
@@ -194,7 +292,7 @@ def build_incident_step_put_transaction(
     )
 
 
-def build_incident_step_attempt_put_transaction(
+def _build_incident_step_attempt_put_transaction(
     item: dict[str, Any],
     *,
     condition_expression=None,
@@ -206,7 +304,7 @@ def build_incident_step_attempt_put_transaction(
     )
 
 
-def build_mark_step_and_attempt_dispatched_transact_items(
+def _build_mark_step_and_attempt_dispatched_transact_items(
     step: IncidentStep,
     *,
     incident_id: str,
@@ -307,7 +405,7 @@ def mark_step_and_attempt_dispatched(
     worker_message_id: str | None,
     expected_states: tuple[IncidentStepState, ...],
 ) -> bool:
-    transact_items = build_mark_step_and_attempt_dispatched_transact_items(
+    transact_items = _build_mark_step_and_attempt_dispatched_transact_items(
         step,
         incident_id=incident_id,
         workflow_status=workflow_status,
@@ -320,7 +418,7 @@ def mark_step_and_attempt_dispatched(
     return _transact_write_items(transact_items)
 
 
-def build_mark_step_and_attempt_completed_transact_items(
+def _build_mark_step_and_attempt_completed_transact_items(
     step_id: str,
     *,
     attempt: int,
@@ -396,29 +494,7 @@ def mark_step_and_attempt_in_progress(step_id: str, *, attempt: int, dispatch_id
     return _transact_write_items(transact_items)
 
 
-def mark_step_and_attempt_retry_scheduled(
-    step_id: str,
-    *,
-    attempt: int,
-    dispatch_id: str,
-    next_attempt: int,
-    next_run_at: str,
-    error_payload: Any | None,
-    result_status: str,
-) -> bool:
-    transact_items = build_mark_step_and_attempt_retry_scheduled_transact_items(
-        step_id,
-        attempt=attempt,
-        dispatch_id=dispatch_id,
-        next_attempt=next_attempt,
-        next_run_at=next_run_at,
-        error_payload=error_payload,
-        result_status=result_status,
-    )
-    return _transact_write_items(transact_items)
-
-
-def build_mark_step_and_attempt_retry_scheduled_transact_items(
+def _build_mark_step_and_attempt_retry_scheduled_transact_items(
     step_id: str,
     *,
     attempt: int,
@@ -466,25 +542,7 @@ def build_mark_step_and_attempt_retry_scheduled_transact_items(
     return transact_items
 
 
-def mark_step_and_attempt_failed(
-    step_id: str,
-    *,
-    attempt: int,
-    dispatch_id: str,
-    error_payload: Any | None,
-    result_status: str,
-) -> bool:
-    transact_items = build_mark_step_and_attempt_failed_transact_items(
-        step_id,
-        attempt=attempt,
-        dispatch_id=dispatch_id,
-        error_payload=error_payload,
-        result_status=result_status,
-    )
-    return _transact_write_items(transact_items)
-
-
-def build_mark_step_and_attempt_failed_transact_items(
+def _build_mark_step_and_attempt_failed_transact_items(
     step_id: str,
     *,
     attempt: int,
@@ -527,19 +585,318 @@ def build_mark_step_and_attempt_failed_transact_items(
     return transact_items
 
 
-def mark_step_and_attempt_completed(
-    step_id: str,
+def complete_step_and_update_incident(
     *,
+    incident_id: str,
+    current_status,
+    step_id: str,
     attempt: int,
     dispatch_id: str,
     result_payload: Any | None,
     result_status: str,
+    incident_updates: IncidentWorkflowUpdate,
 ) -> bool:
-    transact_items = build_mark_step_and_attempt_completed_transact_items(
+    transact_items = _build_mark_step_and_attempt_completed_transact_items(
         step_id,
         attempt=attempt,
         dispatch_id=dispatch_id,
         result_payload=result_payload,
         result_status=result_status,
     )
+    transact_items.append(
+        _build_incident_update_transaction(
+            incident_id=incident_id,
+            set_values=incident_updates.model_dump(mode="json", exclude_none=True),
+            condition_expression=Attr("status").eq(current_status.value),
+        )
+    )
     return _transact_write_items(transact_items)
+
+
+def complete_step_and_create_history_step(
+    *,
+    incident_id: str,
+    current_status,
+    step_id: str,
+    attempt: int,
+    dispatch_id: str,
+    result_payload: Any | None,
+    result_status: str,
+    history_step_kind: IncidentStepKind,
+    history_actor_type: IncidentStepActorType,
+    history_payload: dict[str, Any],
+    history_step_id: str | None = None,
+    incident_updates: IncidentWorkflowUpdate,
+) -> HistoryStepTransitionResult | None:
+    history_step_item = _build_history_step_item(
+        incident_id,
+        kind=history_step_kind,
+        actor_type=history_actor_type,
+        payload=history_payload,
+        step_id=history_step_id,
+    )
+    transact_items = _build_mark_step_and_attempt_completed_transact_items(
+        step_id,
+        attempt=attempt,
+        dispatch_id=dispatch_id,
+        result_payload=result_payload,
+        result_status=result_status,
+    )
+    transact_items.append(
+        _build_incident_step_put_transaction(
+            history_step_item,
+            condition_expression=Attr("step_id").not_exists(),
+        )
+    )
+    transact_items.append(
+        _build_incident_update_transaction(
+            incident_id=incident_id,
+            set_values=incident_updates.model_dump(mode="json", exclude_none=True),
+            condition_expression=Attr("status").eq(current_status.value),
+        )
+    )
+    if not _transact_write_items(transact_items):
+        return None
+    return HistoryStepTransitionResult(step_id=history_step_item["step_id"])
+
+
+def complete_step_and_queue_followup(
+    *,
+    incident_id: str,
+    current_status,
+    step_id: str,
+    attempt: int,
+    dispatch_id: str,
+    result_payload: Any | None,
+    result_status: str,
+    next_status: IncidentStatus,
+    next_input_payload: StepInputPayload | dict[str, Any],
+    incident_updates: IncidentWorkflowUpdate,
+    config=settings,
+    next_step_id: str | None = None,
+    next_actor_type: IncidentStepActorType = IncidentStepActorType.AGENT,
+) -> QueuedStepTransitionResult | None:
+    next_step_id, next_dispatch_id, next_step_item, next_attempt_item = (
+        _build_queued_step_artifacts(
+            incident_id,
+            status=next_status,
+            input_payload=next_input_payload,
+            config=config,
+            step_id=next_step_id,
+            actor_type=next_actor_type,
+        )
+    )
+    transact_items = _build_mark_step_and_attempt_completed_transact_items(
+        step_id,
+        attempt=attempt,
+        dispatch_id=dispatch_id,
+        result_payload=result_payload,
+        result_status=result_status,
+    )
+    transact_items.extend(
+        [
+            _build_incident_step_put_transaction(
+                next_step_item,
+                condition_expression=Attr("step_id").not_exists(),
+            ),
+            _build_incident_step_attempt_put_transaction(
+                next_attempt_item,
+                condition_expression=Attr("step_id").not_exists() & Attr("attempt").not_exists(),
+            ),
+            _build_incident_update_transaction(
+                incident_id=incident_id,
+                set_values=incident_updates.model_dump(mode="json", exclude_none=True),
+                condition_expression=Attr("status").eq(current_status.value),
+            ),
+        ]
+    )
+    if not _transact_write_items(transact_items):
+        return None
+    return QueuedStepTransitionResult(step_id=next_step_id, dispatch_id=next_dispatch_id)
+
+
+def schedule_step_retry_and_record_incident(
+    *,
+    incident_id: str,
+    current_status,
+    step_id: str,
+    attempt: int,
+    dispatch_id: str,
+    next_attempt: int,
+    next_run_at: str,
+    error_payload: Any | None,
+    result_status: str,
+    incident_updates: IncidentWorkflowUpdate,
+) -> bool:
+    return _transact_write_items(
+        _build_mark_step_and_attempt_retry_scheduled_transact_items(
+            step_id,
+            attempt=attempt,
+            dispatch_id=dispatch_id,
+            next_attempt=next_attempt,
+            next_run_at=next_run_at,
+            error_payload=error_payload,
+            result_status=result_status,
+        )
+        + [
+            _build_incident_update_transaction(
+                incident_id=incident_id,
+                set_values=incident_updates.model_dump(mode="json", exclude_none=True),
+                condition_expression=Attr("status").eq(current_status.value),
+            )
+        ]
+    )
+
+
+def fail_step_and_transition_incident(
+    *,
+    incident_id: str,
+    current_status,
+    step_id: str,
+    attempt: int,
+    dispatch_id: str,
+    error_payload: Any | None,
+    result_status: str,
+    incident_updates: IncidentWorkflowUpdate,
+) -> bool:
+    return _transact_write_items(
+        _build_mark_step_and_attempt_failed_transact_items(
+            step_id,
+            attempt=attempt,
+            dispatch_id=dispatch_id,
+            error_payload=error_payload,
+            result_status=result_status,
+        )
+        + [
+            _build_incident_update_transaction(
+                incident_id=incident_id,
+                set_values=incident_updates.model_dump(mode="json", exclude_none=True),
+                condition_expression=Attr("status").eq(current_status.value),
+            )
+        ]
+    )
+
+
+def approve_remediation_and_start_execution(
+    *,
+    incident_id: str,
+    plan_step_id: str,
+    actor: str,
+    acted_at: str,
+    execution_input_payload: StepInputPayload | dict[str, Any],
+    incident_updates: IncidentWorkflowUpdate,
+    config=settings,
+    approval_step_id: str | None = None,
+    execution_step_id: str | None = None,
+) -> QueuedStepTransitionResult | None:
+    approval_step_item = _build_history_step_item(
+        incident_id,
+        kind=IncidentStepKind.APPROVAL,
+        actor_type=IncidentStepActorType.HUMAN,
+        payload={
+            "decision": "approved",
+            "plan_step_id": plan_step_id,
+            "actor": actor,
+            "acted_at": acted_at,
+        },
+        step_id=approval_step_id,
+    )
+    (
+        execution_step_id,
+        execution_dispatch_id,
+        execution_step_item,
+        execution_attempt_item,
+    ) = _build_queued_step_artifacts(
+        incident_id,
+        status=IncidentStatus.EXECUTING,
+        input_payload=execution_input_payload,
+        config=config,
+        step_id=execution_step_id,
+    )
+    approval_condition = (
+        Attr("status").eq("pending_approval")
+        & Attr("remediation.plan_step_id").eq(plan_step_id)
+        & Attr("remediation.status").eq("proposed")
+    )
+    if not _transact_write_items(
+        [
+            _build_incident_step_put_transaction(
+                approval_step_item,
+                condition_expression=Attr("step_id").not_exists(),
+            ),
+            _build_incident_step_put_transaction(
+                execution_step_item,
+                condition_expression=Attr("step_id").not_exists(),
+            ),
+            _build_incident_step_attempt_put_transaction(
+                execution_attempt_item,
+                condition_expression=Attr("step_id").not_exists() & Attr("attempt").not_exists(),
+            ),
+            _build_incident_update_transaction(
+                incident_id=incident_id,
+                set_values=incident_updates.model_dump(mode="json", exclude_none=True),
+                condition_expression=approval_condition,
+            ),
+        ]
+    ):
+        return None
+    return QueuedStepTransitionResult(step_id=execution_step_id, dispatch_id=execution_dispatch_id)
+
+
+def reject_remediation_and_escalate(
+    *,
+    incident_id: str,
+    plan_step_id: str,
+    actor: str,
+    acted_at: str,
+    reason: str,
+    incident_updates: IncidentWorkflowUpdate,
+    approval_step_id: str | None = None,
+    escalation_step_id: str | None = None,
+) -> bool:
+    approval_step_item = _build_history_step_item(
+        incident_id,
+        kind=IncidentStepKind.APPROVAL,
+        actor_type=IncidentStepActorType.HUMAN,
+        payload={
+            "decision": "rejected",
+            "plan_step_id": plan_step_id,
+            "reason": reason,
+            "actor": actor,
+            "acted_at": acted_at,
+        },
+        step_id=approval_step_id,
+    )
+    escalation_step_item = _build_history_step_item(
+        incident_id,
+        kind=IncidentStepKind.ESCALATION,
+        actor_type=IncidentStepActorType.SYSTEM,
+        payload={
+            "reason": "remediation_rejected",
+            "plan_step_id": plan_step_id,
+            "rejection_reason": reason,
+        },
+        step_id=escalation_step_id,
+    )
+    rejection_condition = (
+        Attr("status").eq("pending_approval")
+        & Attr("remediation.plan_step_id").eq(plan_step_id)
+        & Attr("remediation.status").eq("proposed")
+    )
+    return _transact_write_items(
+        [
+            _build_incident_step_put_transaction(
+                approval_step_item,
+                condition_expression=Attr("step_id").not_exists(),
+            ),
+            _build_incident_step_put_transaction(
+                escalation_step_item,
+                condition_expression=Attr("step_id").not_exists(),
+            ),
+            _build_incident_update_transaction(
+                incident_id=incident_id,
+                set_values=incident_updates.model_dump(mode="json", exclude_none=True),
+                condition_expression=rejection_condition,
+            ),
+        ]
+    )

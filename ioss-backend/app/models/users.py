@@ -1,6 +1,17 @@
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 
+class AuthenticatedUser(BaseModel):
+    username: str | None = None
+    email: str | None = None
+    name: str | None = None
+    sub: str | None = None
+
+    @property
+    def identifier(self) -> str:
+        return self.username or self.email or self.name or self.sub or "unknown"
+
+
 class UserProfile(BaseModel):
     user_id: str
     email: str = ""

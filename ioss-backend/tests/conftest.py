@@ -15,11 +15,13 @@ if str(COMMON_ROOT) not in sys.path:
 
 @pytest.fixture
 def sample_claims():
-    return {
-        "sub": "user-123",
-        "email": "user@example.com",
-        "name": "Example User",
-    }
+    from app.models import AuthenticatedUser
+
+    return AuthenticatedUser(
+        sub="user-123",
+        email="user@example.com",
+        name="Example User",
+    )
 
 
 @pytest.fixture

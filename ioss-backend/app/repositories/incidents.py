@@ -160,13 +160,10 @@ def update_incident_analysis(
     new_insights: list[InsightItem | dict[str, Any]],
     new_actions: list[ActionItem | dict[str, Any]],
     summary: str,
-    final_status: str | IncidentStatus,
+    final_status: IncidentStatus,
 ) -> None:
     try:
         incidents_table = get_incidents_table()
-        status_value = (
-            final_status.value if isinstance(final_status, IncidentStatus) else final_status
-        )
         response = incidents_table.update_item(
             Key={"incident_id": incident_id},
             UpdateExpression="""
@@ -178,7 +175,7 @@ def update_incident_analysis(
             """,
             ExpressionAttributeNames={"#status": "status"},
             ExpressionAttributeValues={
-                ":status": status_value,
+                ":status": final_status.value,
                 ":summary": summary,
                 ":new_insights": _serialize_insights(new_insights),
                 ":new_actions": _serialize_actions(new_actions),
@@ -201,7 +198,7 @@ def update_incident_analysis(
 def update_incident_status(
     incident_id: str,
     *,
-    status: str | IncidentStatus | None = None,
+    status: IncidentStatus | None = None,
     workflow_cycle_count: int | None = None,
     last_step_summary: str | None = None,
     resolution_summary: str | None = None,
@@ -218,7 +215,7 @@ def update_incident_status(
         if status is not None:
             names["#status"] = "status"
             updates.append("#status = :status")
-            values[":status"] = status.value if isinstance(status, IncidentStatus) else status
+            values[":status"] = status.value
 
         if workflow_cycle_count is not None:
             updates.append("workflow_cycle_count = :workflow_cycle_count")

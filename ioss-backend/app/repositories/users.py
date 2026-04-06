@@ -1,22 +1,21 @@
 from datetime import datetime, timezone
-from typing import Any
 
 from boto3.dynamodb.conditions import Attr
 
 from app.db.dynamo import get_users_table
-from app.models import UserProfile
+from app.models import AuthenticatedUser, UserProfile
 
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def build_default_user_profile(claims: dict[str, Any]) -> UserProfile:
+def build_default_user_profile(actor: AuthenticatedUser) -> UserProfile:
     now = _now_iso()
     return UserProfile(
-        user_id=claims["sub"],
-        email=claims.get("email", ""),
-        display_name=claims.get("name", ""),
+        user_id=actor.sub or "",
+        email=actor.email or "",
+        display_name=actor.name or "",
         phone_number=None,
         sms_opt_in=False,
         email_opt_in=False,
