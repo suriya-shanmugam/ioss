@@ -1,6 +1,6 @@
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class GrafanaLabels(BaseModel):
@@ -35,5 +35,5 @@ class GrafanaAlert(BaseModel):
 class GrafanaWebhook(BaseModel):
     receiver: str
     status: str
-    alerts: list[GrafanaAlert]
+    alerts: list[GrafanaAlert] = Field(min_length=1)
     groupKey: Optional[str] = None

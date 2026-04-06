@@ -502,6 +502,14 @@ def enqueue_incident_for_analysis(payload: GrafanaWebhook, config=settings) -> s
         )
         return None
 
+    if not payload.alerts:
+        logger.warning(
+            "Ignoring Grafana webhook with no alerts receiver=%s status=%s",
+            payload.receiver,
+            payload.status,
+        )
+        return None
+
     main_alert = payload.alerts[0]
     if main_alert.status != "firing":
         logger.info(

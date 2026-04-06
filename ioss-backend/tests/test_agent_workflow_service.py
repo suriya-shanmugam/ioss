@@ -126,6 +126,26 @@ def test_enqueue_incident_for_analysis_ignores_non_firing_webhook(
     create_incident.assert_not_called()
 
 
+def test_enqueue_incident_for_analysis_ignores_empty_alerts(stub_config, monkeypatch):
+    payload = agent_workflow_service.GrafanaWebhook.model_construct(
+        receiver="grafana",
+        status="firing",
+        alerts=[],
+        groupKey="alert-group",
+    )
+
+    create_incident = Mock()
+    create_step = Mock()
+    monkeypatch.setattr(agent_workflow_service, "create_incident_in_db", create_incident)
+    monkeypatch.setattr(agent_workflow_service, "create_incident_step", create_step)
+
+    incident_id = agent_workflow_service.enqueue_incident_for_analysis(payload, config=stub_config)
+
+    assert incident_id is None
+    create_incident.assert_not_called()
+    create_step.assert_not_called()
+
+
 def test_enqueue_incident_for_analysis_reuses_existing_fingerprint_match(
     sample_webhook, stub_config, monkeypatch, caplog
 ):

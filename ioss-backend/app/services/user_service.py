@@ -30,14 +30,42 @@ def upsert_user_profile(actor: AuthenticatedUser, payload: UpdateUserProfileRequ
 
     existing_profile = get_user_profile(actor)
     timestamp = _now_iso()
+    provided_fields = payload.model_fields_set
+
+    email = existing_profile.email
+    if "email" in provided_fields:
+        email = payload.email or ""
+    elif actor.email:
+        email = actor.email
+
+    display_name = existing_profile.display_name
+    if "display_name" in provided_fields:
+        display_name = payload.display_name or ""
+    elif actor.name:
+        display_name = actor.name
+
+    phone_number = existing_profile.phone_number
+    if "phone_number" in provided_fields:
+        phone_number = payload.phone_number
+
+    sms_opt_in = existing_profile.sms_opt_in
+    if "sms_opt_in" in provided_fields:
+        sms_opt_in = bool(payload.sms_opt_in)
+
+    email_opt_in = existing_profile.email_opt_in
+    if "email_opt_in" in provided_fields:
+        email_opt_in = bool(payload.email_opt_in)
+
+    if sms_opt_in and not phone_number:
+        raise ValueError("phone_number is required when sms_opt_in is enabled")
 
     profile = UserProfile(
         user_id=actor.sub,
-        email=payload.email or actor.email or existing_profile.email,
-        display_name=payload.display_name or actor.name or existing_profile.display_name,
-        phone_number=payload.phone_number,
-        sms_opt_in=payload.sms_opt_in,
-        email_opt_in=payload.email_opt_in,
+        email=email,
+        display_name=display_name,
+        phone_number=phone_number,
+        sms_opt_in=sms_opt_in,
+        email_opt_in=email_opt_in,
         created_at=existing_profile.created_at or timestamp,
         updated_at=timestamp,
     )

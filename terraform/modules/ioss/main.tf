@@ -287,6 +287,33 @@ resource "aws_dynamodb_table" "incident_step_attempts" {
     type = "N"
   }
 
+  attribute {
+    name = "incident_id"
+    type = "S"
+  }
+
+  attribute {
+    name = "created_at"
+    type = "S"
+  }
+
+  global_secondary_index {
+    name            = "IncidentIdIndex"
+    projection_type = "ALL"
+    read_capacity   = 5
+    write_capacity  = 5
+
+    key_schema {
+      attribute_name = "incident_id"
+      key_type       = "HASH"
+    }
+
+    key_schema {
+      attribute_name = "created_at"
+      key_type       = "RANGE"
+    }
+  }
+
   tags = {
     Environment = "dev"
     Application = "backend"
@@ -375,6 +402,7 @@ resource "aws_iam_role_policy" "backend_dynamo_policy" {
           aws_dynamodb_table.incident_steps.arn,
           "${aws_dynamodb_table.incident_steps.arn}/index/*",
           aws_dynamodb_table.incident_step_attempts.arn,
+          "${aws_dynamodb_table.incident_step_attempts.arn}/index/*",
           aws_dynamodb_table.users.arn,
         ]
       },
@@ -466,6 +494,7 @@ resource "aws_iam_role_policy" "worker_notifications_policy" {
           aws_dynamodb_table.incident_steps.arn,
           "${aws_dynamodb_table.incident_steps.arn}/index/*",
           aws_dynamodb_table.incident_step_attempts.arn,
+          "${aws_dynamodb_table.incident_step_attempts.arn}/index/*",
           aws_dynamodb_table.users.arn,
         ]
       },
@@ -515,6 +544,7 @@ resource "aws_iam_role_policy" "worker_agent_results_policy" {
           aws_dynamodb_table.incident_steps.arn,
           "${aws_dynamodb_table.incident_steps.arn}/index/*",
           aws_dynamodb_table.incident_step_attempts.arn,
+          "${aws_dynamodb_table.incident_step_attempts.arn}/index/*",
         ]
       },
       {
@@ -564,6 +594,7 @@ resource "aws_iam_role_policy" "worker_agent_scheduler_policy" {
           aws_dynamodb_table.incident_steps.arn,
           "${aws_dynamodb_table.incident_steps.arn}/index/*",
           aws_dynamodb_table.incident_step_attempts.arn,
+          "${aws_dynamodb_table.incident_step_attempts.arn}/index/*",
         ]
       },
       {

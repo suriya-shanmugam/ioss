@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class AuthenticatedUser(BaseModel):
@@ -29,8 +29,8 @@ class UpdateUserProfileRequest(BaseModel):
     email: str | None = None
     display_name: str | None = None
     phone_number: str | None = None
-    sms_opt_in: bool = False
-    email_opt_in: bool = False
+    sms_opt_in: bool | None = None
+    email_opt_in: bool | None = None
 
     @field_validator("phone_number")
     @classmethod
@@ -49,9 +49,3 @@ class UpdateUserProfileRequest(BaseModel):
             raise ValueError("phone_number must be a valid international number")
 
         return normalized
-
-    @model_validator(mode="after")
-    def validate_sms_settings(self):
-        if self.sms_opt_in and not self.phone_number:
-            raise ValueError("phone_number is required when sms_opt_in is enabled")
-        return self

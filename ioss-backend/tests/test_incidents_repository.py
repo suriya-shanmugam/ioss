@@ -1,5 +1,6 @@
 from unittest.mock import Mock
 
+import pytest
 from botocore.exceptions import ClientError
 from ioss_common.workflow import IncidentStatus
 
@@ -40,6 +41,22 @@ def test_create_incident_in_db_writes_expected_item(sample_webhook, monkeypatch)
     assert item["last_step_summary"] == ""
     assert item["last_error"] == ""
     assert item["grafana_metadata"]["labels"]["namespace"] == "payments"
+
+
+def test_create_incident_in_db_rejects_empty_alerts(monkeypatch):
+    table = Mock()
+    monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
+    webhook = incident_repo.GrafanaWebhook.model_construct(
+        receiver="grafana",
+        status="firing",
+        alerts=[],
+        groupKey="alert-group",
+    )
+
+    with pytest.raises(ValueError, match="at least one alert"):
+        incident_repo.create_incident_in_db(webhook)
+
+    table.put_item.assert_not_called()
 
 
 def test_find_active_incident_by_fingerprint_returns_newest_active_match(monkeypatch):
@@ -220,7 +237,7 @@ def test_get_incident_detail_includes_steps(monkeypatch):
     )
     monkeypatch.setattr(
         incident_repo,
-        "list_incident_step_attempts",
+        "list_incident_step_attempts_for_incident",
         Mock(
             return_value=[
                 IncidentStepAttempt(
@@ -245,6 +262,83 @@ def test_get_incident_detail_includes_steps(monkeypatch):
     assert detail.steps[0].step_id == "step-1"
     assert detail.steps[0].attempts[0].attempt == 1
     assert detail.steps[0].attempts[0].dispatch_id == "dispatch-123"
+
+
+def test_get_incident_detail_fetches_attempts_once_per_incident(monkeypatch):
+    table = Mock()
+    table.get_item.return_value = {
+        "Item": {
+            "incident_id": "inc-123",
+            "status": "analyzing",
+            "created_at": "2026-04-03T18:00:00Z",
+            "alert_name": "HighCPUUsage",
+            "severity": "critical",
+            "grafana_metadata": {"labels": {}, "annotations": {}},
+            "workflow_cycle_count": 1,
+            "insights": [],
+            "actions": [],
+            "resolution_summary": "",
+        }
+    }
+    monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
+    monkeypatch.setattr(
+        incident_repo,
+        "list_incident_steps",
+        Mock(
+            return_value=[
+                IncidentStep(
+                    step_id="step-1",
+                    incident_id="inc-123",
+                    state=IncidentStepState.QUEUED,
+                    attempt=1,
+                    max_attempts=3,
+                    input_payload={"status": "analyzing", "alert": {"receiver": "grafana"}},
+                    created_at="2026-04-03T18:00:00Z",
+                ),
+                IncidentStep(
+                    step_id="step-2",
+                    incident_id="inc-123",
+                    state=IncidentStepState.QUEUED,
+                    attempt=1,
+                    max_attempts=3,
+                    input_payload={"status": "analyzing", "alert": {"receiver": "grafana"}},
+                    created_at="2026-04-03T18:01:00Z",
+                ),
+            ]
+        ),
+    )
+    list_attempts = Mock(
+        return_value=[
+            IncidentStepAttempt(
+                step_id="step-1",
+                attempt=1,
+                incident_id="inc-123",
+                dispatch_id="dispatch-1",
+                workflow_status=IncidentStatus.ANALYZING,
+                step_state=IncidentStepState.QUEUED,
+                input_payload={"status": "analyzing", "alert": {"receiver": "grafana"}},
+                created_at="2026-04-03T18:00:00Z",
+            ),
+            IncidentStepAttempt(
+                step_id="step-2",
+                attempt=1,
+                incident_id="inc-123",
+                dispatch_id="dispatch-2",
+                workflow_status=IncidentStatus.ANALYZING,
+                step_state=IncidentStepState.QUEUED,
+                input_payload={"status": "analyzing", "alert": {"receiver": "grafana"}},
+                created_at="2026-04-03T18:01:00Z",
+            ),
+        ]
+    )
+    monkeypatch.setattr(incident_repo, "list_incident_step_attempts_for_incident", list_attempts)
+
+    detail = incident_repo.get_incident_detail("inc-123")
+
+    assert detail is not None
+    assert [step.step_id for step in detail.steps] == ["step-1", "step-2"]
+    assert [step.attempts[0].dispatch_id for step in detail.steps] == ["dispatch-1", "dispatch-2"]
+    list_attempts.assert_called_once_with("inc-123")
 
 
 def test_acquire_incident_email_notification_lease_returns_false_on_conditional_failure(

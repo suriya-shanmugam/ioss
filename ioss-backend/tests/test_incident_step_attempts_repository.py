@@ -128,6 +128,36 @@ def test_list_incident_step_attempts_returns_sorted_attempts(monkeypatch):
     assert [attempt.attempt for attempt in attempts] == [1, 2]
 
 
+def test_list_incident_step_attempts_for_incident_uses_incident_index(monkeypatch):
+    table = Mock()
+    table.query.return_value = {
+        "Items": [
+            {
+                "step_id": "step-123",
+                "attempt": 1,
+                "incident_id": "inc-123",
+                "dispatch_id": "dispatch-1",
+                "workflow_status": "analyzing",
+                "step_state": "queued",
+                "input_payload": {"status": "analyzing", "alert": {"receiver": "grafana"}},
+                "created_at": "2026-04-03T18:00:00Z",
+                "updated_at": "2026-04-03T18:00:05Z",
+            }
+        ]
+    }
+    monkeypatch.setattr(
+        attempt_repo,
+        "get_incident_step_attempts_table",
+        Mock(return_value=table),
+    )
+
+    attempts = attempt_repo.list_incident_step_attempts_for_incident("inc-123")
+
+    assert len(attempts) == 1
+    table.query.assert_called_once()
+    assert table.query.call_args.kwargs["IndexName"] == "IncidentIdIndex"
+
+
 def test_update_incident_step_attempt_updates_expected_fields(monkeypatch):
     table = Mock()
     monkeypatch.setattr(

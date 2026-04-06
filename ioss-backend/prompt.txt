@@ -37,6 +37,5 @@ with grafana alert we discussed above. make create_incident_from_grafana call.
 
 Then Make a call to service B (Mock data for now) then update the result in dynamodb using update_incident_analysis 
 
-2. Provide create_table.py to create table in dynamodb using boto
 
 3. Give me sample data to test the end point using swagger

@@ -20,7 +20,7 @@ from app.models import (
     IncidentSummary,
     InsightItem,
 )
-from app.repositories.incident_step_attempts import list_incident_step_attempts
+from app.repositories.incident_step_attempts import list_incident_step_attempts_for_incident
 from app.repositories.incident_steps import list_incident_steps
 from app.services.incident_lifecycle_state_machine import is_active_incident_status
 
@@ -64,6 +64,8 @@ def _parse_iso8601(value: str | None) -> datetime | None:
 def create_incident_in_db(webhook: GrafanaWebhook) -> str:
     try:
         incidents_table = get_incidents_table()
+        if not webhook.alerts:
+            raise ValueError("Grafana webhook must include at least one alert")
         main_alert = webhook.alerts[0]
         incident_id = f"inc-{str(uuid.uuid4())[:8]}"
 
@@ -386,8 +388,11 @@ def get_incident_detail(incident_id: str) -> IncidentDetail | None:
         item = response.get("Item")
         if item:
             steps = list_incident_steps(incident_id)
+            attempts_by_step_id: dict[str, list] = {}
+            for attempt in list_incident_step_attempts_for_incident(incident_id):
+                attempts_by_step_id.setdefault(attempt.step_id, []).append(attempt)
             for step in steps:
-                step.attempts = list_incident_step_attempts(step.step_id)
+                step.attempts = attempts_by_step_id.get(step.step_id, [])
             item["steps"] = [step.model_dump(mode="json") for step in steps]
             return IncidentDetail.model_validate(item)
         return None

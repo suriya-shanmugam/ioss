@@ -125,6 +125,16 @@ def list_incident_step_attempts(step_id: str) -> list[IncidentStepAttempt]:
     return [IncidentStepAttempt.model_validate(item) for item in items]
 
 
+def list_incident_step_attempts_for_incident(incident_id: str) -> list[IncidentStepAttempt]:
+    response = get_incident_step_attempts_table().query(
+        IndexName="IncidentIdIndex",
+        KeyConditionExpression=Key("incident_id").eq(incident_id),
+        ScanIndexForward=True,
+    )
+    items = response.get("Items", [])
+    return [IncidentStepAttempt.model_validate(item) for item in items]
+
+
 def update_incident_step_attempt(
     step_id: str,
     attempt: int,
