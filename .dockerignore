@@ -4,6 +4,8 @@
 !ioss-backend/**
 !ioss-agent/
 !ioss-agent/**
+!ioss-agent-workflow/
+!ioss-agent-workflow/**
 !ioss-common/
 !ioss-common/**
 

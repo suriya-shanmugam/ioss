@@ -13,6 +13,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy application code
 COPY ioss-agent/ .
+COPY ioss-agent-workflow/ ./ioss-agent-workflow/
 COPY ioss-common/ioss_common/ ./ioss_common/
 
 # Environment variables (override at runtime)

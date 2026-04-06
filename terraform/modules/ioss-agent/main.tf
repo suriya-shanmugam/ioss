@@ -23,7 +23,8 @@ resource "docker_image" "agent" {
         "",
         concat(
           [for f in local.agent_hash_files : filesha1("${var.agent_source_path}/${f}")],
-          [for f in local.common_hash_files : filesha1("${local.common_source_path}/${f}")]
+          [for f in local.common_hash_files : filesha1("${local.common_source_path}/${f}")],
+          [for f in local.workflow_hash_files : filesha1("${local.workflow_source_path}/${f}")]
         )
       )
     )
@@ -40,13 +41,20 @@ resource "docker_registry_image" "agent_push" {
 }
 
 locals {
-  common_source_path = "${dirname(var.agent_source_path)}/ioss-common"
+  common_source_path   = "${dirname(var.agent_source_path)}/ioss-common"
+  workflow_source_path = "${dirname(var.agent_source_path)}/ioss-agent-workflow"
   agent_hash_files = concat(
     sort(tolist(fileset(var.agent_source_path, "**/*.py"))),
     sort(tolist(fileset(var.agent_source_path, "requirements*.txt"))),
     sort(tolist(fileset(var.agent_source_path, "Dockerfile"))),
   )
   common_hash_files = sort(tolist(fileset(local.common_source_path, "**/*.py")))
+  workflow_hash_files = concat(
+    sort(tolist(fileset(local.workflow_source_path, "**/*.py"))),
+    sort(tolist(fileset(local.workflow_source_path, "**/*.yaml"))),
+    sort(tolist(fileset(local.workflow_source_path, "**/*.md"))),
+    sort(tolist(fileset(local.workflow_source_path, "requirements*.txt"))),
+  )
   # Pin by digest so the Deployment pod template changes when a new image is pushed to :latest
   ioss_agent_image = "${aws_ecr_repository.agent.repository_url}@${docker_registry_image.agent_push.sha256_digest}"
 }
