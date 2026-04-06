@@ -1,6 +1,6 @@
 # IOSS Backend - Incident Response System
 
-A **FastAPI** backend application for automated incident management. It ingests alerts from **Grafana** via webhooks, stores them in **DynamoDB**, and calls an external **Agent Service** for AI-powered analysis and resolution.
+A **FastAPI** backend application for automated incident management. It ingests alerts from **Grafana** via webhooks, stores them in **DynamoDB**, and drives incident workflow through its internal queue-based agent pipeline.
 
 ## 🏗️ Architecture
 
@@ -13,18 +13,16 @@ A **FastAPI** backend application for automated incident management. It ingests 
                                  1. Create incident (inprogress)
                                  2. Return 202 immediately
                                                │
-                                      Background Task
-                                               │
                                                ▼
                                  ┌─────────────────────────┐
-                                 │   POST /webhook/sync    │
-                                 │   Agent Service (:8001) │
+                                 │   SQS + Agent Workers   │
+                                 │ analyze/execute/verify  │
                                  └───────────┬─────────────┘
                                              │
                                              ▼
                                  ┌─────────────────────────┐
                                  │      DynamoDB           │
-                                 │   (Incidents Table)     │
+                                 │   (Workflow State)      │
                                  └─────────────────────────┘
 ```
 
@@ -86,11 +84,6 @@ All configuration is via environment variables. See `env.example` for full list.
 | `PORT` | `8000` | Server port |
 | `ROOT_PATH` | (empty) | API prefix for ingress (e.g., `/api`) |
 | `CORS_ORIGINS` | `localhost:5173,3000` | Comma-separated allowed origins |
-| `AGENT_SERVICE_URL` | `http://localhost:8001` | Agent service base URL |
-| `AGENT_SERVICE_TIMEOUT` | `60` | Timeout for agent calls (seconds) |
-
----
-
 ## 📂 Project Structure
 
 ```
@@ -105,8 +98,7 @@ ioss_backend/
 │   ├── routers/
 │   │   └── alerts.py           # API endpoints
 │   └── services/
-│       ├── incident_service.py # DynamoDB CRUD operations
-│       └── analysis_service.py # Agent service integration
+│       └── incident_service.py # DynamoDB CRUD operations
 ├── run.py                      # Application entry point
 ├── Dockerfile                  # Multi-stage Docker build
 ├── docker-compose.yml          # Local dev with LocalStack
@@ -128,61 +120,6 @@ ioss_backend/
 ### Swagger UI
 
 Access interactive API docs at: `http://localhost:8000/docs`
-
----
-
-## 🤖 Agent Service Integration
-
-The backend calls an external Agent Service for AI-powered analysis of incidents.
-
-### Request
-
-```
-POST {AGENT_SERVICE_URL}/webhook/sync
-Content-Type: application/json
-
-{
-  "receiver": "webhook",
-  "status": "firing",
-  "alerts": [...],
-  "groupKey": "..."
-}
-```
-
-### Expected Response
-
-```json
-{
-  "insights": [
-    {
-      "type": "log",
-      "key": "Database Connection Errors Detected",
-      "value": "Found 8 ERROR logs showing repeated DatabaseConnectionError",
-      "result": "<raw Loki tool output>",
-      "description": "Analysis of payment-service logs reveals repeated database connection failures..."
-    },
-    {
-      "type": "metric",
-      "key": "System Resources Normal",
-      "value": "Pod running with healthy resource utilization (CPU: 45%, Memory: 60%)",
-      "result": "<raw Prometheus tool output>",
-      "description": "Metrics analysis for payment-service shows: Pod Status: Running..."
-    }
-  ],
-  "actions": [],
-  "resolution_summary": "The payment-service is experiencing database connection pool exhaustion...",
-  "updated_at": "2025-12-04T22:45:09Z"
-}
-```
-
-### Incident Status Values
-
-| Status | Description |
-|--------|-------------|
-| `inprogress` | Incident created, waiting for agent analysis |
-| `resolved` | Agent returned actions or resolution |
-| `analyzed` | Agent analyzed but no actions taken |
-| `error` | Agent call failed (timeout/HTTP error) |
 
 ---
 
@@ -300,7 +237,6 @@ docker build -t ioss-backend .
 docker run -p 8000:8000 \
   -e AWS_REGION=us-east-1 \
   -e DYNAMODB_ENDPOINT_URL=http://host.docker.internal:4566 \
-  -e AGENT_SERVICE_URL=http://host.docker.internal:8001 \
   ioss-backend
 ```
 

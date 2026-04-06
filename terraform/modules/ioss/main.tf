@@ -889,18 +889,6 @@ resource "kubernetes_deployment" "backend" {
             value = aws_cognito_user_pool_client.frontend.id
           }
           env {
-            name  = "AGENT_SERVICE_URL"
-            value = "http://ioss-agent.${var.namespace}.svc.cluster.local:8000"
-          }
-          env {
-            name  = "AGENT_REMEDIATE_ON_ALERT"
-            value = var.agent_remediate_on_alert ? "true" : "false"
-          }
-          env {
-            name  = "AGENT_REMEDIATION_NAMESPACE"
-            value = var.agent_remediation_namespace
-          }
-          env {
             name  = "EMAIL_NOTIFICATIONS_ENABLED"
             value = tostring(var.email_notifications_enabled)
           }
