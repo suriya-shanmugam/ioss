@@ -99,6 +99,10 @@ def create_incident_step_attempt(
     get_incident_step_attempts_table().put_item(Item=item)
 
 
+def put_incident_step_attempt_item(item: dict[str, Any]) -> None:
+    get_incident_step_attempts_table().put_item(Item=item)
+
+
 def get_incident_step_attempt(step_id: str, attempt: int) -> IncidentStepAttempt | None:
     response = get_incident_step_attempts_table().get_item(
         Key={"step_id": step_id, "attempt": attempt}
@@ -187,3 +191,25 @@ def update_incident_step_attempt(
         ExpressionAttributeValues=values,
         ReturnValues="UPDATED_NEW",
     )
+
+
+def scan_all_incident_step_attempts() -> list[dict[str, Any]]:
+    table = get_incident_step_attempts_table()
+    response = table.scan()
+    items = response.get("Items", [])
+    while response.get("LastEvaluatedKey"):
+        response = table.scan(ExclusiveStartKey=response["LastEvaluatedKey"])
+        items.extend(response.get("Items", []))
+    return items
+
+
+def delete_incident_step_attempts(attempts: list[dict[str, Any]]) -> None:
+    with get_incident_step_attempts_table().batch_writer() as batch:
+        for attempt in attempts:
+            batch.delete_item(Key={"step_id": attempt["step_id"], "attempt": attempt["attempt"]})
+
+
+def put_incident_step_attempt_items(items: list[dict[str, Any]]) -> None:
+    with get_incident_step_attempts_table().batch_writer() as batch:
+        for item in items:
+            batch.put_item(Item=item)

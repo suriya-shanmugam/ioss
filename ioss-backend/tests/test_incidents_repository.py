@@ -4,25 +4,25 @@ from botocore.exceptions import ClientError
 from ioss_common.workflow import IncidentStatus
 
 from app.models.schemas import IncidentStep, IncidentStepAttempt, IncidentStepState
-from app.services import incident_service
+from app.repositories import incidents as incident_repo
 
 
 def test_encode_decode_token_round_trip():
-    token = incident_service.encode_token({"incident_id": "inc-123"})
+    token = incident_repo.encode_token({"incident_id": "inc-123"})
 
-    assert incident_service.decode_token(token) == {"incident_id": "inc-123"}
+    assert incident_repo.decode_token(token) == {"incident_id": "inc-123"}
 
 
 def test_decode_token_returns_none_for_invalid_value():
-    assert incident_service.decode_token("not-a-token") is None
+    assert incident_repo.decode_token("not-a-token") is None
 
 
 def test_create_incident_in_db_writes_expected_item(sample_webhook, monkeypatch):
     table = Mock()
-    monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
-    monkeypatch.setattr(incident_service.uuid, "uuid4", Mock(return_value="abcd1234efgh5678"))
+    monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
+    monkeypatch.setattr(incident_repo.uuid, "uuid4", Mock(return_value="abcd1234efgh5678"))
 
-    incident_id = incident_service.create_incident_in_db(sample_webhook)
+    incident_id = incident_repo.create_incident_in_db(sample_webhook)
 
     assert incident_id == "inc-abcd1234"
     table.put_item.assert_called_once()
@@ -53,9 +53,9 @@ def test_find_active_incident_by_fingerprint_returns_newest_active_match(monkeyp
             },
         ]
     }
-    monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
+    monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
 
-    incident = incident_service.find_active_incident_by_fingerprint(
+    incident = incident_repo.find_active_incident_by_fingerprint(
         "abc123",
         "2026-04-03T10:05:00Z",
     )
@@ -65,9 +65,7 @@ def test_find_active_incident_by_fingerprint_returns_newest_active_match(monkeyp
 
 
 def test_find_active_incident_by_fingerprint_returns_none_without_fingerprint():
-    assert (
-        incident_service.find_active_incident_by_fingerprint(None, "2026-04-03T10:00:00Z") is None
-    )
+    assert incident_repo.find_active_incident_by_fingerprint(None, "2026-04-03T10:00:00Z") is None
 
 
 def test_find_active_incident_by_fingerprint_returns_none_outside_freshness_boundary(monkeypatch):
@@ -81,9 +79,9 @@ def test_find_active_incident_by_fingerprint_returns_none_outside_freshness_boun
             }
         ]
     }
-    monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
+    monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
 
-    incident = incident_service.find_active_incident_by_fingerprint(
+    incident = incident_repo.find_active_incident_by_fingerprint(
         "abc123",
         "2026-04-03T10:06:00Z",
     )
@@ -93,9 +91,9 @@ def test_find_active_incident_by_fingerprint_returns_none_outside_freshness_boun
 
 def test_update_incident_analysis_updates_expected_fields(monkeypatch):
     table = Mock()
-    monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
+    monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
 
-    incident_service.update_incident_analysis(
+    incident_repo.update_incident_analysis(
         incident_id="inc-123",
         new_insights=[{"type": "metric"}],
         new_actions=[{"command": "kubectl get pods"}],
@@ -113,9 +111,9 @@ def test_update_incident_analysis_updates_expected_fields(monkeypatch):
 def test_list_incidents_uses_scan_without_status(monkeypatch):
     table = Mock()
     table.scan.return_value = {"Items": [{"incident_id": "inc-1"}]}
-    monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
+    monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
 
-    result = incident_service.list_incidents(limit=5)
+    result = incident_repo.list_incidents(limit=5)
 
     assert result == {"items": [{"incident_id": "inc-1"}], "next_token": None}
     table.scan.assert_called_once()
@@ -125,9 +123,9 @@ def test_list_incidents_uses_scan_without_status(monkeypatch):
 def test_list_incidents_uses_query_with_status(monkeypatch):
     table = Mock()
     table.query.return_value = {"Items": [{"incident_id": "inc-2"}]}
-    monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
+    monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
 
-    result = incident_service.list_incidents(status="resolved", limit=3)
+    result = incident_repo.list_incidents(status="resolved", limit=3)
 
     assert result == {"items": [{"incident_id": "inc-2"}], "next_token": None}
     table.query.assert_called_once()
@@ -143,9 +141,9 @@ def test_get_incident_detail_includes_steps(monkeypatch):
             "created_at": "2026-04-03T18:00:00Z",
         }
     }
-    monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
+    monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
     monkeypatch.setattr(
-        incident_service,
+        incident_repo,
         "list_incident_steps",
         Mock(
             return_value=[
@@ -169,7 +167,7 @@ def test_get_incident_detail_includes_steps(monkeypatch):
         ),
     )
     monkeypatch.setattr(
-        incident_service,
+        incident_repo,
         "list_incident_step_attempts",
         Mock(
             return_value=[
@@ -190,7 +188,7 @@ def test_get_incident_detail_includes_steps(monkeypatch):
         ),
     )
 
-    detail = incident_service.get_incident_detail("inc-123")
+    detail = incident_repo.get_incident_detail("inc-123")
 
     assert detail["steps"][0]["step_id"] == "step-1"
     assert detail["steps"][0]["attempts"][0]["attempt"] == 1
@@ -205,18 +203,18 @@ def test_acquire_incident_email_notification_lease_returns_false_on_conditional_
         {"Error": {"Code": "ConditionalCheckFailedException", "Message": "condition failed"}},
         "UpdateItem",
     )
-    monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
+    monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
 
-    result = incident_service.acquire_incident_email_notification_lease("inc-123", "owner", 30)
+    result = incident_repo.acquire_incident_email_notification_lease("inc-123", "owner", 30)
 
     assert result is False
 
 
 def test_complete_incident_email_notification_adds_sent_at_for_recipients(monkeypatch):
     table = Mock()
-    monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
+    monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
 
-    incident_service.complete_incident_email_notification("inc-123", "owner", 2)
+    incident_repo.complete_incident_email_notification("inc-123", "owner", 2)
 
     kwargs = table.update_item.call_args.kwargs
     assert "email_notification_sent_at" in kwargs["UpdateExpression"]
@@ -229,6 +227,6 @@ def test_release_incident_email_notification_lease_ignores_conditional_failure(m
         {"Error": {"Code": "ConditionalCheckFailedException", "Message": "condition failed"}},
         "UpdateItem",
     )
-    monkeypatch.setattr(incident_service, "get_incidents_table", Mock(return_value=table))
+    monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
 
-    incident_service.release_incident_email_notification_lease("inc-123", "owner")
+    incident_repo.release_incident_email_notification_lease("inc-123", "owner")

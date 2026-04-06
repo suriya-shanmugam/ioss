@@ -1,68 +1,25 @@
 from datetime import datetime, timezone
 
-from boto3.dynamodb.conditions import Attr
 from ioss_common.workflow import IncidentStatus
 
 from app.config import settings
-from app.db.dynamo import get_incident_steps_table
-from app.models.schemas import IncidentStep, IncidentStepState
+from app.models.schemas import IncidentStepState
+from app.repositories.incident_steps import (
+    list_due_retry_steps,
+    list_stale_steps,
+    update_incident_step,
+)
+from app.repositories.incidents import get_incident_detail, update_incident_status
 from app.services.agent_workflow_service import queue_existing_step
 from app.services.incident_lifecycle_state_machine import (
     IncidentLifecycleEvent,
     is_terminal_incident_status,
     transition_incident,
 )
-from app.services.incident_service import get_incident_detail, update_incident_status
-from app.services.incident_step_service import update_incident_step
 
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-
-
-def list_due_retry_steps() -> list[IncidentStep]:
-    now = _now_iso()
-    table = get_incident_steps_table()
-    scan_kwargs = {
-        "FilterExpression": Attr("state").eq(IncidentStepState.RETRY_SCHEDULED.value)
-        & Attr("next_run_at").exists()
-        & Attr("next_run_at").lte(now)
-    }
-
-    items: list[dict] = []
-    while True:
-        response = table.scan(**scan_kwargs)
-        items.extend(response.get("Items", []))
-        last_key = response.get("LastEvaluatedKey")
-        if not last_key:
-            break
-        scan_kwargs["ExclusiveStartKey"] = last_key
-
-    return [IncidentStep.model_validate(item) for item in items]
-
-
-def list_stale_steps() -> list[IncidentStep]:
-    now = _now_iso()
-    table = get_incident_steps_table()
-    scan_kwargs = {
-        "FilterExpression": Attr("claimed_until").exists()
-        & Attr("claimed_until").lte(now)
-        & (
-            Attr("state").eq(IncidentStepState.QUEUED.value)
-            | Attr("state").eq(IncidentStepState.IN_PROGRESS.value)
-        )
-    }
-
-    items: list[dict] = []
-    while True:
-        response = table.scan(**scan_kwargs)
-        items.extend(response.get("Items", []))
-        last_key = response.get("LastEvaluatedKey")
-        if not last_key:
-            break
-        scan_kwargs["ExclusiveStartKey"] = last_key
-
-    return [IncidentStep.model_validate(item) for item in items]
 
 
 def process_due_steps_once(config=settings) -> int:

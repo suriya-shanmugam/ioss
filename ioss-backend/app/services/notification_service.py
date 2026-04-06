@@ -1,40 +1,16 @@
 import logging
 
-from boto3.dynamodb.conditions import Attr
-
 from app.config import settings
-from app.db.dynamo import get_users_table
-from app.services.email_service import send_incident_notification_email
-from app.services.incident_service import (
+from app.repositories.incidents import (
     acquire_incident_email_notification_lease,
     complete_incident_email_notification,
     get_incident_detail,
     release_incident_email_notification_lease,
 )
+from app.repositories.users import list_email_notification_recipients
+from app.services.email_service import send_incident_notification_email
 
 logger = logging.getLogger(__name__)
-
-
-def list_email_notification_recipients() -> list[str]:
-    users_table = get_users_table()
-    recipients = []
-    scan_kwargs = {
-        "FilterExpression": Attr("email_opt_in").eq(True)
-        & Attr("email").exists()
-        & Attr("email").ne("")
-    }
-
-    while True:
-        response = users_table.scan(**scan_kwargs)
-        recipients.extend(item["email"] for item in response.get("Items", []))
-
-        last_key = response.get("LastEvaluatedKey")
-        if not last_key:
-            break
-
-        scan_kwargs["ExclusiveStartKey"] = last_key
-
-    return sorted(set(recipients))
 
 
 def _get_incident_skip_reason(incident_id: str, incident: dict | None) -> str | None:

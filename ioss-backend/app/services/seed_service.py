@@ -5,16 +5,26 @@ from typing import Any
 
 from ioss_common.workflow import IncidentStatus
 
-from app.db.dynamo import (
-    get_incident_step_attempts_table,
-    get_incident_steps_table,
-    get_incidents_table,
-)
 from app.models.schemas import (
     IncidentStepActorType,
     IncidentStepKind,
     IncidentStepState,
     RemediationStatus,
+)
+from app.repositories.incident_step_attempts import (
+    delete_incident_step_attempts,
+    put_incident_step_attempt_items,
+    scan_all_incident_step_attempts,
+)
+from app.repositories.incident_steps import (
+    delete_incident_steps,
+    put_incident_step_items,
+    scan_all_incident_steps,
+)
+from app.repositories.incidents import (
+    delete_incidents,
+    put_incident_items,
+    scan_all_incidents,
 )
 
 ALERT_NAMES = [
@@ -428,36 +438,14 @@ PROFILE_BUILDERS = [
 ]
 
 
-def _scan_all_items(table) -> list[dict[str, Any]]:
-    items: list[dict[str, Any]] = []
-    response = table.scan()
-    items.extend(response.get("Items", []))
-    while response.get("LastEvaluatedKey"):
-        response = table.scan(ExclusiveStartKey=response["LastEvaluatedKey"])
-        items.extend(response.get("Items", []))
-    return items
-
-
 def clear_incident_data() -> dict[str, int]:
-    incidents_table = get_incidents_table()
-    steps_table = get_incident_steps_table()
-    attempts_table = get_incident_step_attempts_table()
+    incidents = scan_all_incidents()
+    steps = scan_all_incident_steps()
+    attempts = scan_all_incident_step_attempts()
 
-    incidents = _scan_all_items(incidents_table)
-    steps = _scan_all_items(steps_table)
-    attempts = _scan_all_items(attempts_table)
-
-    with incidents_table.batch_writer() as batch:
-        for incident in incidents:
-            batch.delete_item(Key={"incident_id": incident["incident_id"]})
-
-    with steps_table.batch_writer() as batch:
-        for step in steps:
-            batch.delete_item(Key={"step_id": step["step_id"]})
-
-    with attempts_table.batch_writer() as batch:
-        for attempt in attempts:
-            batch.delete_item(Key={"step_id": attempt["step_id"], "attempt": attempt["attempt"]})
+    delete_incidents(incidents)
+    delete_incident_steps(steps)
+    delete_incident_step_attempts(attempts)
 
     return {
         "deleted_incidents": len(incidents),
@@ -467,10 +455,6 @@ def clear_incident_data() -> dict[str, int]:
 
 
 def seed_incidents(count: int = 5) -> dict[str, Any]:
-    incidents_table = get_incidents_table()
-    steps_table = get_incident_steps_table()
-    attempts_table = get_incident_step_attempts_table()
-
     created_ids: list[str] = []
     base_time = _now() - timedelta(hours=2)
 
@@ -478,11 +462,9 @@ def seed_incidents(count: int = 5) -> dict[str, Any]:
         created_at = base_time + timedelta(minutes=index * 11)
         builder = random.choice(PROFILE_BUILDERS)
         incident, steps, attempts = builder(created_at)
-        incidents_table.put_item(Item=incident)
-        for step in steps:
-            steps_table.put_item(Item=step)
-        for attempt in attempts:
-            attempts_table.put_item(Item=attempt)
+        put_incident_items([incident])
+        put_incident_step_items(steps)
+        put_incident_step_attempt_items(attempts)
         created_ids.append(incident["incident_id"])
 
     return {"created_count": count, "incident_ids": created_ids}

@@ -29,32 +29,23 @@ from app.models.schemas import (
     IncidentStepState,
     RemediationStatus,
 )
-from app.services.agent_queue_service import enqueue_agent_work
-from app.services.incident_lifecycle_state_machine import (
-    IncidentLifecycleEvent,
-    analyze_decision_event,
-    execute_decision_event,
-    step_kind_for_runnable_status,
-    transition_incident,
-    verify_transition_for_decision,
-)
-from app.services.incident_service import (
-    create_incident_in_db,
-    find_active_incident_by_fingerprint,
-    get_incident_detail,
-    update_incident_status,
-)
-from app.services.incident_step_attempt_service import (
+from app.repositories.incident_step_attempts import (
     build_incident_step_attempt_item,
     update_incident_step_attempt,
 )
-from app.services.incident_step_service import (
+from app.repositories.incident_steps import (
     build_incident_step_item,
     create_incident_step,
     get_incident_step,
     update_incident_step,
 )
-from app.services.incident_step_transition_service import (
+from app.repositories.incidents import (
+    create_incident_in_db,
+    find_active_incident_by_fingerprint,
+    get_incident_detail,
+    update_incident_status,
+)
+from app.repositories.workflow_transaction_repository import (
     build_incident_step_attempt_put_transaction,
     build_incident_step_put_transaction,
     build_incident_update_transaction,
@@ -64,6 +55,15 @@ from app.services.incident_step_transition_service import (
     mark_step_and_attempt_dispatched,
     mark_step_and_attempt_in_progress,
     transact_write_items,
+)
+from app.services.agent_queue_service import enqueue_agent_work
+from app.services.incident_lifecycle_state_machine import (
+    IncidentLifecycleEvent,
+    analyze_decision_event,
+    execute_decision_event,
+    step_kind_for_runnable_status,
+    transition_incident,
+    verify_transition_for_decision,
 )
 
 MAX_ANALYSIS_CYCLES = 3

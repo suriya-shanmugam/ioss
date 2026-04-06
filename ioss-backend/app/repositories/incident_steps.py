@@ -56,11 +56,9 @@ def build_incident_step_item(
         if isinstance(actor_type, IncidentStepActorType)
         else actor_type,
         "state": state.value if isinstance(state, IncidentStepState) else state,
-        "attempt": attempt
-        if attempt is not None
-        else 1
-        if kind in RUNNABLE_INCIDENT_STEP_KINDS
-        else None,
+        "attempt": (
+            attempt if attempt is not None else 1 if kind in RUNNABLE_INCIDENT_STEP_KINDS else None
+        ),
         "max_attempts": max_attempts if kind in RUNNABLE_INCIDENT_STEP_KINDS else None,
         "next_run_at": next_run_at,
         "input_payload": _serialize_payload(input_payload) if input_payload is not None else None,
@@ -102,6 +100,10 @@ def create_incident_step(
     return step_id
 
 
+def put_incident_step_item(item: dict[str, Any]) -> None:
+    get_incident_steps_table().put_item(Item=item)
+
+
 def get_incident_step(step_id: str) -> IncidentStep | None:
     response = get_incident_steps_table().get_item(Key={"step_id": step_id})
     item = response.get("Item")
@@ -118,6 +120,51 @@ def list_incident_steps(incident_id: str) -> list[IncidentStep]:
     items = response.get("Items", [])
     steps = [IncidentStep.model_validate(item) for item in items]
     return sorted(steps, key=lambda step: step.created_at)
+
+
+def list_due_retry_steps() -> list[IncidentStep]:
+    now = _now_iso()
+    table = get_incident_steps_table()
+    scan_kwargs = {
+        "FilterExpression": Attr("state").eq(IncidentStepState.RETRY_SCHEDULED.value)
+        & Attr("next_run_at").exists()
+        & Attr("next_run_at").lte(now)
+    }
+
+    items: list[dict] = []
+    while True:
+        response = table.scan(**scan_kwargs)
+        items.extend(response.get("Items", []))
+        last_key = response.get("LastEvaluatedKey")
+        if not last_key:
+            break
+        scan_kwargs["ExclusiveStartKey"] = last_key
+
+    return [IncidentStep.model_validate(item) for item in items]
+
+
+def list_stale_steps() -> list[IncidentStep]:
+    now = _now_iso()
+    table = get_incident_steps_table()
+    scan_kwargs = {
+        "FilterExpression": Attr("claimed_until").exists()
+        & Attr("claimed_until").lte(now)
+        & (
+            Attr("state").eq(IncidentStepState.QUEUED.value)
+            | Attr("state").eq(IncidentStepState.IN_PROGRESS.value)
+        )
+    }
+
+    items: list[dict] = []
+    while True:
+        response = table.scan(**scan_kwargs)
+        items.extend(response.get("Items", []))
+        last_key = response.get("LastEvaluatedKey")
+        if not last_key:
+            break
+        scan_kwargs["ExclusiveStartKey"] = last_key
+
+    return [IncidentStep.model_validate(item) for item in items]
 
 
 def update_incident_step(
@@ -239,115 +286,23 @@ def _conditional_step_update(
         raise
 
 
-def mark_step_dispatched(
-    step_id: str,
-    *,
-    attempt: int,
-    dispatch_id: str,
-    claimed_until: str,
-    worker_message_id: str | None,
-    expected_states: tuple[IncidentStepState, ...],
-) -> bool:
-    state_condition = None
-    for expected_state in expected_states:
-        current = Attr("state").eq(expected_state.value)
-        state_condition = current if state_condition is None else (state_condition | current)
-
-    condition = Attr("attempt").eq(attempt)
-    if state_condition is not None:
-        condition = condition & state_condition
-
-    return _conditional_step_update(
-        step_id,
-        condition_expression=condition,
-        state=IncidentStepState.QUEUED,
-        dispatch_id=dispatch_id,
-        worker_message_id=worker_message_id,
-        claimed_until=claimed_until,
-        clear_next_run_at=True,
-    )
+def scan_all_incident_steps() -> list[dict[str, Any]]:
+    table = get_incident_steps_table()
+    response = table.scan()
+    items = response.get("Items", [])
+    while response.get("LastEvaluatedKey"):
+        response = table.scan(ExclusiveStartKey=response["LastEvaluatedKey"])
+        items.extend(response.get("Items", []))
+    return items
 
 
-def mark_step_in_progress(step_id: str, *, attempt: int, dispatch_id: str) -> bool:
-    condition = (
-        Attr("attempt").eq(attempt)
-        & Attr("dispatch_id").eq(dispatch_id)
-        & (
-            Attr("state").eq(IncidentStepState.QUEUED.value)
-            | Attr("state").eq(IncidentStepState.IN_PROGRESS.value)
-        )
-    )
-    return _conditional_step_update(
-        step_id,
-        condition_expression=condition,
-        state=IncidentStepState.IN_PROGRESS,
-    )
+def delete_incident_steps(steps: list[dict[str, Any]]) -> None:
+    with get_incident_steps_table().batch_writer() as batch:
+        for step in steps:
+            batch.delete_item(Key={"step_id": step["step_id"]})
 
 
-def mark_step_retry_scheduled(
-    step_id: str,
-    *,
-    attempt: int,
-    dispatch_id: str,
-    next_attempt: int,
-    next_run_at: str,
-    error_payload: Any | None,
-) -> bool:
-    condition = (
-        Attr("attempt").eq(attempt)
-        & Attr("dispatch_id").eq(dispatch_id)
-        & Attr("state").eq(IncidentStepState.IN_PROGRESS.value)
-    )
-    return _conditional_step_update(
-        step_id,
-        condition_expression=condition,
-        state=IncidentStepState.RETRY_SCHEDULED,
-        attempt=next_attempt,
-        next_run_at=next_run_at,
-        error_payload=error_payload,
-        dispatch_id=dispatch_id,
-        clear_claimed_until=True,
-    )
-
-
-def mark_step_failed(
-    step_id: str,
-    *,
-    attempt: int,
-    dispatch_id: str,
-    error_payload: Any | None,
-) -> bool:
-    condition = (
-        Attr("attempt").eq(attempt)
-        & Attr("dispatch_id").eq(dispatch_id)
-        & Attr("state").eq(IncidentStepState.IN_PROGRESS.value)
-    )
-    return _conditional_step_update(
-        step_id,
-        condition_expression=condition,
-        state=IncidentStepState.FAILED,
-        error_payload=error_payload,
-        clear_claimed_until=True,
-    )
-
-
-def mark_step_completed(
-    step_id: str,
-    *,
-    attempt: int,
-    dispatch_id: str,
-    result_payload: Any | None,
-) -> bool:
-    condition = (
-        Attr("attempt").eq(attempt)
-        & Attr("dispatch_id").eq(dispatch_id)
-        & Attr("state").eq(IncidentStepState.IN_PROGRESS.value)
-    )
-    return _conditional_step_update(
-        step_id,
-        condition_expression=condition,
-        state=IncidentStepState.COMPLETED,
-        result_payload=result_payload,
-        clear_claimed_until=True,
-        clear_error_payload=True,
-    )
+def put_incident_step_items(items: list[dict[str, Any]]) -> None:
+    with get_incident_steps_table().batch_writer() as batch:
+        for item in items:
+            batch.put_item(Item=item)

@@ -9,11 +9,11 @@ from app.models.schemas import (
     RejectRemediationRequest,
     RemediationDecisionRequest,
 )
+from app.repositories.incidents import get_incident_detail, list_incidents
 from app.services.agent_workflow_service import (
     approve_remediation_plan,
     reject_remediation_plan,
 )
-from app.services.incident_service import get_incident_detail, list_incidents
 
 router = APIRouter(prefix="/incidents", tags=["Incidents"])
 

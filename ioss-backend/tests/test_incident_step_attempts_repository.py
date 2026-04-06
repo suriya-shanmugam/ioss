@@ -3,18 +3,18 @@ from unittest.mock import Mock
 from ioss_common.workflow import AgentResultStatus, IncidentStatus
 
 from app.models.schemas import IncidentStepAttempt, IncidentStepState
-from app.services import incident_step_attempt_service
+from app.repositories import incident_step_attempts as attempt_repo
 
 
 def test_create_incident_step_attempt_writes_expected_item(monkeypatch):
     table = Mock()
     monkeypatch.setattr(
-        incident_step_attempt_service,
+        attempt_repo,
         "get_incident_step_attempts_table",
         Mock(return_value=table),
     )
 
-    incident_step_attempt_service.create_incident_step_attempt(
+    attempt_repo.create_incident_step_attempt(
         step_id="step-123",
         attempt=1,
         incident_id="inc-123",
@@ -57,12 +57,12 @@ def test_get_incident_step_attempt_returns_item(monkeypatch):
         }
     }
     monkeypatch.setattr(
-        incident_step_attempt_service,
+        attempt_repo,
         "get_incident_step_attempts_table",
         Mock(return_value=table),
     )
 
-    attempt = incident_step_attempt_service.get_incident_step_attempt("step-123", 1)
+    attempt = attempt_repo.get_incident_step_attempt("step-123", 1)
 
     assert attempt == IncidentStepAttempt(
         step_id="step-123",
@@ -120,12 +120,12 @@ def test_list_incident_step_attempts_returns_sorted_attempts(monkeypatch):
         ]
     }
     monkeypatch.setattr(
-        incident_step_attempt_service,
+        attempt_repo,
         "get_incident_step_attempts_table",
         Mock(return_value=table),
     )
 
-    attempts = incident_step_attempt_service.list_incident_step_attempts("step-123")
+    attempts = attempt_repo.list_incident_step_attempts("step-123")
 
     assert [attempt.attempt for attempt in attempts] == [1, 2]
 
@@ -133,12 +133,12 @@ def test_list_incident_step_attempts_returns_sorted_attempts(monkeypatch):
 def test_update_incident_step_attempt_updates_expected_fields(monkeypatch):
     table = Mock()
     monkeypatch.setattr(
-        incident_step_attempt_service,
+        attempt_repo,
         "get_incident_step_attempts_table",
         Mock(return_value=table),
     )
 
-    incident_step_attempt_service.update_incident_step_attempt(
+    attempt_repo.update_incident_step_attempt(
         "step-123",
         2,
         step_state=IncidentStepState.COMPLETED,

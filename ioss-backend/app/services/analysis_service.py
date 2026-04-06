@@ -5,7 +5,7 @@ from ioss_common.workflow import IncidentStatus
 
 from app.config import settings
 from app.models.schemas import GrafanaWebhook
-from app.services.incident_service import update_incident_analysis
+from app.repositories.incidents import update_incident_analysis
 
 logger = logging.getLogger(__name__)
 

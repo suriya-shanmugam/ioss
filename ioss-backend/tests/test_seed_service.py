@@ -1,124 +1,110 @@
-from unittest.mock import MagicMock, Mock
+from unittest.mock import Mock
 
 from app.models.schemas import IncidentStep
 from app.services import seed_service
 
 
 def test_seed_incidents_creates_five_incidents_with_steps_and_attempts(monkeypatch):
-    incidents_table = Mock()
-    steps_table = Mock()
-    attempts_table = Mock()
-    monkeypatch.setattr(seed_service, "get_incidents_table", Mock(return_value=incidents_table))
-    monkeypatch.setattr(seed_service, "get_incident_steps_table", Mock(return_value=steps_table))
-    monkeypatch.setattr(
-        seed_service, "get_incident_step_attempts_table", Mock(return_value=attempts_table)
-    )
+    put_incidents = Mock()
+    put_steps = Mock()
+    put_attempts = Mock()
+    monkeypatch.setattr(seed_service, "put_incident_items", put_incidents)
+    monkeypatch.setattr(seed_service, "put_incident_step_items", put_steps)
+    monkeypatch.setattr(seed_service, "put_incident_step_attempt_items", put_attempts)
 
     result = seed_service.seed_incidents()
 
     assert result["created_count"] == 5
     assert len(result["incident_ids"]) == 5
-    assert incidents_table.put_item.call_count == 5
-    assert steps_table.put_item.call_count >= 5
-    assert attempts_table.put_item.call_count >= 1
+    assert put_incidents.call_count == 5
+    assert put_steps.call_count == 5
+    assert put_attempts.call_count == 5
 
 
 def test_seed_incidents_only_creates_attempts_for_runnable_step_kinds(monkeypatch):
-    incidents_table = Mock()
-    steps_table = Mock()
-    attempts_table = Mock()
-    monkeypatch.setattr(seed_service, "get_incidents_table", Mock(return_value=incidents_table))
-    monkeypatch.setattr(seed_service, "get_incident_steps_table", Mock(return_value=steps_table))
-    monkeypatch.setattr(
-        seed_service, "get_incident_step_attempts_table", Mock(return_value=attempts_table)
-    )
+    put_incidents = Mock()
+    put_steps = Mock()
+    put_attempts = Mock()
+    monkeypatch.setattr(seed_service, "put_incident_items", put_incidents)
+    monkeypatch.setattr(seed_service, "put_incident_step_items", put_steps)
+    monkeypatch.setattr(seed_service, "put_incident_step_attempt_items", put_attempts)
 
     seed_service.seed_incidents()
 
     steps_by_id = {
-        call.kwargs["Item"]["step_id"]: call.kwargs["Item"]
-        for call in steps_table.put_item.call_args_list
+        step["step_id"]: step for call in put_steps.call_args_list for step in call.args[0]
     }
     runnable_kinds = {"analysis", "execution", "verification"}
 
-    for call in attempts_table.put_item.call_args_list:
-        attempt = call.kwargs["Item"]
-        step = steps_by_id[attempt["step_id"]]
-        assert step["kind"] in runnable_kinds
+    for call in put_attempts.call_args_list:
+        for attempt in call.args[0]:
+            step = steps_by_id[attempt["step_id"]]
+            assert step["kind"] in runnable_kinds
 
 
 def test_seed_incidents_pending_approval_records_reference_remediation_plan(monkeypatch):
-    incidents_table = Mock()
-    steps_table = Mock()
-    attempts_table = Mock()
-    monkeypatch.setattr(seed_service, "get_incidents_table", Mock(return_value=incidents_table))
-    monkeypatch.setattr(seed_service, "get_incident_steps_table", Mock(return_value=steps_table))
-    monkeypatch.setattr(
-        seed_service, "get_incident_step_attempts_table", Mock(return_value=attempts_table)
-    )
+    put_incidents = Mock()
+    put_steps = Mock()
+    put_attempts = Mock()
+    monkeypatch.setattr(seed_service, "put_incident_items", put_incidents)
+    monkeypatch.setattr(seed_service, "put_incident_step_items", put_steps)
+    monkeypatch.setattr(seed_service, "put_incident_step_attempt_items", put_attempts)
 
     seed_service.seed_incidents()
 
     steps_by_incident = {}
-    for call in steps_table.put_item.call_args_list:
-        step = call.kwargs["Item"]
-        steps_by_incident.setdefault(step["incident_id"], []).append(step)
+    for call in put_steps.call_args_list:
+        for step in call.args[0]:
+            steps_by_incident.setdefault(step["incident_id"], []).append(step)
 
-    for call in incidents_table.put_item.call_args_list:
-        incident = call.kwargs["Item"]
-        remediation = incident.get("remediation")
-        if incident["status"] == "pending_approval":
-            assert remediation is not None
-            matching_step = next(
-                step
-                for step in steps_by_incident[incident["incident_id"]]
-                if step["step_id"] == remediation["plan_step_id"]
-            )
-            assert matching_step["kind"] == "remediation_plan"
+    for call in put_incidents.call_args_list:
+        for incident in call.args[0]:
+            remediation = incident.get("remediation")
+            if incident["status"] == "pending_approval":
+                assert remediation is not None
+                matching_step = next(
+                    step
+                    for step in steps_by_incident[incident["incident_id"]]
+                    if step["step_id"] == remediation["plan_step_id"]
+                )
+                assert matching_step["kind"] == "remediation_plan"
 
 
 def test_seeded_steps_are_schema_valid(monkeypatch):
-    incidents_table = Mock()
-    steps_table = Mock()
-    attempts_table = Mock()
-    monkeypatch.setattr(seed_service, "get_incidents_table", Mock(return_value=incidents_table))
-    monkeypatch.setattr(seed_service, "get_incident_steps_table", Mock(return_value=steps_table))
-    monkeypatch.setattr(
-        seed_service, "get_incident_step_attempts_table", Mock(return_value=attempts_table)
-    )
+    monkeypatch.setattr(seed_service, "put_incident_items", Mock())
+    put_steps = Mock()
+    monkeypatch.setattr(seed_service, "put_incident_step_items", put_steps)
+    monkeypatch.setattr(seed_service, "put_incident_step_attempt_items", Mock())
 
     seed_service.seed_incidents()
 
-    for call in steps_table.put_item.call_args_list:
-        IncidentStep.model_validate(call.kwargs["Item"])
+    for call in put_steps.call_args_list:
+        for item in call.args[0]:
+            IncidentStep.model_validate(item)
 
 
 def test_clear_incident_data_deletes_incidents_steps_and_attempts(monkeypatch):
-    incidents_table = Mock()
-    steps_table = Mock()
-    attempts_table = Mock()
-
-    incidents_table.scan.return_value = {
-        "Items": [{"incident_id": "inc-1"}, {"incident_id": "inc-2"}]
-    }
-    steps_table.scan.return_value = {"Items": [{"step_id": "step-1"}]}
-    attempts_table.scan.return_value = {"Items": [{"step_id": "step-1", "attempt": 1}]}
-
-    incident_batch = Mock()
-    step_batch = Mock()
-    attempt_batch = Mock()
-    incidents_table.batch_writer.return_value = MagicMock()
-    steps_table.batch_writer.return_value = MagicMock()
-    attempts_table.batch_writer.return_value = MagicMock()
-    incidents_table.batch_writer.return_value.__enter__.return_value = incident_batch
-    steps_table.batch_writer.return_value.__enter__.return_value = step_batch
-    attempts_table.batch_writer.return_value.__enter__.return_value = attempt_batch
-
-    monkeypatch.setattr(seed_service, "get_incidents_table", Mock(return_value=incidents_table))
-    monkeypatch.setattr(seed_service, "get_incident_steps_table", Mock(return_value=steps_table))
+    delete_incidents = Mock()
+    delete_steps = Mock()
+    delete_attempts = Mock()
     monkeypatch.setattr(
-        seed_service, "get_incident_step_attempts_table", Mock(return_value=attempts_table)
+        seed_service,
+        "scan_all_incidents",
+        Mock(return_value=[{"incident_id": "inc-1"}, {"incident_id": "inc-2"}]),
     )
+    monkeypatch.setattr(
+        seed_service,
+        "scan_all_incident_steps",
+        Mock(return_value=[{"step_id": "step-1"}]),
+    )
+    monkeypatch.setattr(
+        seed_service,
+        "scan_all_incident_step_attempts",
+        Mock(return_value=[{"step_id": "step-1", "attempt": 1}]),
+    )
+    monkeypatch.setattr(seed_service, "delete_incidents", delete_incidents)
+    monkeypatch.setattr(seed_service, "delete_incident_steps", delete_steps)
+    monkeypatch.setattr(seed_service, "delete_incident_step_attempts", delete_attempts)
 
     result = seed_service.clear_incident_data()
 
@@ -127,7 +113,6 @@ def test_clear_incident_data_deletes_incidents_steps_and_attempts(monkeypatch):
         "deleted_steps": 1,
         "deleted_attempts": 1,
     }
-    incident_batch.delete_item.assert_any_call(Key={"incident_id": "inc-1"})
-    incident_batch.delete_item.assert_any_call(Key={"incident_id": "inc-2"})
-    step_batch.delete_item.assert_called_once_with(Key={"step_id": "step-1"})
-    attempt_batch.delete_item.assert_called_once_with(Key={"step_id": "step-1", "attempt": 1})
+    delete_incidents.assert_called_once_with([{"incident_id": "inc-1"}, {"incident_id": "inc-2"}])
+    delete_steps.assert_called_once_with([{"step_id": "step-1"}])
+    delete_attempts.assert_called_once_with([{"step_id": "step-1", "attempt": 1}])

@@ -1,15 +1,15 @@
 from unittest.mock import Mock
 
 from app.models.schemas import IncidentStep, IncidentStepState
-from app.services import incident_step_service
+from app.repositories import incident_steps as step_repo
 
 
 def test_create_incident_step_writes_expected_item(monkeypatch):
     table = Mock()
-    monkeypatch.setattr(incident_step_service, "get_incident_steps_table", Mock(return_value=table))
-    monkeypatch.setattr(incident_step_service.uuid, "uuid4", Mock(return_value="abcd1234efgh5678"))
+    monkeypatch.setattr(step_repo, "get_incident_steps_table", Mock(return_value=table))
+    monkeypatch.setattr(step_repo.uuid, "uuid4", Mock(return_value="abcd1234efgh5678"))
 
-    step_id = incident_step_service.create_incident_step(
+    step_id = step_repo.create_incident_step(
         "inc-123",
         input_payload={"status": "analyzing"},
         max_attempts=5,
@@ -46,9 +46,9 @@ def test_get_incident_step_returns_item(monkeypatch):
             "updated_at": "2026-04-03T18:00:00Z",
         }
     }
-    monkeypatch.setattr(incident_step_service, "get_incident_steps_table", Mock(return_value=table))
+    monkeypatch.setattr(step_repo, "get_incident_steps_table", Mock(return_value=table))
 
-    assert incident_step_service.get_incident_step("step-123") == IncidentStep(
+    assert step_repo.get_incident_step("step-123") == IncidentStep(
         step_id="step-123",
         incident_id="inc-123",
         state=IncidentStepState.QUEUED,
@@ -104,9 +104,9 @@ def test_list_incident_steps_returns_sorted_steps(monkeypatch):
             },
         ]
     }
-    monkeypatch.setattr(incident_step_service, "get_incident_steps_table", Mock(return_value=table))
+    monkeypatch.setattr(step_repo, "get_incident_steps_table", Mock(return_value=table))
 
-    steps = incident_step_service.list_incident_steps("inc-123")
+    steps = step_repo.list_incident_steps("inc-123")
 
     assert [step.step_id for step in steps] == ["step-1", "step-2"]
     table.query.assert_called_once()

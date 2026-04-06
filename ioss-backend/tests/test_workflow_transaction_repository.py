@@ -4,7 +4,7 @@ from botocore.exceptions import ClientError
 from ioss_common.workflow import IncidentStatus
 
 from app.models.schemas import IncidentStep, IncidentStepState
-from app.services import incident_step_transition_service
+from app.repositories import workflow_transaction_repository
 
 
 def _step() -> IncidentStep:
@@ -21,10 +21,10 @@ def _step() -> IncidentStep:
 
 def test_mark_step_and_attempt_dispatched_writes_transaction(monkeypatch):
     transact = Mock(return_value=True)
-    monkeypatch.setattr(incident_step_transition_service, "_transact_write_items", transact)
-    monkeypatch.setattr(incident_step_transition_service, "_now_iso", Mock(return_value="now"))
+    monkeypatch.setattr(workflow_transaction_repository, "_transact_write_items", transact)
+    monkeypatch.setattr(workflow_transaction_repository, "_now_iso", Mock(return_value="now"))
 
-    updated = incident_step_transition_service.mark_step_and_attempt_dispatched(
+    updated = workflow_transaction_repository.mark_step_and_attempt_dispatched(
         _step(),
         incident_id="inc-123",
         workflow_status="analyzing",
@@ -49,10 +49,10 @@ def test_mark_step_and_attempt_dispatched_writes_transaction(monkeypatch):
 
 def test_mark_step_and_attempt_completed_writes_transaction(monkeypatch):
     transact = Mock(return_value=True)
-    monkeypatch.setattr(incident_step_transition_service, "_transact_write_items", transact)
-    monkeypatch.setattr(incident_step_transition_service, "_now_iso", Mock(return_value="now"))
+    monkeypatch.setattr(workflow_transaction_repository, "_transact_write_items", transact)
+    monkeypatch.setattr(workflow_transaction_repository, "_now_iso", Mock(return_value="now"))
 
-    updated = incident_step_transition_service.mark_step_and_attempt_completed(
+    updated = workflow_transaction_repository.mark_step_and_attempt_completed(
         "step-123",
         attempt=1,
         dispatch_id="dispatch-123",
@@ -80,10 +80,10 @@ def test_transact_write_items_returns_false_for_conditional_cancellation(monkeyp
         "TransactWriteItems",
     )
     monkeypatch.setattr(
-        incident_step_transition_service, "get_dynamodb_client", Mock(return_value=client)
+        workflow_transaction_repository, "get_dynamodb_client", Mock(return_value=client)
     )
 
-    result = incident_step_transition_service._transact_write_items([{"Update": {}}])
+    result = workflow_transaction_repository._transact_write_items([{"Update": {}}])
 
     assert result is False
 
@@ -100,13 +100,13 @@ def test_transact_write_items_raises_for_nonconditional_transaction_failure(monk
         "TransactWriteItems",
     )
     monkeypatch.setattr(
-        incident_step_transition_service, "get_dynamodb_client", Mock(return_value=client)
+        workflow_transaction_repository, "get_dynamodb_client", Mock(return_value=client)
     )
     logger = Mock()
-    monkeypatch.setattr(incident_step_transition_service, "logger", logger)
+    monkeypatch.setattr(workflow_transaction_repository, "logger", logger)
 
     try:
-        incident_step_transition_service._transact_write_items([{"Update": {}}])
+        workflow_transaction_repository._transact_write_items([{"Update": {}}])
     except ClientError as exc:
         assert exc.response["Error"]["Code"] == "TransactionCanceledException"
     else:

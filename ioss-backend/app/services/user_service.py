@@ -1,32 +1,20 @@
 from datetime import datetime, timezone
 from typing import Any, Dict
 
-from app.db.dynamo import get_users_table
 from app.models.schemas import UpdateUserProfileRequest
+from app.repositories.users import (
+    build_default_user_profile,
+    get_user_profile_item,
+    put_user_profile_item,
+)
 
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def build_default_user_profile(claims: Dict[str, Any]) -> Dict[str, Any]:
-    now = _now_iso()
-    return {
-        "user_id": claims["sub"],
-        "email": claims.get("email", ""),
-        "display_name": claims.get("name", ""),
-        "phone_number": None,
-        "sms_opt_in": False,
-        "email_opt_in": False,
-        "created_at": now,
-        "updated_at": now,
-    }
-
-
 def get_user_profile(claims: Dict[str, Any]) -> Dict[str, Any]:
-    users_table = get_users_table()
-    response = users_table.get_item(Key={"user_id": claims["sub"]})
-    item = response.get("Item")
+    item = get_user_profile_item(claims["sub"])
 
     if item:
         return item
@@ -37,7 +25,6 @@ def get_user_profile(claims: Dict[str, Any]) -> Dict[str, Any]:
 def upsert_user_profile(
     claims: Dict[str, Any], payload: UpdateUserProfileRequest
 ) -> Dict[str, Any]:
-    users_table = get_users_table()
     existing_profile = get_user_profile(claims)
     timestamp = _now_iso()
 
@@ -53,5 +40,5 @@ def upsert_user_profile(
         "updated_at": timestamp,
     }
 
-    users_table.put_item(Item=profile)
+    put_user_profile_item(profile)
     return profile

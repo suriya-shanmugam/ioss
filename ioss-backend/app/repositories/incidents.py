@@ -3,6 +3,7 @@ import json
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
@@ -10,23 +11,21 @@ from ioss_common.workflow import IncidentStatus
 
 from app.db.dynamo import get_incidents_table
 from app.models.schemas import GrafanaWebhook
+from app.repositories.incident_step_attempts import list_incident_step_attempts
+from app.repositories.incident_steps import list_incident_steps
 from app.services.incident_lifecycle_state_machine import is_active_incident_status
-from app.services.incident_step_attempt_service import list_incident_step_attempts
-from app.services.incident_step_service import list_incident_steps
 
 logger = logging.getLogger(__name__)
+DEDUP_CREATED_AT_WINDOW_SECONDS = 300
 
 
-# --- HELPER: Pagination Token Handling ---
 def encode_token(key: dict) -> str:
-    """Encodes DynamoDB LastEvaluatedKey to a base64 string"""
     if not key:
         return None
     return base64.urlsafe_b64encode(json.dumps(key).encode()).decode()
 
 
 def decode_token(token: str) -> dict:
-    """Decodes base64 string back to DynamoDB Key"""
     if not token:
         return None
     try:
@@ -47,16 +46,12 @@ def _lease_expiry_iso(lease_seconds: int) -> str:
     )
 
 
-DEDUP_CREATED_AT_WINDOW_SECONDS = 300
-
-
 def _parse_iso8601(value: str | None) -> datetime | None:
     if not value:
         return None
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-# --- WRITE FUNCTIONS ---
 def create_incident_in_db(webhook: GrafanaWebhook) -> str:
     try:
         incidents_table = get_incidents_table()
@@ -88,9 +83,13 @@ def create_incident_in_db(webhook: GrafanaWebhook) -> str:
             "Created incident incident_id=%s status=%s", incident_id, IncidentStatus.NEW.value
         )
         return incident_id
-    except Exception as e:
-        logger.exception("Failed to create incident error=%s", e)
-        raise e
+    except Exception as exc:
+        logger.exception("Failed to create incident error=%s", exc)
+        raise
+
+
+def put_incident_item(item: dict[str, Any]) -> None:
+    get_incidents_table().put_item(Item=item)
 
 
 def find_active_incident_by_fingerprint(
@@ -149,8 +148,8 @@ def update_incident_analysis(
         response = incidents_table.update_item(
             Key={"incident_id": incident_id},
             UpdateExpression="""
-                SET #status = :status, 
-                    resolution_summary = :summary, 
+                SET #status = :status,
+                    resolution_summary = :summary,
                     insights = list_append(if_not_exists(insights, :empty_list), :new_insights),
                     actions = list_append(if_not_exists(actions, :empty_list), :new_actions),
                     updated_at = :timestamp
@@ -170,11 +169,11 @@ def update_incident_analysis(
             "Updated incident analysis incident_id=%s final_status=%s", incident_id, final_status
         )
         return response
-    except Exception as e:
+    except Exception as exc:
         logger.exception(
-            "Failed to update incident analysis incident_id=%s error=%s", incident_id, e
+            "Failed to update incident analysis incident_id=%s error=%s", incident_id, exc
         )
-        raise e
+        raise
 
 
 def update_incident_status(
@@ -229,9 +228,11 @@ def update_incident_status(
             kwargs["ExpressionAttributeNames"] = names
 
         return incidents_table.update_item(**kwargs)
-    except Exception as e:
-        logger.exception("Failed to update incident status incident_id=%s error=%s", incident_id, e)
-        raise e
+    except Exception as exc:
+        logger.exception(
+            "Failed to update incident status incident_id=%s error=%s", incident_id, exc
+        )
+        raise
 
 
 def acquire_incident_email_notification_lease(
@@ -317,16 +318,7 @@ def release_incident_email_notification_lease(incident_id: str, lease_owner: str
             raise
 
 
-# --- READ FUNCTIONS ---
-
-
 def list_incidents(status: str = None, limit: int = 10, next_token: str = None) -> dict:
-    """
-    Lists incidents.
-    Uses ProjectionExpression to exclude insights/actions/summary but includes metadata.
-    """
-
-    # 1. Prepare Query Params
     scan_params = {
         "Limit": limit,
         "ProjectionExpression": (
@@ -341,7 +333,6 @@ def list_incidents(status: str = None, limit: int = 10, next_token: str = None) 
 
     try:
         incidents_table = get_incidents_table()
-        # 2. Execute Query or Scan
         if status:
             response = incidents_table.query(
                 IndexName="StatusIndex",
@@ -352,15 +343,14 @@ def list_incidents(status: str = None, limit: int = 10, next_token: str = None) 
         else:
             response = incidents_table.scan(**scan_params)
 
-        # 3. Format Response
         items = response.get("Items", [])
         last_key = response.get("LastEvaluatedKey", None)
 
         return {"items": items, "next_token": encode_token(last_key)}
 
-    except Exception as e:
-        logger.exception("Failed to list incidents status=%s error=%s", status, e)
-        raise e
+    except Exception as exc:
+        logger.exception("Failed to list incidents status=%s error=%s", status, exc)
+        raise
 
 
 def get_incident_detail(incident_id: str) -> dict:
@@ -379,6 +369,28 @@ def get_incident_detail(incident_id: str) -> dict:
                 ]
                 item["steps"].append(step_data)
         return item
-    except Exception as e:
-        logger.exception("Failed to get incident detail incident_id=%s error=%s", incident_id, e)
-        raise e
+    except Exception as exc:
+        logger.exception("Failed to get incident detail incident_id=%s error=%s", incident_id, exc)
+        raise
+
+
+def scan_all_incidents() -> list[dict[str, Any]]:
+    table = get_incidents_table()
+    response = table.scan()
+    items = response.get("Items", [])
+    while response.get("LastEvaluatedKey"):
+        response = table.scan(ExclusiveStartKey=response["LastEvaluatedKey"])
+        items.extend(response.get("Items", []))
+    return items
+
+
+def delete_incidents(items: list[dict[str, Any]]) -> None:
+    with get_incidents_table().batch_writer() as batch:
+        for incident in items:
+            batch.delete_item(Key={"incident_id": incident["incident_id"]})
+
+
+def put_incident_items(items: list[dict[str, Any]]) -> None:
+    with get_incidents_table().batch_writer() as batch:
+        for item in items:
+            batch.put_item(Item=item)
