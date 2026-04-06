@@ -76,12 +76,40 @@ class ExecutionRequestPayload(BaseModel):
     params: Dict[str, Any] = Field(default_factory=dict)
 
 
-class RemediationPlanPayload(BaseModel):
-    summary: str = ""
-    justification: str = ""
-    risk_summary: str = ""
-    consequence_if_rejected: str = ""
-    execution_payload: ExecutionRequestPayload
+class DiagnosisEvidencePayload(BaseModel):
+    source: Literal["logs", "metrics", "kubernetes", "alert", "runbook", "other"]
+    summary: str
+
+
+class DiagnosisScopePayload(BaseModel):
+    cluster: str | None = None
+    namespace: str
+    service: str | None = None
+    workload_kind: Literal[
+        "Deployment", "StatefulSet", "DaemonSet", "Pod", "Job", "Unknown"
+    ] = "Unknown"
+    workload_name: str | None = None
+
+
+class DiagnosisHypothesisPayload(BaseModel):
+    category: str
+    statement: str
+    confidence: Literal["low", "medium", "high"]
+
+
+class DiagnosisCandidateTargetsPayload(BaseModel):
+    deployment_name: str | None = None
+    pod_names: list[str] = Field(default_factory=list)
+    node_names: list[str] = Field(default_factory=list)
+
+
+class DiagnosisContextPayload(BaseModel):
+    schema_version: Literal["1"] = "1"
+    incident_summary: str
+    scope: DiagnosisScopePayload
+    hypothesis: DiagnosisHypothesisPayload
+    evidence: list[DiagnosisEvidencePayload] = Field(default_factory=list)
+    candidate_targets: DiagnosisCandidateTargetsPayload
 
 
 class AnalyzeResultPayload(BaseModel):
@@ -89,13 +117,13 @@ class AnalyzeResultPayload(BaseModel):
 
     summary: str = ""
     decision: AnalyzeDecision
-    remediation_plan: Optional[RemediationPlanPayload] = None
+    diagnosis_context: Optional[DiagnosisContextPayload] = None
     data: Optional[Dict[str, Any]] = None
 
     @model_validator(mode="after")
-    def validate_execution_payload(self):
-        if self.decision is AnalyzeDecision.EXECUTE and self.remediation_plan is None:
-            raise ValueError("remediation_plan is required when analyze decision is execute")
+    def validate_diagnosis_context(self):
+        if self.decision is AnalyzeDecision.EXECUTE and self.diagnosis_context is None:
+            raise ValueError("diagnosis_context is required when analyze decision is execute")
         return self
 
 
@@ -113,7 +141,7 @@ class VerifyResultPayload(BaseModel):
 
 class ExecuteStepInput(BaseModel):
     status: Literal["executing"]
-    analysis: AnalyzeResultPayload
+    diagnosis_context: DiagnosisContextPayload
     workflow_cycle_count: Optional[int] = None
 
 

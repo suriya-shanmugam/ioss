@@ -9,7 +9,7 @@ from analysis_runner import (
     build_context_from_input,
     build_execution_task,
     build_verification_task,
-    get_execution_payload,
+    get_diagnosis_context,
     run_graph_task,
 )
 from ioss_common.workflow import (
@@ -18,8 +18,10 @@ from ioss_common.workflow import (
     AgentWorkMessage,
     AnalyzeAgentResultMessage,
     AnalyzeResultPayload,
+    DiagnosisContextPayload,
     ExecuteAgentResultMessage,
     ExecuteResultPayload,
+    ExecutionRequestPayload,
     IncidentStatus,
     VerifyAgentResultMessage,
     VerifyResultPayload,
@@ -72,9 +74,10 @@ Insights JSON:
 ```
 
 Rules:
-- Choose `execute` only when you can name one concrete next remediation action and provide its params.
+- Choose `execute` only when the diagnosis is strong enough to hand off to remediation.
 - Choose `resolve` when the issue appears resolved already or no remediation is needed.
 - Choose `escalate` when no safe or concrete automated next action is available.
+- If you choose `execute`, populate diagnosis_context with incident_summary, scope, hypothesis, evidence, and candidate_targets.
 - Keep `summary` concise and operator-facing.
 """,
     )
@@ -102,15 +105,35 @@ Rules:
 async def _process_execute(
     message: AgentWorkMessage, worker_id: str, started_at: str
 ) -> ExecuteAgentResultMessage:
-    execution_payload = get_execution_payload(message.input_payload)
-    if not execution_payload:
-        raise NonRetryableWorkflowError(
-            "execution stage requires analysis.remediation_plan.execution_payload"
-        )
+    diagnosis_context = get_diagnosis_context(message.input_payload)
+    if not diagnosis_context:
+        raise NonRetryableWorkflowError("execution stage requires diagnosis_context")
+
+    typed_diagnosis_context = DiagnosisContextPayload.model_validate(diagnosis_context)
+    execution_payload = await _structured_decide(
+        ExecutionRequestPayload,
+        f"""You are selecting one concrete Kubernetes remediation action from a diagnosis handoff.
+
+Diagnosis context:
+```json
+{json.dumps(typed_diagnosis_context.model_dump(mode="json", exclude_none=True), indent=2, default=str)}
+```
+
+Rules:
+- Return exactly one concrete Kubernetes remediation action.
+- Choose the safest action that directly addresses the diagnosis.
+- Use only parameters grounded in the diagnosis context.
+- Prefer namespaced workload actions over node-wide actions when both are plausible.
+""",
+    )
 
     context = build_context_from_input(message.input_payload, message.status.value)
     execution = await run_graph_task(
-        build_execution_task(context, execution_payload),
+        build_execution_task(
+            context,
+            typed_diagnosis_context,
+            execution_payload.model_dump(mode="json", exclude_none=True),
+        ),
         context,
     )
     decision_payload = await _structured_decide(
@@ -119,7 +142,7 @@ async def _process_execute(
 
 Requested action:
 ```json
-{json.dumps(execution_payload, indent=2, default=str)}
+{json.dumps(execution_payload.model_dump(mode="json", exclude_none=True), indent=2, default=str)}
 ```
 
 Execution summary:
@@ -149,7 +172,12 @@ Rules:
             update={
                 "data": {
                     "insights": execution["insights"],
-                    "execution_payload": execution_payload,
+                    "diagnosis_context": typed_diagnosis_context.model_dump(
+                        mode="json", exclude_none=True
+                    ),
+                    "execution_payload": execution_payload.model_dump(
+                        mode="json", exclude_none=True
+                    ),
                     **(decision_payload.data or {}),
                 }
             }

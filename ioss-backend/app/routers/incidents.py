@@ -24,7 +24,7 @@ def list_incident_records(
     current_user: AuthenticatedUser = Depends(get_current_user),
     status: Optional[str] = Query(
         None,
-        description="Filter by status (new/analyzing/pending_approval/executing/verifying/resolved/escalated/failed). Enables sorting.",
+        description="Filter by status (new/analyzing/executing/verifying/resolved/escalated/failed). Enables sorting.",
     ),
     limit: int = Query(10, le=50),
     next_token: Optional[str] = None,
