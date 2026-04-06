@@ -1,6 +1,6 @@
 from unittest.mock import Mock
 
-from app.models.schemas import UpdateUserProfileRequest
+from app.models import UpdateUserProfileRequest
 from app.services import user_service
 
 

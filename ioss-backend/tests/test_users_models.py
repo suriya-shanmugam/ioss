@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from app.models.schemas import UpdateUserProfileRequest
+from app.models import UpdateUserProfileRequest
 
 
 def test_update_user_profile_normalizes_phone_number():

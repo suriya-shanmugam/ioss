@@ -3,7 +3,7 @@ from unittest.mock import Mock
 from botocore.exceptions import ClientError
 from ioss_common.workflow import IncidentStatus
 
-from app.models.schemas import IncidentStep, IncidentStepAttempt, IncidentStepState
+from app.models import IncidentStep, IncidentStepAttempt, IncidentStepState
 from app.repositories import incidents as incident_repo
 
 

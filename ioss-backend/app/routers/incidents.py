@@ -3,7 +3,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.auth import get_current_user
-from app.models.schemas import (
+from app.models import (
     IncidentDetail,
     IncidentListResponse,
     RejectRemediationRequest,

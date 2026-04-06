@@ -1,7 +1,7 @@
 import pytest
 from ioss_common.workflow import AnalyzeDecision, ExecuteDecision, IncidentStatus, VerifyDecision
 
-from app.models.schemas import IncidentStepKind
+from app.models import IncidentStepKind
 from app.services.incident_lifecycle_state_machine import (
     IncidentLifecycleEvent,
     analyze_decision_event,

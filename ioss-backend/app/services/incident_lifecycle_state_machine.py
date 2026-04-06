@@ -3,7 +3,7 @@ from enum import StrEnum
 
 from ioss_common.workflow import AnalyzeDecision, ExecuteDecision, IncidentStatus, VerifyDecision
 
-from app.models.schemas import IncidentStepKind
+from app.models import IncidentStepKind
 
 
 class IncidentLifecycleEvent(StrEnum):

@@ -9,7 +9,7 @@ from botocore.exceptions import ClientError
 
 from app.config import settings
 from app.db.dynamo import get_dynamodb_client
-from app.models.schemas import IncidentStep, IncidentStepState
+from app.models import IncidentStep, IncidentStepState
 
 _SERIALIZER = TypeSerializer()
 logger = logging.getLogger(__name__)

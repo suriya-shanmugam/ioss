@@ -8,7 +8,7 @@ from ioss_common.workflow import (
     IncidentStatus,
 )
 
-from app.models.schemas import (
+from app.models import (
     IncidentStep,
     IncidentStepActorType,
     IncidentStepKind,

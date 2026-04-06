@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from ioss_common.workflow import IncidentStatus
 
 from app.config import settings
-from app.models.schemas import IncidentStepState
+from app.models import IncidentStepState
 from app.repositories.incident_steps import (
     list_due_retry_steps,
     list_stale_steps,

@@ -7,7 +7,7 @@ from botocore.exceptions import ClientError
 from pydantic import BaseModel
 
 from app.db.dynamo import get_incident_steps_table
-from app.models.schemas import (
+from app.models import (
     RUNNABLE_INCIDENT_STEP_KINDS,
     IncidentStep,
     IncidentStepActorType,

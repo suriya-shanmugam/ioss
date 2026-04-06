@@ -3,7 +3,7 @@ from typing import Any, Dict
 from fastapi import APIRouter, Depends
 
 from app.auth import get_current_user
-from app.models.schemas import UpdateUserProfileRequest, UserProfile
+from app.models import UpdateUserProfileRequest, UserProfile
 from app.services.user_service import get_user_profile, upsert_user_profile
 
 router = APIRouter(prefix="/users", tags=["Users"])

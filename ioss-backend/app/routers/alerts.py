@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 from ioss_common.workflow import IncidentStatus
 
-from app.models.schemas import GrafanaWebhook
+from app.models import GrafanaWebhook
 from app.services.agent_workflow_service import enqueue_incident_for_analysis
 from app.services.notification_queue_service import enqueue_incident_email_notification
 

@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Any, Dict
 
-from app.models.schemas import UpdateUserProfileRequest
+from app.models import UpdateUserProfileRequest
 from app.repositories.users import (
     build_default_user_profile,
     get_user_profile_item,

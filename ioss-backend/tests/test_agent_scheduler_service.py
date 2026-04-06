@@ -2,7 +2,7 @@ from unittest.mock import Mock
 
 from ioss_common.workflow import IncidentStatus
 
-from app.models.schemas import IncidentStep, IncidentStepState
+from app.models import IncidentStep, IncidentStepState
 from app.services import agent_scheduler_service
 
 

@@ -5,7 +5,7 @@ from boto3.dynamodb.conditions import Key
 from pydantic import BaseModel
 
 from app.db.dynamo import get_incident_step_attempts_table
-from app.models.schemas import IncidentStepAttempt, IncidentStepState
+from app.models import IncidentStepAttempt, IncidentStepState
 
 
 def _now_iso() -> str:

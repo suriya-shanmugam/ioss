@@ -1,6 +1,6 @@
 from unittest.mock import Mock
 
-from app.models.schemas import IncidentStep
+from app.models import IncidentStep
 from app.services import seed_service
 
 

@@ -2,7 +2,7 @@ from unittest.mock import Mock
 
 from ioss_common.workflow import AgentResultStatus, IncidentStatus
 
-from app.models.schemas import IncidentStepAttempt, IncidentStepState
+from app.models import IncidentStepAttempt, IncidentStepState
 from app.repositories import incident_step_attempts as attempt_repo
 
 

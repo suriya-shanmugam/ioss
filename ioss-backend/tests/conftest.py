@@ -46,7 +46,7 @@ def sample_incident():
 
 @pytest.fixture
 def sample_webhook():
-    from app.models.schemas import GrafanaWebhook
+    from app.models import GrafanaWebhook
 
     return GrafanaWebhook.model_validate(
         {

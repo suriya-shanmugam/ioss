@@ -22,7 +22,7 @@ from ioss_common.workflow import (
 )
 
 from app.config import settings
-from app.models.schemas import (
+from app.models import (
     GrafanaWebhook,
     IncidentStepActorType,
     IncidentStepKind,

@@ -1,6 +1,6 @@
 from unittest.mock import Mock
 
-from app.models.schemas import IncidentStep, IncidentStepState
+from app.models import IncidentStep, IncidentStepState
 from app.repositories import incident_steps as step_repo
 
 

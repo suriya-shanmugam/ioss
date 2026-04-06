@@ -10,7 +10,7 @@ from botocore.exceptions import ClientError
 from ioss_common.workflow import IncidentStatus
 
 from app.db.dynamo import get_incidents_table
-from app.models.schemas import GrafanaWebhook
+from app.models import GrafanaWebhook
 from app.repositories.incident_step_attempts import list_incident_step_attempts
 from app.repositories.incident_steps import list_incident_steps
 from app.services.incident_lifecycle_state_machine import is_active_incident_status
