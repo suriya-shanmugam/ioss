@@ -2,6 +2,7 @@ import base64
 import json
 import logging
 import uuid
+from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -27,13 +28,13 @@ logger = logging.getLogger(__name__)
 DEDUP_CREATED_AT_WINDOW_SECONDS = 300
 
 
-def encode_token(key: dict) -> str:
+def encode_token(key: dict[str, Any] | None) -> str | None:
     if not key:
         return None
     return base64.urlsafe_b64encode(json.dumps(key).encode()).decode()
 
 
-def decode_token(token: str) -> dict:
+def decode_token(token: str | None) -> dict[str, Any] | None:
     if not token:
         return None
     try:
@@ -104,11 +105,11 @@ def _validate_incident_summary(item: dict[str, Any]) -> IncidentSummary:
     return IncidentSummary.model_validate(item)
 
 
-def _serialize_insights(insights: list[InsightItem | dict[str, Any]]) -> list[dict[str, Any]]:
+def _serialize_insights(insights: Sequence[InsightItem | dict[str, Any]]) -> list[dict[str, Any]]:
     return [InsightItem.model_validate(item).model_dump(mode="json") for item in insights]
 
 
-def _serialize_actions(actions: list[ActionItem | dict[str, Any]]) -> list[dict[str, Any]]:
+def _serialize_actions(actions: Sequence[ActionItem | dict[str, Any]]) -> list[dict[str, Any]]:
     return [ActionItem.model_validate(item).model_dump(mode="json") for item in actions]
 
 
@@ -157,8 +158,8 @@ def find_active_incident_by_fingerprint(
 
 def update_incident_analysis(
     incident_id: str,
-    new_insights: list[InsightItem | dict[str, Any]],
-    new_actions: list[ActionItem | dict[str, Any]],
+    new_insights: Sequence[InsightItem | dict[str, Any]],
+    new_actions: Sequence[ActionItem | dict[str, Any]],
     summary: str,
     final_status: IncidentStatus,
 ) -> None:
@@ -342,7 +343,7 @@ def release_incident_email_notification_lease(incident_id: str, lease_owner: str
 def list_incidents(
     status: str | None = None, limit: int = 10, next_token: str | None = None
 ) -> IncidentListResponse:
-    scan_params = {
+    scan_params: dict[str, Any] = {
         "Limit": limit,
         "ProjectionExpression": (
             "incident_id, created_at, updated_at, #s, alert_name, severity, workflow_cycle_count, "
@@ -352,7 +353,9 @@ def list_incidents(
     }
 
     if next_token:
-        scan_params["ExclusiveStartKey"] = decode_token(next_token)
+        start_key = decode_token(next_token)
+        if start_key is not None:
+            scan_params["ExclusiveStartKey"] = start_key
 
     try:
         incidents_table = get_incidents_table()

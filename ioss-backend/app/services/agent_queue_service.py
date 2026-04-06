@@ -1,8 +1,7 @@
 import logging
-from typing import Any
 
 from ioss_common.sqs import get_sqs_client
-from ioss_common.workflow import AgentWorkMessage, IncidentStatus
+from ioss_common.workflow import AgentWorkMessage, IncidentStatus, StepInputPayload
 
 from app.config import settings
 
@@ -12,10 +11,10 @@ logger = logging.getLogger(__name__)
 def enqueue_agent_work(
     incident_id: str,
     step_id: str,
-    status: str | IncidentStatus,
+    status: IncidentStatus,
     attempt: int,
     dispatch_id: str,
-    input_payload: Any | None = None,
+    input_payload: StepInputPayload,
     config=settings,
 ) -> str | None:
     if not config.SQS_AGENT_WORK_QUEUE_URL:
@@ -27,7 +26,7 @@ def enqueue_agent_work(
         status=status,
         attempt=attempt,
         dispatch_id=dispatch_id,
-        input_payload=input_payload or {},
+        input_payload=input_payload,
     )
     message_body = message.model_dump_json()
     logger.info(

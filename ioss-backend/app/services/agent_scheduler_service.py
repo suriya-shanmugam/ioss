@@ -72,7 +72,7 @@ def process_due_steps_once(config=settings) -> int:
             step.incident_id,
             step.step_id,
             status,
-            attempt=step.attempt,
+            attempt=step.attempt or 1,
             config=config,
         )
         update_incident_status(

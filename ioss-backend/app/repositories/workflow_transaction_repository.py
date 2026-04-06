@@ -314,7 +314,10 @@ def _build_mark_step_and_attempt_dispatched_transact_items(
     claimed_until: str,
     worker_message_id: str | None,
     expected_states: tuple[IncidentStepState, ...],
-) -> bool:
+) -> list[dict[str, Any]]:
+    if step.input_payload is None:
+        raise ValueError(f"Step {step.step_id} is not runnable and cannot be dispatched")
+
     now = _now_iso()
     state_checks = " OR ".join(
         f"#state = :expected_state_{index}" for index, _ in enumerate(expected_states)

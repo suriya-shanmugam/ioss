@@ -58,6 +58,7 @@ def _process_leased_incident_email_notification(
         len(recipients),
         recipients,
     )
+    assert incident is not None
     recipient_count = _send_incident_notifications(incident, recipients, config=config)
 
     complete_incident_email_notification(incident_id, lease_owner, recipient_count)

@@ -9,14 +9,20 @@ from ioss_common.workflow import (
     AgentResultStatus,
     AnalyzeAgentResultMessage,
     AnalyzeDecision,
+    AnalyzeResultPayload,
     AnalyzeStepInput,
     BaseAgentResultMessage,
     ExecuteAgentResultMessage,
     ExecuteDecision,
+    ExecuteResultPayload,
     ExecuteStepInput,
+    ExecutionRequestPayload,
     IncidentStatus,
+    RemediationPlanPayload,
+    StepInputPayload,
     VerifyAgentResultMessage,
     VerifyDecision,
+    VerifyResultPayload,
     VerifyStepInput,
 )
 
@@ -112,9 +118,11 @@ def _lease_expiry(seconds: int) -> str:
     )
 
 
-def _serialize_message_payload(payload: Any) -> dict[str, Any]:
-    if hasattr(payload, "model_dump"):
-        return payload.model_dump(mode="json", exclude_none=True)
+def _require_result_payload(
+    payload: AnalyzeResultPayload | ExecuteResultPayload | VerifyResultPayload | None,
+) -> AnalyzeResultPayload | ExecuteResultPayload | VerifyResultPayload:
+    if payload is None:
+        raise ValueError("Completed agent result is missing result_payload")
     return payload
 
 
@@ -145,7 +153,7 @@ def _enqueue_step_message(
     status: IncidentStatus,
     attempt: int,
     dispatch_id: str,
-    input_payload: Any,
+    input_payload: StepInputPayload,
     config=settings,
 ) -> str:
     message_id = enqueue_agent_work(
@@ -154,9 +162,11 @@ def _enqueue_step_message(
         status,
         attempt=attempt,
         dispatch_id=dispatch_id,
-        input_payload=_serialize_message_payload(input_payload),
+        input_payload=input_payload,
         config=config,
     )
+    if message_id is None:
+        raise RuntimeError(f"Agent work enqueue did not return a message id for step {step_id}")
     update_incident_step(step_id, worker_message_id=message_id)
     update_incident_step_attempt(step_id, attempt, worker_message_id=message_id)
     return message_id
@@ -266,6 +276,7 @@ def _handle_failed_agent_result(
     result_status: AgentResultStatus,
 ) -> AgentResultProcessingResult:
     retryable = bool(error_payload and error_payload.get("retryable"))
+    error_message = (error_payload or {}).get("message", "Agent step failed")
     if retryable and step_attempt < max_attempts:
         next_attempt = step_attempt + 1
         updated = schedule_step_retry_and_record_incident(
@@ -279,7 +290,7 @@ def _handle_failed_agent_result(
             error_payload=error_payload,
             result_status=result_status.value,
             incident_updates=_incident_update_values(
-                last_error=error_payload.get("message", "Agent step failed"),
+                last_error=error_message,
             ),
         )
         if not updated:
@@ -296,7 +307,7 @@ def _handle_failed_agent_result(
         result_status=result_status.value,
         incident_updates=_incident_update_values(
             status=transition_incident(current_status, IncidentLifecycleEvent.AGENT_STEP_FAILED),
-            last_error=(error_payload or {}).get("message", "Agent step failed"),
+            last_error=error_message,
         ),
     ):
         return _rejected_result("failed_transition_rejected")
@@ -314,8 +325,11 @@ def _handle_analyzing_result(
     result_status: AgentResultStatus,
     message: AnalyzeAgentResultMessage,
 ) -> AgentResultProcessingResult:
-    summary = message.result_payload.summary if message.result_payload else ""
-    decision = message.result_payload.decision if message.result_payload else None
+    payload = _require_result_payload(message.result_payload)
+    if not isinstance(payload, AnalyzeResultPayload):
+        raise ValueError("Analyze result message had unexpected payload type")
+    summary = payload.summary
+    decision = payload.decision
     next_status = transition_incident(incident.status, analyze_decision_event(decision))
     if decision is AnalyzeDecision.EXECUTE:
         remediation_step_id = f"step-{str(uuid.uuid4())[:8]}"
@@ -329,7 +343,7 @@ def _handle_analyzing_result(
             result_status=result_status.value,
             history_step_kind=IncidentStepKind.REMEDIATION_PLAN,
             history_actor_type=IncidentStepActorType.AGENT,
-            history_payload=_remediation_plan_payload(message.result_payload),
+            history_payload=_remediation_plan_payload(payload),
             history_step_id=remediation_step_id,
             incident_updates=_incident_update_values(
                 status=next_status,
@@ -375,8 +389,11 @@ def _handle_executing_result(
     result_status: AgentResultStatus,
     message: ExecuteAgentResultMessage,
 ) -> AgentResultProcessingResult:
-    summary = message.result_payload.summary if message.result_payload else ""
-    decision = message.result_payload.decision if message.result_payload else None
+    payload = _require_result_payload(message.result_payload)
+    if not isinstance(payload, ExecuteResultPayload):
+        raise ValueError("Execute result message had unexpected payload type")
+    summary = payload.summary
+    decision = payload.decision
     next_status = transition_incident(incident.status, execute_decision_event(decision))
     if decision is ExecuteDecision.ESCALATE:
         if not _complete_step_and_update_incident_atomically(
@@ -397,8 +414,8 @@ def _handle_executing_result(
         return _applied_result()
 
     next_input = VerifyStepInput(
-        status=next_status.value,
-        execution=message.result_payload,
+        status=IncidentStatus.VERIFYING.value,
+        execution=payload,
         workflow_cycle_count=int(incident.workflow_cycle_count),
     )
     queued_step = _complete_step_and_queue_followup_atomically(
@@ -443,8 +460,11 @@ def _handle_verifying_result(
     result_status: AgentResultStatus,
     message: VerifyAgentResultMessage,
 ) -> AgentResultProcessingResult:
-    summary = message.result_payload.summary if message.result_payload else ""
-    decision = message.result_payload.decision if message.result_payload else None
+    payload = _require_result_payload(message.result_payload)
+    if not isinstance(payload, VerifyResultPayload):
+        raise ValueError("Verify result message had unexpected payload type")
+    summary = payload.summary
+    decision = payload.decision
     verify_transition = verify_transition_for_decision(
         decision,
         workflow_cycle_count=int(incident.workflow_cycle_count),
@@ -493,7 +513,7 @@ def _handle_verifying_result(
             return _applied_result()
 
         next_input = AnalyzeStepInput(
-            status=verify_transition.next_status.value,
+            status=IncidentStatus.ANALYZING.value,
             alert={
                 "workflow_cycle_count": next_cycle_count,
                 "verification": result_payload,
@@ -634,9 +654,10 @@ def process_agent_result_message_with_details(
     attempt = message.attempt
     dispatch_id = message.dispatch_id
     result_status = message.result_status
+    message_result_payload = getattr(message, "result_payload", None)
     result_payload = (
-        message.result_payload.model_dump(mode="json", exclude_none=True)
-        if message.result_payload
+        message_result_payload.model_dump(mode="json", exclude_none=True)
+        if message_result_payload
         else None
     )
     error_payload = (
@@ -662,6 +683,12 @@ def process_agent_result_message_with_details(
         return AgentResultProcessingResult(
             AgentResultProcessingOutcome.INVALID,
             f"step_incident_mismatch step_incident_id={step.incident_id} incident_id={incident_id}",
+        )
+
+    if step.attempt is None or step.max_attempts is None:
+        return AgentResultProcessingResult(
+            AgentResultProcessingOutcome.INVALID,
+            f"runnable_step_missing_attempt_metadata step_id={step_id}",
         )
 
     if step.attempt > attempt:
@@ -729,6 +756,8 @@ def process_agent_result_message_with_details(
         )
 
     if current_status is IncidentStatus.ANALYZING:
+        if not isinstance(message, AnalyzeAgentResultMessage):
+            raise ValueError("Analyze status requires AnalyzeAgentResultMessage")
         return _handle_analyzing_result(
             incident_id=incident_id,
             incident=incident,
@@ -741,6 +770,8 @@ def process_agent_result_message_with_details(
         )
 
     if current_status is IncidentStatus.EXECUTING:
+        if not isinstance(message, ExecuteAgentResultMessage):
+            raise ValueError("Execute status requires ExecuteAgentResultMessage")
         return _handle_executing_result(
             incident_id=incident_id,
             incident=incident,
@@ -753,6 +784,8 @@ def process_agent_result_message_with_details(
         )
 
     if current_status is IncidentStatus.VERIFYING:
+        if not isinstance(message, VerifyAgentResultMessage):
+            raise ValueError("Verify status requires VerifyAgentResultMessage")
         return _handle_verifying_result(
             incident_id=incident_id,
             incident=incident,
@@ -800,21 +833,20 @@ def approve_remediation_plan(
     actor = user
     next_status = IncidentStatus.EXECUTING
     execution_step_id = f"step-{str(uuid.uuid4())[:8]}"
+    analysis_payload = AnalyzeResultPayload(
+        summary=(plan_step.payload or {}).get("summary", "Approved remediation plan"),
+        decision=AnalyzeDecision.EXECUTE,
+        remediation_plan=RemediationPlanPayload(
+            summary=(plan_step.payload or {}).get("summary", "Approved remediation plan"),
+            justification=(plan_step.payload or {}).get("justification", ""),
+            risk_summary=(plan_step.payload or {}).get("risk_summary", ""),
+            consequence_if_rejected=(plan_step.payload or {}).get("consequence_if_rejected", ""),
+            execution_payload=ExecutionRequestPayload.model_validate(execution_payload),
+        ),
+    )
     next_input = ExecuteStepInput(
-        status=next_status.value,
-        analysis={
-            "summary": (plan_step.payload or {}).get("summary", "Approved remediation plan"),
-            "decision": AnalyzeDecision.EXECUTE.value,
-            "remediation_plan": {
-                "summary": (plan_step.payload or {}).get("summary", "Approved remediation plan"),
-                "justification": (plan_step.payload or {}).get("justification", ""),
-                "risk_summary": (plan_step.payload or {}).get("risk_summary", ""),
-                "consequence_if_rejected": (plan_step.payload or {}).get(
-                    "consequence_if_rejected", ""
-                ),
-                "execution_payload": execution_payload,
-            },
-        },
+        status=IncidentStatus.EXECUTING.value,
+        analysis=analysis_payload,
         workflow_cycle_count=int(incident.workflow_cycle_count),
     )
     queued_step = approve_remediation_and_start_execution(
