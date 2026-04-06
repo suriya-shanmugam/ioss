@@ -49,6 +49,7 @@ def _lease_expiry_iso(lease_seconds: int) -> str:
 ACTIVE_INCIDENT_STATUSES = {
     IncidentStatus.NEW.value,
     IncidentStatus.ANALYZING.value,
+    IncidentStatus.PENDING_APPROVAL.value,
     IncidentStatus.EXECUTING.value,
     IncidentStatus.VERIFYING.value,
 }
@@ -85,6 +86,7 @@ def create_incident_in_db(webhook: GrafanaWebhook) -> str:
             "insights": [],
             "actions": [],
             "resolution_summary": "",
+            "remediation": None,
         }
 
         incidents_table.put_item(Item=item)
@@ -187,6 +189,7 @@ def update_incident_status(
     last_step_summary: str | None = None,
     resolution_summary: str | None = None,
     last_error: str | None = None,
+    remediation: dict | None = None,
 ):
     try:
         incidents_table = get_incidents_table()
@@ -215,6 +218,10 @@ def update_incident_status(
         if last_error is not None:
             updates.append("last_error = :last_error")
             values[":last_error"] = last_error
+
+        if remediation is not None:
+            updates.append("remediation = :remediation")
+            values[":remediation"] = remediation
 
         kwargs = {
             "Key": {"incident_id": incident_id},

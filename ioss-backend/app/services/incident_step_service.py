@@ -7,7 +7,13 @@ from botocore.exceptions import ClientError
 from pydantic import BaseModel
 
 from app.db.dynamo import get_incident_steps_table
-from app.models.schemas import IncidentStep, IncidentStepState
+from app.models.schemas import (
+    RUNNABLE_INCIDENT_STEP_KINDS,
+    IncidentStep,
+    IncidentStepActorType,
+    IncidentStepKind,
+    IncidentStepState,
+)
 
 
 def _now_iso() -> str:
@@ -23,7 +29,11 @@ def _serialize_payload(value: Any) -> Any:
 def create_incident_step(
     incident_id: str,
     *,
+    kind: IncidentStepKind = IncidentStepKind.ANALYSIS,
+    actor_type: IncidentStepActorType = IncidentStepActorType.AGENT,
+    state: IncidentStepState = IncidentStepState.PENDING,
     input_payload: Any | None = None,
+    payload: dict[str, Any] | None = None,
     max_attempts: int = 3,
 ) -> str:
     step_id = f"step-{str(uuid.uuid4())[:8]}"
@@ -31,11 +41,16 @@ def create_incident_step(
     item = {
         "step_id": step_id,
         "incident_id": incident_id,
-        "state": IncidentStepState.PENDING.value,
-        "attempt": 1,
-        "max_attempts": max_attempts,
+        "kind": kind.value if isinstance(kind, IncidentStepKind) else kind,
+        "actor_type": actor_type.value
+        if isinstance(actor_type, IncidentStepActorType)
+        else actor_type,
+        "state": state.value if isinstance(state, IncidentStepState) else state,
+        "attempt": 1 if kind in RUNNABLE_INCIDENT_STEP_KINDS else None,
+        "max_attempts": max_attempts if kind in RUNNABLE_INCIDENT_STEP_KINDS else None,
         "next_run_at": None,
-        "input_payload": _serialize_payload(input_payload) or {},
+        "input_payload": _serialize_payload(input_payload) if input_payload is not None else None,
+        "payload": payload,
         "result_payload": None,
         "error_payload": None,
         "claimed_until": None,

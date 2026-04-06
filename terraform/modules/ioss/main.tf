@@ -359,6 +359,8 @@ resource "aws_iam_role_policy" "backend_dynamo_policy" {
       {
         Effect = "Allow"
         Action = [
+          "dynamodb:BatchWriteItem",
+          "dynamodb:DeleteItem",
           "dynamodb:PutItem",
           "dynamodb:GetItem",
           "dynamodb:UpdateItem",
@@ -550,6 +552,7 @@ resource "aws_iam_role_policy" "worker_agent_scheduler_policy" {
       {
         Effect = "Allow"
         Action = [
+          "dynamodb:PutItem",
           "dynamodb:GetItem",
           "dynamodb:Query",
           "dynamodb:UpdateItem",

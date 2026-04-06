@@ -7,6 +7,8 @@ vi.mock('../services/api', () => ({
   default: {
     getAlerts: vi.fn(),
     getIncidentById: vi.fn(),
+    approveRemediation: vi.fn(),
+    rejectRemediation: vi.fn(),
   },
 }))
 
@@ -171,6 +173,34 @@ describe('useIncidentDetail', () => {
     expect(result.current.incident).toEqual({
       incident_id: 'inc-42',
       status: 'resolved',
+    })
+  })
+
+  it('exposes a refetch function for incident detail', async () => {
+    apiService.getIncidentById
+      .mockResolvedValueOnce({
+        incident_id: 'inc-42',
+        status: 'pending_approval',
+      })
+      .mockResolvedValueOnce({
+        incident_id: 'inc-42',
+        status: 'executing',
+      })
+
+    const { result } = renderHook(() => useIncidentDetail('inc-42'))
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false)
+    })
+
+    await act(async () => {
+      await result.current.refetch()
+    })
+
+    expect(apiService.getIncidentById).toHaveBeenCalledTimes(2)
+    expect(result.current.incident).toEqual({
+      incident_id: 'inc-42',
+      status: 'executing',
     })
   })
 })

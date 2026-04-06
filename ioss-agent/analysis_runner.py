@@ -49,9 +49,8 @@ def build_context_from_input(input_payload: Any, status: str) -> AnalysisContext
         f"## Workflow Context\n\nCurrent status: {status}\n\n```json\n{summary_json[:4000]}\n```"
     )
     if status == "executing":
-        params = ((input_payload.get("analysis") or {}).get("execution_payload") or {}).get(
-            "params", {}
-        )
+        remediation_plan = (input_payload.get("analysis") or {}).get("remediation_plan") or {}
+        params = (remediation_plan.get("execution_payload") or {}).get("params", {})
         context.remediate = True
         context.remediation_namespace = (
             params.get("namespace")
@@ -64,13 +63,16 @@ def build_context_from_input(input_payload: Any, status: str) -> AnalysisContext
 def get_execution_payload(input_payload: Any) -> dict[str, Any] | None:
     if isinstance(input_payload, ExecuteStepInput):
         return (
-            input_payload.analysis.execution_payload.model_dump(mode="json", exclude_none=True)
-            if input_payload.analysis.execution_payload
+            input_payload.analysis.remediation_plan.execution_payload.model_dump(
+                mode="json", exclude_none=True
+            )
+            if input_payload.analysis.remediation_plan
             else None
         )
     if isinstance(input_payload, dict):
         analysis = input_payload.get("analysis") or {}
-        execution_payload = analysis.get("execution_payload")
+        remediation_plan = analysis.get("remediation_plan") or {}
+        execution_payload = remediation_plan.get("execution_payload")
         if isinstance(execution_payload, BaseModel):
             return execution_payload.model_dump(mode="json", exclude_none=True)
         return execution_payload

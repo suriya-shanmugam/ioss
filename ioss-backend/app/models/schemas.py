@@ -27,6 +27,36 @@ class IncidentStepState(StrEnum):
     CANCELLED = "cancelled"
 
 
+class IncidentStepKind(StrEnum):
+    ANALYSIS = "analysis"
+    REMEDIATION_PLAN = "remediation_plan"
+    APPROVAL = "approval"
+    EXECUTION = "execution"
+    VERIFICATION = "verification"
+    ESCALATION = "escalation"
+
+
+class IncidentStepActorType(StrEnum):
+    AGENT = "agent"
+    HUMAN = "human"
+    SYSTEM = "system"
+
+
+RUNNABLE_INCIDENT_STEP_KINDS = {
+    IncidentStepKind.ANALYSIS,
+    IncidentStepKind.EXECUTION,
+    IncidentStepKind.VERIFICATION,
+}
+
+
+class RemediationStatus(StrEnum):
+    PROPOSED = "proposed"
+    APPROVED = "approved"
+    DISPATCHED = "dispatched"
+    REJECTED = "rejected"
+    FAILED = "failed"
+
+
 class GrafanaLabels(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -109,14 +139,29 @@ class AgentServiceResponse(BaseModel):
     updated_at: Optional[str] = None
 
 
+class IncidentRemediation(BaseModel):
+    plan_step_id: str
+    status: RemediationStatus
+    approved_at: Optional[str] = None
+    approved_by: Optional[str] = None
+    rejected_at: Optional[str] = None
+    rejected_by: Optional[str] = None
+    rejection_reason: Optional[str] = None
+    execution_step_id: Optional[str] = None
+    failure_reason: Optional[str] = None
+
+
 class IncidentStep(BaseModel):
     step_id: str
     incident_id: str
+    kind: IncidentStepKind = IncidentStepKind.ANALYSIS
+    actor_type: IncidentStepActorType = IncidentStepActorType.AGENT
     state: IncidentStepState
-    attempt: int
-    max_attempts: int
+    attempt: Optional[int] = None
+    max_attempts: Optional[int] = None
     next_run_at: Optional[str] = None
-    input_payload: StepInputPayload
+    input_payload: Optional[StepInputPayload] = None
+    payload: Optional[Dict[str, Any]] = None
     result_payload: Optional[StepResultPayload] = None
     error_payload: Optional[AgentResultErrorPayload] = None
     claimed_until: Optional[str] = None
@@ -129,6 +174,8 @@ class IncidentStep(BaseModel):
     @field_validator("input_payload", mode="before")
     @classmethod
     def validate_input_payload(cls, value):
+        if value is None:
+            return None
         return validate_step_input_payload(value)
 
     @field_validator("result_payload", mode="before")
@@ -152,7 +199,14 @@ class IncidentStep(BaseModel):
 
     @model_validator(mode="after")
     def validate_payload_types(self):
-        if isinstance(self.result_payload, dict):
+        if self.kind in RUNNABLE_INCIDENT_STEP_KINDS:
+            if self.input_payload is None:
+                raise ValueError("input_payload is required for runnable step kinds")
+            if self.attempt is None or self.max_attempts is None:
+                raise ValueError("attempt and max_attempts are required for runnable step kinds")
+        elif self.payload is None and self.result_payload is None:
+            raise ValueError("payload or result_payload is required for non-runnable step kinds")
+        if isinstance(self.result_payload, dict) and self.input_payload is not None:
             if self.input_payload.status == IncidentStatus.ANALYZING.value:
                 self.result_payload = AnalyzeResultPayload.model_validate(self.result_payload)
             elif self.input_payload.status == IncidentStatus.EXECUTING.value:
@@ -233,7 +287,16 @@ class IncidentDetail(BaseModel):
     insights: List[InsightItem] = Field(default_factory=list)
     actions: List[ActionItem] = Field(default_factory=list)
     resolution_summary: Optional[str] = ""
+    remediation: Optional[IncidentRemediation] = None
     steps: List[IncidentStep] = Field(default_factory=list)
+
+
+class RemediationDecisionRequest(BaseModel):
+    plan_step_id: str
+
+
+class RejectRemediationRequest(RemediationDecisionRequest):
+    reason: str
 
 
 class UserProfile(BaseModel):

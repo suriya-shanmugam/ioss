@@ -52,7 +52,7 @@ class ApiService {
   }
 
   /**
-   * Fetch all alerts with optional filters
+   * Fetch all incidents with optional filters
    * @param {Object} params - Query parameters
    * @param {number} params.limit - Number of items to fetch
    * @param {string} params.status - Filter by status (optional)
@@ -76,7 +76,7 @@ class ApiService {
     try {
       const headers = await this.createHeaders()
       const response = await fetch(
-        `${API_BASE_URL}/alerts?${queryParams.toString()}`,
+        `${API_BASE_URL}/incidents?${queryParams.toString()}`,
         { headers }
       )
 
@@ -100,7 +100,7 @@ class ApiService {
   async getIncidentById(incidentId) {
     try {
       const headers = await this.createHeaders()
-      const response = await fetch(`${API_BASE_URL}/alerts/${incidentId}`, {
+      const response = await fetch(`${API_BASE_URL}/incidents/${incidentId}`, {
         headers,
       })
 
@@ -116,31 +116,140 @@ class ApiService {
     }
   }
 
-  /**
-   * Update incident status
-   * @param {string} incidentId - The incident ID
-   * @param {string} status - New status
-   * @returns {Promise<Object>} Updated incident
-   */
-  async updateIncidentStatus(incidentId, status) {
+  async approveRemediation(incidentId, planStepId) {
     try {
       const headers = await this.createHeaders({
         'Content-Type': 'application/json',
       })
-      const response = await fetch(`${API_BASE_URL}/alerts/${incidentId}`, {
-        method: 'PATCH',
+      const response = await fetch(
+        `${API_BASE_URL}/incidents/${incidentId}/remediation/approve`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ plan_step_id: planStepId }),
+        }
+      )
+
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => null)
+        const detail = formatApiErrorDetail(errorBody?.detail)
+        throw new Error(
+          detail
+            ? `API Error: ${response.status} ${detail}`
+            : `API Error: ${response.status} ${response.statusText}`
+        )
+      }
+
+      return await response.json()
+    } catch (error) {
+      console.error('Error approving remediation:', error)
+      throw error
+    }
+  }
+
+  async rejectRemediation(incidentId, planStepId, reason) {
+    try {
+      const headers = await this.createHeaders({
+        'Content-Type': 'application/json',
+      })
+      const response = await fetch(
+        `${API_BASE_URL}/incidents/${incidentId}/remediation/reject`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ plan_step_id: planStepId, reason }),
+        }
+      )
+
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => null)
+        const detail = formatApiErrorDetail(errorBody?.detail)
+        throw new Error(
+          detail
+            ? `API Error: ${response.status} ${detail}`
+            : `API Error: ${response.status} ${response.statusText}`
+        )
+      }
+
+      return await response.json()
+    } catch (error) {
+      console.error('Error rejecting remediation:', error)
+      throw error
+    }
+  }
+
+  async createAlert(payload) {
+    try {
+      const headers = await this.createHeaders({
+        'Content-Type': 'application/json',
+      })
+      const response = await fetch(`${API_BASE_URL}/alerts`, {
+        method: 'POST',
         headers,
-        body: JSON.stringify({ status }),
+        body: JSON.stringify(payload),
       })
 
       if (!response.ok) {
         throw new Error(`API Error: ${response.status} ${response.statusText}`)
       }
 
-      const data = await response.json()
-      return data
+      return await response.json()
     } catch (error) {
-      console.error('Error updating incident:', error)
+      console.error('Error creating alert:', error)
+      throw error
+    }
+  }
+
+  async seedIncidents() {
+    try {
+      const headers = await this.createHeaders({
+        'Content-Type': 'application/json',
+      })
+      const response = await fetch(`${API_BASE_URL}/seed/incidents`, {
+        method: 'POST',
+        headers,
+      })
+
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => null)
+        const detail = formatApiErrorDetail(errorBody?.detail)
+        throw new Error(
+          detail
+            ? `API Error: ${response.status} ${detail}`
+            : `API Error: ${response.status} ${response.statusText}`
+        )
+      }
+
+      return await response.json()
+    } catch (error) {
+      console.error('Error seeding incidents:', error)
+      throw error
+    }
+  }
+
+  async clearIncidents() {
+    try {
+      const headers = await this.createHeaders({
+        'Content-Type': 'application/json',
+      })
+      const response = await fetch(`${API_BASE_URL}/seed/incidents`, {
+        method: 'DELETE',
+        headers,
+      })
+
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => null)
+        const detail = formatApiErrorDetail(errorBody?.detail)
+        throw new Error(
+          detail
+            ? `API Error: ${response.status} ${detail}`
+            : `API Error: ${response.status} ${response.statusText}`
+        )
+      }
+
+      return await response.json()
+    } catch (error) {
+      console.error('Error clearing incidents:', error)
       throw error
     }
   }

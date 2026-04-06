@@ -104,7 +104,9 @@ async def _process_execute(
 ) -> ExecuteAgentResultMessage:
     execution_payload = get_execution_payload(message.input_payload)
     if not execution_payload:
-        raise NonRetryableWorkflowError("execution stage requires analysis.execution_payload")
+        raise NonRetryableWorkflowError(
+            "execution stage requires analysis.remediation_plan.execution_payload"
+        )
 
     context = build_context_from_input(message.input_payload, message.status.value)
     execution = await run_graph_task(

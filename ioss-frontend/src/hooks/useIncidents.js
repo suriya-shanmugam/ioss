@@ -79,29 +79,29 @@ export const useIncidentDetail = (incidentId) => {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
-  useEffect(() => {
+  const fetchIncident = useCallback(async () => {
     if (!incidentId) {
       setIncident(null)
       setLoading(false)
       return
     }
 
-    const fetchIncident = async () => {
-      try {
-        setLoading(true)
-        setError(null)
-        const data = await apiService.getIncidentById(incidentId)
-        setIncident(data)
-      } catch (err) {
-        setError(err.message)
-        console.error('Failed to fetch incident details:', err)
-      } finally {
-        setLoading(false)
-      }
+    try {
+      setLoading(true)
+      setError(null)
+      const data = await apiService.getIncidentById(incidentId)
+      setIncident(data)
+    } catch (err) {
+      setError(err.message)
+      console.error('Failed to fetch incident details:', err)
+    } finally {
+      setLoading(false)
     }
-
-    fetchIncident()
   }, [incidentId])
 
-  return { incident, loading, error }
+  useEffect(() => {
+    fetchIncident()
+  }, [fetchIncident])
+
+  return { incident, loading, error, refetch: fetchIncident, setIncident }
 }

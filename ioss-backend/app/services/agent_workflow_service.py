@@ -23,7 +23,10 @@ from ioss_common.workflow import (
 from app.config import settings
 from app.models.schemas import (
     GrafanaWebhook,
+    IncidentStepActorType,
+    IncidentStepKind,
     IncidentStepState,
+    RemediationStatus,
 )
 from app.services.agent_queue_service import enqueue_agent_work
 from app.services.incident_service import (
@@ -62,6 +65,32 @@ class AgentResultProcessingResult:
     reason: str | None = None
 
 
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _remediation_plan_payload(result_payload) -> dict[str, Any]:
+    remediation_plan = result_payload.remediation_plan
+    if remediation_plan:
+        return remediation_plan.model_dump(mode="json", exclude_none=True)
+    return {
+        "summary": result_payload.summary,
+        "justification": result_payload.summary,
+        "risk_summary": "",
+        "consequence_if_rejected": "Incident will be escalated for human follow-up.",
+    }
+
+
+def _actor_identifier(user: dict[str, Any]) -> str:
+    return (
+        user.get("username")
+        or user.get("email")
+        or user.get("name")
+        or user.get("sub")
+        or "unknown"
+    )
+
+
 def _retry_time(seconds: int = 60) -> str:
     return (
         (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat().replace("+00:00", "Z")
@@ -72,6 +101,16 @@ def _lease_expiry(seconds: int) -> str:
     return (
         (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat().replace("+00:00", "Z")
     )
+
+
+def _step_kind_for_status(status: IncidentStatus) -> IncidentStepKind:
+    if status is IncidentStatus.ANALYZING:
+        return IncidentStepKind.ANALYSIS
+    if status is IncidentStatus.EXECUTING:
+        return IncidentStepKind.EXECUTION
+    if status is IncidentStatus.VERIFYING:
+        return IncidentStepKind.VERIFICATION
+    raise ValueError(f"Unsupported runnable status: {status.value}")
 
 
 def enqueue_incident_for_analysis(payload: GrafanaWebhook, config=settings) -> str | None:
@@ -109,6 +148,8 @@ def enqueue_incident_for_analysis(payload: GrafanaWebhook, config=settings) -> s
     incident_id = create_incident_in_db(payload)
     step_id = create_incident_step(
         incident_id,
+        kind=IncidentStepKind.ANALYSIS,
+        actor_type=IncidentStepActorType.AGENT,
         input_payload=AnalyzeStepInput(
             status=IncidentStatus.ANALYZING.value,
             alert=payload.model_dump(mode="json"),
@@ -295,17 +336,29 @@ def process_agent_result_message_with_details(
     if current_status is IncidentStatus.ANALYZING:
         decision = message.result_payload.decision if message.result_payload else None
         if decision is AnalyzeDecision.EXECUTE:
-            next_status = IncidentStatus.EXECUTING
-            next_input = ExecuteStepInput(
-                status=next_status.value,
-                analysis=message.result_payload,
-                workflow_cycle_count=int(incident.get("workflow_cycle_count", 1)),
-            )
-            _create_and_queue_followup_step(
+            remediation_step_id = create_incident_step(
                 incident_id,
-                next_status,
-                next_input,
+                kind=IncidentStepKind.REMEDIATION_PLAN,
+                actor_type=IncidentStepActorType.AGENT,
+                state=IncidentStepState.COMPLETED,
+                payload=_remediation_plan_payload(message.result_payload),
+            )
+            update_incident_status(
+                incident_id,
+                status=IncidentStatus.PENDING_APPROVAL,
                 last_step_summary=summary,
+                last_error="",
+                remediation={
+                    "plan_step_id": remediation_step_id,
+                    "status": RemediationStatus.PROPOSED.value,
+                    "approved_at": None,
+                    "approved_by": None,
+                    "rejected_at": None,
+                    "rejected_by": None,
+                    "rejection_reason": None,
+                    "execution_step_id": None,
+                    "failure_reason": None,
+                },
             )
         elif decision is AnalyzeDecision.RESOLVE:
             update_incident_status(
@@ -407,6 +460,172 @@ def process_agent_result_message_with_details(
     raise ValueError(f"Unsupported incident status for result processing: {status}")
 
 
+def approve_remediation_plan(
+    incident_id: str,
+    *,
+    plan_step_id: str,
+    user: dict[str, Any],
+    config=settings,
+) -> dict[str, Any]:
+    incident = get_incident_detail(incident_id)
+    if not incident:
+        raise ValueError(f"Incident not found: {incident_id}")
+
+    remediation = incident.get("remediation") or {}
+    if incident["status"] != IncidentStatus.PENDING_APPROVAL.value:
+        raise ValueError(f"Incident {incident_id} is not awaiting approval: {incident['status']}")
+    if remediation.get("plan_step_id") != plan_step_id:
+        raise ValueError("Remediation plan does not match the active proposal")
+    if remediation.get("status") != RemediationStatus.PROPOSED.value:
+        raise ValueError(f"Remediation plan is not pending approval: {remediation.get('status')}")
+
+    plan_step = get_incident_step(plan_step_id)
+    if not plan_step or plan_step.kind is not IncidentStepKind.REMEDIATION_PLAN:
+        raise ValueError(f"Remediation plan step not found: {plan_step_id}")
+
+    execution_payload = (plan_step.payload or {}).get("execution_payload")
+    if not execution_payload:
+        raise ValueError(f"Remediation plan step {plan_step_id} is missing execution_payload")
+
+    acted_at = _now_iso()
+    actor = _actor_identifier(user)
+    create_incident_step(
+        incident_id,
+        kind=IncidentStepKind.APPROVAL,
+        actor_type=IncidentStepActorType.HUMAN,
+        state=IncidentStepState.COMPLETED,
+        payload={
+            "decision": "approved",
+            "plan_step_id": plan_step_id,
+            "actor": actor,
+            "acted_at": acted_at,
+        },
+    )
+
+    next_status = IncidentStatus.EXECUTING
+    next_input = ExecuteStepInput(
+        status=next_status.value,
+        analysis={
+            "summary": (plan_step.payload or {}).get("summary", "Approved remediation plan"),
+            "decision": AnalyzeDecision.EXECUTE.value,
+            "remediation_plan": {
+                "summary": (plan_step.payload or {}).get("summary", "Approved remediation plan"),
+                "justification": (plan_step.payload or {}).get("justification", ""),
+                "risk_summary": (plan_step.payload or {}).get("risk_summary", ""),
+                "consequence_if_rejected": (plan_step.payload or {}).get(
+                    "consequence_if_rejected", ""
+                ),
+                "execution_payload": execution_payload,
+            },
+        },
+        workflow_cycle_count=int(incident.get("workflow_cycle_count", 1)),
+    )
+    execution_step_id = create_incident_step(
+        incident_id,
+        kind=IncidentStepKind.EXECUTION,
+        actor_type=IncidentStepActorType.AGENT,
+        input_payload=next_input,
+    )
+    queue_existing_step(
+        incident_id,
+        execution_step_id,
+        next_status,
+        attempt=1,
+        config=config,
+    )
+
+    update_incident_status(
+        incident_id,
+        status=IncidentStatus.EXECUTING,
+        last_step_summary=(plan_step.payload or {}).get("summary", "Remediation approved."),
+        last_error="",
+        remediation={
+            "plan_step_id": plan_step_id,
+            "status": RemediationStatus.DISPATCHED.value,
+            "approved_at": acted_at,
+            "approved_by": actor,
+            "rejected_at": None,
+            "rejected_by": None,
+            "rejection_reason": None,
+            "execution_step_id": execution_step_id,
+            "failure_reason": None,
+        },
+    )
+    updated_incident = get_incident_detail(incident_id)
+    if not updated_incident:
+        raise ValueError(f"Incident not found after approval: {incident_id}")
+    return updated_incident
+
+
+def reject_remediation_plan(
+    incident_id: str,
+    *,
+    plan_step_id: str,
+    reason: str,
+    user: dict[str, Any],
+) -> dict[str, Any]:
+    incident = get_incident_detail(incident_id)
+    if not incident:
+        raise ValueError(f"Incident not found: {incident_id}")
+
+    remediation = incident.get("remediation") or {}
+    if incident["status"] != IncidentStatus.PENDING_APPROVAL.value:
+        raise ValueError(f"Incident {incident_id} is not awaiting approval: {incident['status']}")
+    if remediation.get("plan_step_id") != plan_step_id:
+        raise ValueError("Remediation plan does not match the active proposal")
+    if remediation.get("status") != RemediationStatus.PROPOSED.value:
+        raise ValueError(f"Remediation plan is not pending approval: {remediation.get('status')}")
+
+    acted_at = _now_iso()
+    actor = _actor_identifier(user)
+    create_incident_step(
+        incident_id,
+        kind=IncidentStepKind.APPROVAL,
+        actor_type=IncidentStepActorType.HUMAN,
+        state=IncidentStepState.COMPLETED,
+        payload={
+            "decision": "rejected",
+            "plan_step_id": plan_step_id,
+            "reason": reason,
+            "actor": actor,
+            "acted_at": acted_at,
+        },
+    )
+    create_incident_step(
+        incident_id,
+        kind=IncidentStepKind.ESCALATION,
+        actor_type=IncidentStepActorType.SYSTEM,
+        state=IncidentStepState.COMPLETED,
+        payload={
+            "reason": "remediation_rejected",
+            "plan_step_id": plan_step_id,
+            "rejection_reason": reason,
+        },
+    )
+
+    update_incident_status(
+        incident_id,
+        status=IncidentStatus.ESCALATED,
+        last_step_summary="Remediation rejected and escalated.",
+        last_error=reason,
+        remediation={
+            "plan_step_id": plan_step_id,
+            "status": RemediationStatus.REJECTED.value,
+            "approved_at": None,
+            "approved_by": None,
+            "rejected_at": acted_at,
+            "rejected_by": actor,
+            "rejection_reason": reason,
+            "execution_step_id": None,
+            "failure_reason": None,
+        },
+    )
+    updated_incident = get_incident_detail(incident_id)
+    if not updated_incident:
+        raise ValueError(f"Incident not found after rejection: {incident_id}")
+    return updated_incident
+
+
 def _validate_agent_result_message(message: dict[str, Any] | str) -> BaseAgentResultMessage:
     if isinstance(message, str):
         import json
@@ -431,7 +650,12 @@ def _create_and_queue_followup_step(
     last_step_summary: str,
     workflow_cycle_count: int | None = None,
 ):
-    step_id = create_incident_step(incident_id, input_payload=input_payload)
+    step_id = create_incident_step(
+        incident_id,
+        kind=_step_kind_for_status(status),
+        actor_type=IncidentStepActorType.AGENT,
+        input_payload=input_payload,
+    )
     queue_existing_step(
         incident_id,
         step_id,
@@ -459,6 +683,8 @@ def queue_existing_step(
     step = get_incident_step(step_id)
     if not step:
         raise ValueError(f"Step not found for queue dispatch: {step_id}")
+    if step.input_payload is None:
+        raise ValueError(f"Step {step_id} is not runnable and cannot be queued")
 
     dispatch_id = f"dispatch-{uuid.uuid4().hex[:12]}"
     claimed_until = _lease_expiry(config.AGENT_STEP_LEASE_SECONDS)

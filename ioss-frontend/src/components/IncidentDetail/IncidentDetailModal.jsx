@@ -11,6 +11,7 @@ import Badge from '../UI/Badge'
 import InsightItem from './InsightItem'
 import ActionItem from './ActionItem'
 import ResolutionSummary from './ResolutionSummary'
+import RemediationPlan from './RemediationPlan'
 import LoadingSpinner from '../UI/LoadingSpinner'
 import ErrorMessage from '../UI/ErrorMessage'
 import { formatDate } from '../../utils/dateFormatter'
@@ -20,7 +21,8 @@ const formatPayload = (payload) => JSON.stringify(payload, null, 2)
 const formatLabel = (value) => value.replaceAll('_', ' ')
 
 const IncidentDetailModal = ({ incidentId, onClose }) => {
-  const { incident, loading, error } = useIncidentDetail(incidentId)
+  const { incident, loading, error, setIncident } =
+    useIncidentDetail(incidentId)
   const [stepsExpanded, setStepsExpanded] = useState(false)
   const [expandedAttempts, setExpandedAttempts] = useState({})
 
@@ -118,6 +120,8 @@ const IncidentDetailModal = ({ incidentId, onClose }) => {
         {/* Content */}
         <div className="flex-1 overflow-y-auto p-6">
           {/* Insights Section */}
+          <RemediationPlan incident={incident} onIncidentUpdate={setIncident} />
+
           {insights && insights.length > 0 && (
             <section className="mb-8">
               <div className="flex items-center gap-2 mb-4">
@@ -243,10 +247,22 @@ const IncidentDetailModal = ({ incidentId, onClose }) => {
                         <span className="font-mono text-sm text-gray-900">
                           {step.step_id}
                         </span>
+                        {step.kind && (
+                          <Badge variant="default">
+                            {formatLabel(step.kind)}
+                          </Badge>
+                        )}
+                        {step.actor_type && (
+                          <Badge variant="default">
+                            {formatLabel(step.actor_type)}
+                          </Badge>
+                        )}
                         <Badge variant={step.state}>{step.state}</Badge>
-                        <span className="text-sm text-gray-500">
-                          Attempt {step.attempt} / {step.max_attempts}
-                        </span>
+                        {step.attempt != null && step.max_attempts != null && (
+                          <span className="text-sm text-gray-500">
+                            Attempt {step.attempt} / {step.max_attempts}
+                          </span>
+                        )}
                       </div>
                       <div className="grid gap-2 text-sm text-gray-600 mb-3 md:grid-cols-2">
                         <span>Created: {formatDate(step.created_at)}</span>
@@ -381,14 +397,26 @@ const IncidentDetailModal = ({ incidentId, onClose }) => {
                         </div>
                       )}
                       <div className="space-y-3">
-                        <div>
-                          <h4 className="text-sm font-semibold text-gray-900 mb-1">
-                            Input
-                          </h4>
-                          <pre className="bg-gray-50 rounded-md p-3 text-xs text-gray-700 overflow-x-auto">
-                            {formatPayload(step.input_payload)}
-                          </pre>
-                        </div>
+                        {step.input_payload && (
+                          <div>
+                            <h4 className="text-sm font-semibold text-gray-900 mb-1">
+                              Input
+                            </h4>
+                            <pre className="bg-gray-50 rounded-md p-3 text-xs text-gray-700 overflow-x-auto">
+                              {formatPayload(step.input_payload)}
+                            </pre>
+                          </div>
+                        )}
+                        {step.payload && (
+                          <div>
+                            <h4 className="text-sm font-semibold text-gray-900 mb-1">
+                              Payload
+                            </h4>
+                            <pre className="bg-gray-50 rounded-md p-3 text-xs text-gray-700 overflow-x-auto">
+                              {formatPayload(step.payload)}
+                            </pre>
+                          </div>
+                        )}
                         {step.result_payload && (
                           <div>
                             <h4 className="text-sm font-semibold text-gray-900 mb-1">
