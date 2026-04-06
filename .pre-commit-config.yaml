@@ -13,7 +13,7 @@ repos:
     hooks:
       - id: ty-check-backend
         name: ty-check-backend
-        entry: bash -lc 'uvx ty check'
+        entry: bash -lc 'uvx --from ty --with-requirements ioss-backend/requirements.txt ty check'
         language: system
         pass_filenames: false
         files: ^ioss-backend/app/.*\.py$
