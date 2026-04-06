@@ -1,6 +1,4 @@
-"""
-Shared fixtures for graph flow tests (mocked LLM / HITL / tools).
-"""
+"""Shared fixtures for graph flow tests (mocked LLM / MCP tools)."""
 
 from __future__ import annotations
 
@@ -19,11 +17,26 @@ def repo_root() -> Path:
 
 @pytest.fixture(autouse=True)
 def no_mcp_discovery(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Avoid spawning MCP subprocesses during load_context."""
-    from tools import TOOL_REGISTRY
+    """Avoid contacting the real MCP server during tests."""
+    from models import ToolMeta
+
+    registry = {
+        "mcp:kubernetes:pods_delete": ToolMeta(
+            name="mcp:kubernetes:pods_delete",
+            description="Delete a pod",
+            criticality="MEDIUM",
+            params=["namespace", "name"],
+        ),
+        "mcp:kubernetes:resources_scale": ToolMeta(
+            name="mcp:kubernetes:resources_scale",
+            description="Scale a workload",
+            criticality="HIGH",
+            params=["apiVersion", "kind", "name", "namespace", "replicas"],
+        ),
+    }
 
     def _builtin_only(_root: Any = None) -> dict:
-        return dict(TOOL_REGISTRY)
+        return dict(registry)
 
     monkeypatch.setattr("tools.build_effective_tool_registry", _builtin_only)
     monkeypatch.setattr("context_loader.build_effective_tool_registry", _builtin_only)
@@ -49,17 +62,46 @@ def base_agent_state(sample_alert: dict) -> dict:
 
     s: AgentState = {
         "alert": sample_alert,
+        "diagnosis_context": {
+            "schema_version": "1",
+            "incident_summary": "api deployment is degraded",
+            "scope": {
+                "namespace": "app",
+                "service": "api",
+                "workload_kind": "Deployment",
+                "workload_name": "api",
+            },
+            "hypothesis": {
+                "category": "crash_loop",
+                "statement": "api pods are crash looping",
+                "confidence": "high",
+            },
+            "evidence": [{"source": "kubernetes", "summary": "replicas unavailable"}],
+            "candidate_targets": {
+                "deployment_name": "api",
+                "pod_names": ["api-123"],
+                "node_names": [],
+            },
+        },
+        "execution_policy": {
+            "namespace": "app",
+            "workload_kind": "Deployment",
+            "workload_name": "api",
+            "deployment_name": "api",
+            "pod_names": ["api-123"],
+            "node_names": [],
+        },
         "config_context": "",
         "runbook_context": "",
         "platform_context": "",
         "tool_registry": {},
-        "investigation_plan": [],
+        "remediation_plan": [],
         "execution_ledger": {},
-        "next_invocation": None,
-        "diagnosis_complete": False,
+        "next_action": None,
+        "execution_complete": False,
         "last_execution": None,
-        "investigation_step_count": 0,
-        "investigation_max_steps": 40,
+        "remediation_step_count": 0,
+        "remediation_max_steps": 40,
         "session_stuck_reason": "",
         "final_report": "",
     }

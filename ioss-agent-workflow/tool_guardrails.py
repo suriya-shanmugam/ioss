@@ -1,0 +1,132 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from execution_policy import ExecutionPolicy, parse_resource_value
+
+
+@dataclass
+class ValidationResult:
+    allowed: bool
+    normalized_params: dict[str, Any]
+    reason: str = ""
+
+
+def _normalize_namespace(params: dict[str, Any], policy: ExecutionPolicy) -> ValidationResult:
+    if not policy.namespace:
+        return ValidationResult(False, dict(params), "Diagnosis context is missing scope.namespace.")
+    namespace = params.get("namespace")
+    if namespace is None:
+        normalized = dict(params)
+        normalized["namespace"] = policy.namespace
+        return ValidationResult(True, normalized)
+    if str(namespace) != policy.namespace:
+        return ValidationResult(
+            False,
+            dict(params),
+            f"Namespace '{namespace}' is outside allowed namespace '{policy.namespace}'.",
+        )
+    return ValidationResult(True, dict(params))
+
+
+def _validate_name(name: Any, allowed: frozenset[str], label: str) -> str | None:
+    if name is None:
+        return f"{label} name is required by execution policy."
+    if not allowed:
+        return f"No allowed {label} targets were provided in diagnosis_context."
+    value = str(name)
+    if value not in allowed:
+        return f"{label.capitalize()} '{value}' is outside allowed targets {sorted(allowed)}."
+    return None
+
+
+def _validate_workload_identity(name: Any, kind: Any, policy: ExecutionPolicy) -> str | None:
+    expected_name = policy.deployment_name or policy.workload_name
+    if expected_name and str(name or "") != expected_name:
+        return f"Workload '{name}' does not match allowed workload '{expected_name}'."
+    if policy.workload_kind and kind and str(kind) != policy.workload_kind:
+        return f"Kind '{kind}' does not match allowed workload kind '{policy.workload_kind}'."
+    return None
+
+
+def _validate_resource_payload(resource: dict[str, Any], policy: ExecutionPolicy) -> str | None:
+    metadata = dict(resource.get("metadata") or {})
+    namespace = metadata.get("namespace")
+    if policy.namespace and namespace and str(namespace) != policy.namespace:
+        return f"Resource namespace '{namespace}' is outside allowed namespace '{policy.namespace}'."
+    if policy.namespace and not namespace:
+        metadata["namespace"] = policy.namespace
+        resource["metadata"] = metadata
+
+    kind = resource.get("kind")
+    name = metadata.get("name")
+    if kind in {"Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "Pod"}:
+        workload_error = _validate_workload_identity(name, kind, policy)
+        if workload_error:
+            return workload_error
+    return None
+
+
+def validate_kubernetes_tool_call(
+    tool_name: str,
+    params: dict[str, Any],
+    policy: ExecutionPolicy,
+) -> ValidationResult:
+    normalized = dict(params)
+
+    if tool_name.startswith("mcp:kubernetes:pods_"):
+        namespace_result = _normalize_namespace(normalized, policy)
+        if not namespace_result.allowed:
+            return namespace_result
+        normalized = namespace_result.normalized_params
+        if tool_name in {"mcp:kubernetes:pods_delete", "mcp:kubernetes:pods_get", "mcp:kubernetes:pods_log"}:
+            error = _validate_name(normalized.get("name"), policy.pod_names, "pod")
+            if error:
+                return ValidationResult(False, normalized, error)
+        return ValidationResult(True, normalized)
+
+    if tool_name.startswith("mcp:kubernetes:nodes_"):
+        error = _validate_name(normalized.get("name"), policy.node_names, "node")
+        if error:
+            return ValidationResult(False, normalized, error)
+        return ValidationResult(True, normalized)
+
+    if tool_name.startswith("mcp:kubernetes:events_"):
+        return _normalize_namespace(normalized, policy)
+
+    if tool_name.startswith("mcp:kubernetes:resources_"):
+        if "namespace" in normalized or tool_name != "mcp:kubernetes:resources_create_or_update":
+            namespace_result = _normalize_namespace(normalized, policy)
+            if not namespace_result.allowed:
+                return namespace_result
+            normalized = namespace_result.normalized_params
+
+        if "resource" in normalized:
+            resource = parse_resource_value(normalized.get("resource"))
+            if resource is None:
+                return ValidationResult(
+                    False,
+                    normalized,
+                    "resources_create_or_update requires a JSON object resource payload.",
+                )
+            error = _validate_resource_payload(resource, policy)
+            if error:
+                return ValidationResult(False, normalized, error)
+            normalized["resource"] = resource
+            return ValidationResult(True, normalized)
+
+        workload_error = _validate_workload_identity(
+            normalized.get("name"),
+            normalized.get("kind"),
+            policy,
+        )
+        if workload_error:
+            return ValidationResult(False, normalized, workload_error)
+        return ValidationResult(True, normalized)
+
+    return ValidationResult(
+        False,
+        normalized,
+        f"Tool '{tool_name}' is not permitted by the execute-stage Kubernetes guardrails.",
+    )

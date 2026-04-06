@@ -20,19 +20,21 @@ class ToolMeta:
 
 
 class AgentState(TypedDict):
-    """LangGraph state: InvestigationPlan (whiteboard) + ExecutionLedger + NextInvocation."""
+    """LangGraph state for remediation planning/execution from diagnosis context."""
 
     alert: dict
+    diagnosis_context: dict[str, Any]
+    execution_policy: dict[str, Any]
     config_context: str
     runbook_context: str
     platform_context: str
     tool_registry: dict[str, Any]
-    investigation_plan: list[dict[str, Any]]
+    remediation_plan: list[dict[str, Any]]
     execution_ledger: dict[str, Any]
-    next_invocation: dict[str, Any] | None
-    diagnosis_complete: bool
+    next_action: dict[str, Any] | None
+    execution_complete: bool
     last_execution: dict[str, Any] | None
-    investigation_step_count: int
-    investigation_max_steps: int
+    remediation_step_count: int
+    remediation_max_steps: int
     session_stuck_reason: str
     final_report: str

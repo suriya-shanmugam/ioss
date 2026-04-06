@@ -1,4 +1,5 @@
 import json
+import logging
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -59,6 +60,7 @@ def _result_message(result_status: AgentResultStatus = AgentResultStatus.COMPLET
 
 
 def test_process_available_messages_once_logs_and_publishes_result(monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
     sqs_client = Mock()
     sqs_client.receive_message.return_value = {
         "Messages": [{"Body": _work_message_body(), "ReceiptHandle": "receipt-1"}]
@@ -88,6 +90,7 @@ def test_process_available_messages_once_logs_and_publishes_result(monkeypatch, 
 def test_process_available_messages_once_publishes_failed_result_on_processing_exception(
     monkeypatch, caplog
 ):
+    caplog.set_level(logging.INFO)
     sqs_client = Mock()
     sqs_client.receive_message.return_value = {
         "Messages": [{"Body": _work_message_body(), "ReceiptHandle": "receipt-1"}]
@@ -119,6 +122,7 @@ def test_process_available_messages_once_publishes_failed_result_on_processing_e
 def test_process_available_messages_once_deletes_work_message_when_publish_fails(
     monkeypatch, caplog
 ):
+    caplog.set_level(logging.INFO)
     sqs_client = Mock()
     sqs_client.receive_message.return_value = {
         "Messages": [{"Body": _work_message_body(), "ReceiptHandle": "receipt-1"}]
@@ -143,6 +147,7 @@ def test_process_available_messages_once_deletes_work_message_when_publish_fails
 
 
 def test_process_available_messages_once_drops_invalid_message_and_deletes(monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
     sqs_client = Mock()
     sqs_client.receive_message.return_value = {
         "Messages": [{"Body": '{"incident_id":"inc-123"}', "ReceiptHandle": "receipt-1"}]

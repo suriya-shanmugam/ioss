@@ -44,17 +44,6 @@ variable "agent_results_queue_arn" {
   type        = string
 }
 
-variable "replicas" {
-  type    = number
-  default = 1
-}
-
-variable "create_public_ingress" {
-  description = "When true, create an ALB Ingress (separate ALB from main IOSS app unless you merge rules manually)"
-  type        = bool
-  default     = false
-}
-
 variable "grafana_mcp_url" {
   description = "Grafana MCP SSE URL (Loki/Prometheus tools)"
   type        = string

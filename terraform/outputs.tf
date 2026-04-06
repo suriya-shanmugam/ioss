@@ -34,16 +34,6 @@ output "ioss_cognito_domain" {
   value       = module.ioss.cognito_domain
 }
 
-output "ioss_agent_internal_url" {
-  description = "Cluster-internal URL for the IOSS agent API"
-  value       = module.ioss_agent.internal_base_url
-}
-
-output "ioss_agent_public_url" {
-  description = "Public URL when ioss_agent_create_public_ingress is true"
-  value       = module.ioss_agent.public_url
-}
-
 output "ioss_incident_steps_table_name" {
   description = "DynamoDB table name for incident workflow steps."
   value       = module.ioss.incident_steps_table_name

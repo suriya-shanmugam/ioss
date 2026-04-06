@@ -21,8 +21,8 @@ def test_transition_incident_returns_expected_next_status():
     )
     assert (
         transition_incident(
-            IncidentStatus.PENDING_APPROVAL,
-            IncidentLifecycleEvent.REMEDIATION_APPROVED,
+            IncidentStatus.ANALYZING,
+            IncidentLifecycleEvent.ANALYZE_EXECUTE,
         )
         is IncidentStatus.EXECUTING
     )

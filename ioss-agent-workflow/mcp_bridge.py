@@ -13,6 +13,8 @@ Requires Python 3.10+ and the `mcp` package; otherwise discovery returns an empt
 from __future__ import annotations
 
 import asyncio
+import os
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -44,7 +46,30 @@ def load_mcp_servers_yaml(repo_root: Path) -> dict[str, Any]:
     if not path.exists():
         return {}
     data = yaml.safe_load(path.read_text()) or {}
+    data = _expand_env_vars(data)
     return data.get("mcp_servers") or {}
+
+
+_ENV_VAR_PATTERN = re.compile(r"\$\{([A-Z0-9_]+)(?::-([^}]*))?\}")
+
+
+def _expand_env_string(value: str) -> str:
+    def _replace(match: re.Match[str]) -> str:
+        env_name = match.group(1)
+        default = match.group(2)
+        return os.getenv(env_name, default or "")
+
+    return _ENV_VAR_PATTERN.sub(_replace, value)
+
+
+def _expand_env_vars(value: Any) -> Any:
+    if isinstance(value, str):
+        return _expand_env_string(value)
+    if isinstance(value, list):
+        return [_expand_env_vars(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _expand_env_vars(item) for key, item in value.items()}
+    return value
 
 
 def mcp_agent_tool_name(server_id: str, mcp_tool_name: str) -> str:

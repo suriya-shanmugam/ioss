@@ -1,15 +1,16 @@
 import json
 import socket
+import sys
 from datetime import datetime
+from pathlib import Path
 
 import bootstrap  # noqa: F401
 from agents import get_supervisor_llm
 from analysis_runner import (
     build_analysis_task,
     build_context_from_input,
-    build_execution_task,
     build_verification_task,
-    get_execution_payload,
+    get_diagnosis_context,
     run_graph_task,
 )
 from ioss_common.workflow import (
@@ -18,6 +19,7 @@ from ioss_common.workflow import (
     AgentWorkMessage,
     AnalyzeAgentResultMessage,
     AnalyzeResultPayload,
+    DiagnosisContextPayload,
     ExecuteAgentResultMessage,
     ExecuteResultPayload,
     IncidentStatus,
@@ -26,6 +28,16 @@ from ioss_common.workflow import (
 )
 from logger import api_logger
 from retryability import NonRetryableWorkflowError, is_retryable_error
+
+_WORKFLOW_DIR = Path(__file__).resolve().parents[1] / "ioss-agent-workflow"
+
+
+def _run_remediation_workflow(*, diagnosis_context: dict[str, object]) -> dict[str, object]:
+    if str(_WORKFLOW_DIR) not in sys.path:
+        sys.path.insert(0, str(_WORKFLOW_DIR))
+    from runner import run_remediation_workflow
+
+    return run_remediation_workflow(diagnosis_context=diagnosis_context)
 
 
 def _now_iso() -> str:
@@ -72,9 +84,10 @@ Insights JSON:
 ```
 
 Rules:
-- Choose `execute` only when you can name one concrete next remediation action and provide its params.
+- Choose `execute` only when the diagnosis is strong enough to hand off to remediation.
 - Choose `resolve` when the issue appears resolved already or no remediation is needed.
 - Choose `escalate` when no safe or concrete automated next action is available.
+- If you choose `execute`, populate diagnosis_context with incident_summary, scope, hypothesis, evidence, and candidate_targets.
 - Keep `summary` concise and operator-facing.
 """,
     )
@@ -102,37 +115,39 @@ Rules:
 async def _process_execute(
     message: AgentWorkMessage, worker_id: str, started_at: str
 ) -> ExecuteAgentResultMessage:
-    execution_payload = get_execution_payload(message.input_payload)
-    if not execution_payload:
-        raise NonRetryableWorkflowError(
-            "execution stage requires analysis.remediation_plan.execution_payload"
-        )
+    diagnosis_context = get_diagnosis_context(message.input_payload)
+    if not diagnosis_context:
+        raise NonRetryableWorkflowError("execution stage requires diagnosis_context")
 
-    context = build_context_from_input(message.input_payload, message.status.value)
-    execution = await run_graph_task(
-        build_execution_task(context, execution_payload),
-        context,
+    typed_diagnosis_context = DiagnosisContextPayload.model_validate(diagnosis_context)
+    execution = _run_remediation_workflow(
+        diagnosis_context=typed_diagnosis_context.model_dump(mode="json", exclude_none=True)
     )
     decision_payload = await _structured_decide(
         ExecuteResultPayload,
-        f"""You are evaluating the result of a remediation execution stage.
+        f"""You are evaluating the result of a remediation execution stage driven by the remediation workflow.
 
-Requested action:
+Diagnosis context:
 ```json
-{json.dumps(execution_payload, indent=2, default=str)}
+{json.dumps(typed_diagnosis_context.model_dump(mode="json", exclude_none=True), indent=2, default=str)}
 ```
 
-Execution summary:
-{execution["resolution_summary"]}
+Workflow final report:
+{execution["final_report"]}
 
-Insights JSON:
+Execution ledger JSON:
 ```json
-{json.dumps(execution["insights"], indent=2, default=str)}
+{json.dumps(execution["execution_ledger"], indent=2, default=str)}
+```
+
+Workflow status:
+```json
+{json.dumps({"execution_complete": execution["execution_complete"], "session_stuck_reason": execution["session_stuck_reason"], "executed_actions": execution["executed_actions"]}, indent=2, default=str)}
 ```
 
 Rules:
-- Choose `verify` if the action was attempted or completed and the next step should be explicit verification.
-- Choose `escalate` if the action could not be executed safely or clearly failed in a way automation should stop on.
+- Choose `verify` if the workflow attempted one or more remediation actions and automation should move to verification.
+- Choose `escalate` if no safe remediation action was executed or the workflow ended in a blocked/unsafe state.
 """,
     )
     return ExecuteAgentResultMessage(
@@ -148,8 +163,13 @@ Rules:
         result_payload=decision_payload.model_copy(
             update={
                 "data": {
-                    "insights": execution["insights"],
-                    "execution_payload": execution_payload,
+                    "workflow_report": execution["final_report"],
+                    "execution_ledger": execution["execution_ledger"],
+                    "executed_actions": execution["executed_actions"],
+                    "session_stuck_reason": execution["session_stuck_reason"],
+                    "diagnosis_context": typed_diagnosis_context.model_dump(
+                        mode="json", exclude_none=True
+                    ),
                     **(decision_payload.data or {}),
                 }
             }

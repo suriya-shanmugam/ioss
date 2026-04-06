@@ -115,6 +115,28 @@ def _serialize_actions(actions: Sequence[ActionItem | dict[str, Any]]) -> list[d
     return [ActionItem.model_validate(item).model_dump(mode="json") for item in actions]
 
 
+def _extract_diagnosis_context(steps) -> dict[str, Any] | None:
+    for step in reversed(list(steps)):
+        result_payload = step.result_payload
+        if result_payload is not None:
+            diagnosis_context = getattr(result_payload, "diagnosis_context", None)
+            if diagnosis_context is not None:
+                if hasattr(diagnosis_context, "model_dump"):
+                    return diagnosis_context.model_dump(mode="json", exclude_none=True)
+                if isinstance(diagnosis_context, dict):
+                    return diagnosis_context
+
+        input_payload = step.input_payload
+        if input_payload is not None:
+            diagnosis_context = getattr(input_payload, "diagnosis_context", None)
+            if diagnosis_context is not None:
+                if hasattr(diagnosis_context, "model_dump"):
+                    return diagnosis_context.model_dump(mode="json", exclude_none=True)
+                if isinstance(diagnosis_context, dict):
+                    return diagnosis_context
+    return None
+
+
 def find_active_incident_by_fingerprint(
     fingerprint: str | None, incoming_created_at: str | None
 ) -> IncidentSummary | None:
@@ -393,6 +415,7 @@ def get_incident_detail(incident_id: str) -> IncidentDetail | None:
                 attempts_by_step_id.setdefault(attempt.step_id, []).append(attempt)
             for step in steps:
                 step.attempts = attempts_by_step_id.get(step.step_id, [])
+            item["diagnosis_context"] = _extract_diagnosis_context(steps)
             item["steps"] = [step.model_dump(mode="json") for step in steps]
             return IncidentDetail.model_validate(item)
         return None

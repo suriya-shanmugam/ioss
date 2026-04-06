@@ -1,4 +1,4 @@
-"""LangGraph nodes: planner → execute loop, then synthesize."""
+"""LangGraph nodes: remediation planner -> execute loop, then synthesize."""
 
 from __future__ import annotations
 
@@ -17,6 +17,18 @@ def _llm_text(response: object) -> str:
     return str(response.content) if hasattr(response, "content") else str(response)
 
 
+def _result_error_message(result: object) -> str | None:
+    if not isinstance(result, dict):
+        return None
+    if result.get("blocked_by_policy"):
+        return str(result.get("reason") or "Execution blocked by policy.")
+    if result.get("error"):
+        return str(result["error"])
+    if result.get("isError"):
+        return "Kubernetes MCP tool returned an error."
+    return None
+
+
 def run_planner(state: AgentState) -> AgentState:
     state["session_stuck_reason"] = state.get("session_stuck_reason") or ""
     ledger = ExecutionLedger.from_dict(state.get("execution_ledger"))
@@ -28,7 +40,7 @@ def run_planner(state: AgentState) -> AgentState:
     user_msg = build_planner_user_message(state, ledger.summary_for_llm())
     prompt = system.strip() + "\n\nContext (JSON):\n" + user_msg
 
-    print("\n[investigation planner] LLM turn...")
+    print("\n[remediation planner] LLM turn...")
     raw = _llm_text(make_llm().invoke(prompt))
 
     try:
@@ -49,19 +61,23 @@ def run_planner(state: AgentState) -> AgentState:
             )
         state["last_execution"] = None
 
-    if parsed.diagnosis_complete:
-        state["diagnosis_complete"] = True
-        state["next_invocation"] = None
-        state["investigation_plan"] = []
+    if parsed.execution_complete:
+        state["execution_complete"] = True
+        state["next_action"] = None
+        state["remediation_plan"] = []
     else:
-        state["diagnosis_complete"] = False
-        state["next_invocation"] = parsed.next_invocation
-        state["investigation_plan"] = [p.to_dict() for p in parsed.investigation_plan]
-        if int(state.get("investigation_step_count") or 0) >= int(state.get("investigation_max_steps") or 999999):
-            state["session_stuck_reason"] = state.get("session_stuck_reason") or "investigation_max_steps reached."
-        elif not state.get("next_invocation"):
+        state["execution_complete"] = False
+        state["next_action"] = parsed.next_action
+        state["remediation_plan"] = [p.to_dict() for p in parsed.remediation_plan]
+        if int(state.get("remediation_step_count") or 0) >= int(
+            state.get("remediation_max_steps") or 999999
+        ):
+            state["session_stuck_reason"] = (
+                state.get("session_stuck_reason") or "remediation_max_steps reached."
+            )
+        elif not state.get("next_action"):
             state["session_stuck_reason"] = state.get("session_stuck_reason") or (
-                "No next_invocation while diagnosis_complete is false."
+                "No next_action while execution_complete is false."
             )
 
     state["execution_ledger"] = ledger.to_dict()
@@ -69,21 +85,23 @@ def run_planner(state: AgentState) -> AgentState:
 
 
 def execute_invocation(state: AgentState) -> AgentState:
-    inv = state.get("next_invocation")
+    inv = state.get("next_action")
     if not inv or not isinstance(inv, dict):
-        state["session_stuck_reason"] = state.get("session_stuck_reason") or "execute_invocation with empty next_invocation."
+        state["session_stuck_reason"] = (
+            state.get("session_stuck_reason") or "execute_invocation with empty next_action."
+        )
         return state
 
     tool = inv.get("tool")
     args = dict(inv.get("args") or {})
     if not tool or not isinstance(tool, str):
-        state["session_stuck_reason"] = "next_invocation.tool missing or invalid."
+        state["session_stuck_reason"] = "next_action.tool missing or invalid."
         return state
 
     ledger = ExecutionLedger.from_dict(state.get("execution_ledger"))
     uid = new_unique_id()
 
-    print(f"\n[investigation execute] {uid[:8]}… {tool}")
+    print(f"\n[remediation execute] {uid[:8]}… {tool}")
 
     result, args_used = execute_next_invocation(
         unique_id=uid,
@@ -91,6 +109,7 @@ def execute_invocation(state: AgentState) -> AgentState:
         args=args,
         registry=state["tool_registry"],
         ledger=ledger,
+        state=state,
     )
 
     entry = LedgerEntry(unique_id=uid, tool=tool, args=args_used, result=result)
@@ -102,13 +121,16 @@ def execute_invocation(state: AgentState) -> AgentState:
         "args": args_used,
         "raw_result": result,
     }
-    state["next_invocation"] = None
-    state["investigation_step_count"] = int(state.get("investigation_step_count") or 0) + 1
+    state["next_action"] = None
+    state["remediation_step_count"] = int(state.get("remediation_step_count") or 0) + 1
+    error_message = _result_error_message(result)
+    if error_message:
+        state["session_stuck_reason"] = state.get("session_stuck_reason") or error_message
     return state
 
 
 def synthesize_report(state: AgentState) -> AgentState:
-    print("\n[investigation reporter] Generating incident report...")
+    print("\n[remediation reporter] Generating incident report...")
     prompt = build_final_report_prompt(state)
     state["final_report"] = _llm_text(make_llm().invoke(prompt))
     return state
@@ -116,8 +138,8 @@ def synthesize_report(state: AgentState) -> AgentState:
 
 def route_after_planner(state: AgentState) -> str:
     """Do not mutate state here — LangGraph may not merge conditional-edge side effects."""
-    if state.get("session_stuck_reason") or state.get("diagnosis_complete"):
+    if state.get("session_stuck_reason") or state.get("execution_complete"):
         return "synthesize"
-    if not state.get("next_invocation"):
+    if not state.get("next_action"):
         return "synthesize"
     return "execute"

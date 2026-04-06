@@ -67,7 +67,7 @@ INCIDENT_TRANSITIONS = {
     (
         IncidentStatus.ANALYZING,
         IncidentLifecycleEvent.ANALYZE_EXECUTE,
-    ): IncidentStatus.PENDING_APPROVAL,
+    ): IncidentStatus.EXECUTING,
     (
         IncidentStatus.ANALYZING,
         IncidentLifecycleEvent.ANALYZE_RESOLVE,

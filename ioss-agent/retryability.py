@@ -23,7 +23,7 @@ _RETRYABLE_MESSAGE_MARKERS = (
 )
 
 _NON_RETRYABLE_MESSAGE_MARKERS = (
-    "requires analysis.remediation_plan.execution_payload",
+    "execution stage requires diagnosis_context",
     "unsupported work status",
     "unsupported step input status",
     "input_payload.status must match status",

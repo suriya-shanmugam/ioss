@@ -113,9 +113,6 @@ module "ioss" {
   ses_from_email                   = var.ses_from_email
   ses_from_name                    = var.ses_from_name
 
-  agent_remediate_on_alert    = var.agent_remediate_on_alert
-  agent_remediation_namespace = var.agent_remediation_namespace
-
   depends_on = [
     module.eks
   ]
@@ -244,8 +241,6 @@ module "ioss_agent" {
   google_api_key            = var.google_api_key
   loki_datasource_uid       = var.loki_datasource_uid
   prometheus_datasource_uid = var.prometheus_datasource_uid
-
-  create_public_ingress = var.ioss_agent_create_public_ingress
 
   depends_on = [
     module.ioss,

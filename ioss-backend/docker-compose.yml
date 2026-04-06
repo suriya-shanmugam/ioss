@@ -41,8 +41,6 @@ services:
       - CORS_ORIGINS=http://localhost:5173,http://localhost:3000,http://localhost:8080
       - HOST=0.0.0.0
       - PORT=8000
-      - AGENT_SERVICE_URL=http://host.docker.internal:8001
-      - AGENT_SERVICE_TIMEOUT=60
       - ROOT_PATH=
     depends_on:
       localstack:

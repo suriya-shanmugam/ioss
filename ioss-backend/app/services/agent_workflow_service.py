@@ -16,9 +16,7 @@ from ioss_common.workflow import (
     ExecuteDecision,
     ExecuteResultPayload,
     ExecuteStepInput,
-    ExecutionRequestPayload,
     IncidentStatus,
-    RemediationPlanPayload,
     StepInputPayload,
     VerifyAgentResultMessage,
     VerifyDecision,
@@ -28,7 +26,6 @@ from ioss_common.workflow import (
 
 from app.config import settings
 from app.models import (
-    AuthenticatedUser,
     GrafanaWebhook,
     IncidentDetail,
     IncidentRemediation,
@@ -36,7 +33,6 @@ from app.models import (
     IncidentStepKind,
     IncidentStepState,
     IncidentWorkflowUpdate,
-    RemediationStatus,
 )
 from app.repositories.incident_steps import (
     create_incident_step,
@@ -49,14 +45,11 @@ from app.repositories.incidents import (
     update_incident_status,
 )
 from app.repositories.workflow_transaction_repository import (
-    approve_remediation_and_start_execution,
-    complete_step_and_create_history_step,
     complete_step_and_queue_followup,
     complete_step_and_update_incident,
     fail_step_and_transition_incident,
     mark_step_and_attempt_dispatched,
     mark_step_and_attempt_in_progress,
-    reject_remediation_and_escalate,
     schedule_step_retry_and_record_incident,
 )
 from app.services.agent_queue_service import enqueue_agent_work
@@ -105,13 +98,6 @@ class AgentResultProcessingResult:
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-
-
-def _serialize_remediation_plan_payload(result_payload: AnalyzeResultPayload) -> dict[str, Any]:
-    remediation_plan = result_payload.remediation_plan
-    if remediation_plan is None:
-        raise ValueError("Analyze execute result is missing remediation_plan")
-    return remediation_plan.model_dump(mode="json", exclude_none=True)
 
 
 def _retry_time(seconds: int = 60) -> str:
@@ -255,8 +241,14 @@ def _handle_analyzing_result(
     decision = payload.decision
     next_status = transition_incident(incident.status, analyze_decision_event(decision))
     if decision is AnalyzeDecision.EXECUTE:
-        remediation_step_id = f"step-{str(uuid.uuid4())[:8]}"
-        transition_result = complete_step_and_create_history_step(
+        if payload.diagnosis_context is None:
+            raise ValueError("Analyze execute result is missing diagnosis_context")
+        next_input = ExecuteStepInput(
+            status=IncidentStatus.EXECUTING.value,
+            diagnosis_context=payload.diagnosis_context,
+            workflow_cycle_count=int(incident.workflow_cycle_count),
+        )
+        queued_step = complete_step_and_queue_followup(
             incident_id=incident_id,
             current_status=incident.status,
             step_id=step_id,
@@ -264,22 +256,26 @@ def _handle_analyzing_result(
             dispatch_id=dispatch_id,
             result_payload=result_payload,
             result_status=result_status.value,
-            history_step_kind=IncidentStepKind.REMEDIATION_PLAN,
-            history_actor_type=IncidentStepActorType.AGENT,
-            history_payload=_serialize_remediation_plan_payload(payload),
-            history_step_id=remediation_step_id,
+            next_status=next_status,
+            next_input_payload=next_input,
             incident_updates=_incident_update_values(
                 status=next_status,
                 last_step_summary=summary,
                 last_error="",
-                remediation=IncidentRemediation(
-                    plan_step_id=remediation_step_id,
-                    status=RemediationStatus.PROPOSED,
-                ),
             ),
+            config=settings,
         )
-        if transition_result is None:
+        if queued_step is None:
             return _rejected_result(AgentResultProcessingReason.COMPLETED_TRANSITION_REJECTED)
+        _enqueue_step_message(
+            incident_id,
+            step_id=queued_step.step_id,
+            status=next_status,
+            attempt=1,
+            dispatch_id=queued_step.dispatch_id,
+            input_payload=next_input,
+            config=settings,
+        )
         return _applied_result()
 
     if not complete_step_and_update_incident(
@@ -740,148 +736,6 @@ def process_agent_result_message_with_details(
         )
 
     raise ValueError(f"Unsupported incident status for result processing: {status}")
-
-
-def approve_remediation_plan(
-    incident_id: str,
-    *,
-    plan_step_id: str,
-    user: AuthenticatedUser,
-    config=settings,
-) -> IncidentDetail:
-    incident = get_incident_detail(incident_id)
-    if not incident:
-        raise ValueError(f"Incident not found: {incident_id}")
-
-    remediation = incident.remediation
-    if incident.status is not IncidentStatus.PENDING_APPROVAL:
-        raise ValueError(
-            f"Incident {incident_id} is not awaiting approval: {incident.status.value}"
-        )
-    if remediation is None or remediation.plan_step_id != plan_step_id:
-        raise ValueError("Remediation plan does not match the active proposal")
-    if remediation.status is not RemediationStatus.PROPOSED:
-        raise ValueError(f"Remediation plan is not pending approval: {remediation.status.value}")
-
-    plan_step = get_incident_step(plan_step_id)
-    if not plan_step or plan_step.kind is not IncidentStepKind.REMEDIATION_PLAN:
-        raise ValueError(f"Remediation plan step not found: {plan_step_id}")
-
-    execution_payload = (plan_step.payload or {}).get("execution_payload")
-    if not execution_payload:
-        raise ValueError(f"Remediation plan step {plan_step_id} is missing execution_payload")
-
-    acted_at = _now_iso()
-    actor = user
-    next_status = IncidentStatus.EXECUTING
-    execution_step_id = f"step-{str(uuid.uuid4())[:8]}"
-    analysis_payload = AnalyzeResultPayload(
-        summary=(plan_step.payload or {}).get("summary", "Approved remediation plan"),
-        decision=AnalyzeDecision.EXECUTE,
-        remediation_plan=RemediationPlanPayload(
-            summary=(plan_step.payload or {}).get("summary", "Approved remediation plan"),
-            justification=(plan_step.payload or {}).get("justification", ""),
-            risk_summary=(plan_step.payload or {}).get("risk_summary", ""),
-            consequence_if_rejected=(plan_step.payload or {}).get("consequence_if_rejected", ""),
-            execution_payload=ExecutionRequestPayload.model_validate(execution_payload),
-        ),
-    )
-    next_input = ExecuteStepInput(
-        status=IncidentStatus.EXECUTING.value,
-        analysis=analysis_payload,
-        workflow_cycle_count=int(incident.workflow_cycle_count),
-    )
-    queued_step = approve_remediation_and_start_execution(
-        incident_id=incident_id,
-        plan_step_id=plan_step_id,
-        actor=actor.identifier,
-        acted_at=acted_at,
-        execution_input_payload=next_input,
-        incident_updates=_incident_update_values(
-            status=transition_incident(
-                IncidentStatus.PENDING_APPROVAL,
-                IncidentLifecycleEvent.REMEDIATION_APPROVED,
-            ),
-            last_step_summary=(plan_step.payload or {}).get("summary", "Remediation approved."),
-            last_error="",
-            remediation=IncidentRemediation(
-                plan_step_id=plan_step_id,
-                status=RemediationStatus.DISPATCHED,
-                execution_step_id=execution_step_id,
-            ),
-        ),
-        config=config,
-        execution_step_id=execution_step_id,
-    )
-    if queued_step is None:
-        raise ValueError(f"Incident {incident_id} approval transition was rejected as stale")
-
-    _enqueue_step_message(
-        incident_id,
-        step_id=queued_step.step_id,
-        status=next_status,
-        attempt=1,
-        dispatch_id=queued_step.dispatch_id,
-        input_payload=next_input,
-        config=config,
-    )
-    updated_incident = get_incident_detail(incident_id)
-    if not updated_incident:
-        raise ValueError(f"Incident not found after approval: {incident_id}")
-    return updated_incident
-
-
-def reject_remediation_plan(
-    incident_id: str,
-    *,
-    plan_step_id: str,
-    reason: str,
-    user: AuthenticatedUser,
-) -> IncidentDetail:
-    incident = get_incident_detail(incident_id)
-    if not incident:
-        raise ValueError(f"Incident not found: {incident_id}")
-
-    remediation = incident.remediation
-    if incident.status is not IncidentStatus.PENDING_APPROVAL:
-        raise ValueError(
-            f"Incident {incident_id} is not awaiting approval: {incident.status.value}"
-        )
-    if remediation is None or remediation.plan_step_id != plan_step_id:
-        raise ValueError("Remediation plan does not match the active proposal")
-    if remediation.status is not RemediationStatus.PROPOSED:
-        raise ValueError(f"Remediation plan is not pending approval: {remediation.status.value}")
-
-    acted_at = _now_iso()
-    actor = user
-    updated = reject_remediation_and_escalate(
-        incident_id=incident_id,
-        plan_step_id=plan_step_id,
-        actor=actor.identifier,
-        acted_at=acted_at,
-        reason=reason,
-        incident_updates=_incident_update_values(
-            status=transition_incident(
-                IncidentStatus.PENDING_APPROVAL,
-                IncidentLifecycleEvent.REMEDIATION_REJECTED,
-            ),
-            last_step_summary="Remediation rejected and escalated.",
-            last_error=reason,
-            remediation=IncidentRemediation(
-                plan_step_id=plan_step_id,
-                status=RemediationStatus.REJECTED,
-                rejected_at=acted_at,
-                rejected_by=actor.identifier,
-                rejection_reason=reason,
-            ),
-        ),
-    )
-    if not updated:
-        raise ValueError(f"Incident {incident_id} rejection transition was rejected as stale")
-    updated_incident = get_incident_detail(incident_id)
-    if not updated_incident:
-        raise ValueError(f"Incident not found after rejection: {incident_id}")
-    return updated_incident
 
 
 def _validate_agent_result_message(message: dict[str, Any] | str) -> BaseAgentResultMessage:

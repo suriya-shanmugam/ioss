@@ -88,30 +88,6 @@ describe('apiService', () => {
     errorSpy.mockRestore()
   })
 
-  it('posts remediation approvals to the incidents API', async () => {
-    fetchAuthSession.mockResolvedValue({ tokens: {} })
-    globalThis.fetch.mockResolvedValue({
-      ok: true,
-      json: vi
-        .fn()
-        .mockResolvedValue({ incident_id: 'inc-1', status: 'executing' }),
-    })
-
-    const { default: apiService } = await import('./api')
-    await apiService.approveRemediation('inc-1', 'step-plan')
-
-    expect(globalThis.fetch).toHaveBeenCalledWith(
-      'https://api.example.test/incidents/inc-1/remediation/approve',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ plan_step_id: 'step-plan' }),
-      }
-    )
-  })
-
   it('posts to the seed incidents endpoint', async () => {
     fetchAuthSession.mockResolvedValue({ tokens: {} })
     globalThis.fetch.mockResolvedValue({

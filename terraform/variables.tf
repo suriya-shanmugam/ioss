@@ -142,12 +142,6 @@ variable "ioss_agent_kubernetes_mcp_url" {
   }
 }
 
-variable "ioss_agent_create_public_ingress" {
-  description = "Expose ioss-agent on its own internet-facing ALB (separate from main IOSS ingress)"
-  type        = bool
-  default     = false
-}
-
 variable "cloudflare_api_token" {
   description = "Cloudflare API token scoped to DNS edit and zone read for the ioss.dev zone."
   type        = string
@@ -180,18 +174,6 @@ variable "cognito_google_client_secret" {
   description = "Google OAuth client secret configured for Cognito federation."
   type        = string
   sensitive   = true
-}
-
-variable "agent_remediate_on_alert" {
-  description = "Backend adds remediate:true when calling ioss-agent for Grafana-sourced incidents"
-  type        = bool
-  default     = false
-}
-
-variable "agent_remediation_namespace" {
-  description = "Fixed remediation namespace for agent (e.g. online-boutique); empty uses alert label namespace"
-  type        = string
-  default     = ""
 }
 
 variable "email_notifications_enabled" {

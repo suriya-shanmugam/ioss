@@ -7,8 +7,6 @@ vi.mock('../services/api', () => ({
   default: {
     getAlerts: vi.fn(),
     getIncidentById: vi.fn(),
-    approveRemediation: vi.fn(),
-    rejectRemediation: vi.fn(),
   },
 }))
 
@@ -180,7 +178,7 @@ describe('useIncidentDetail', () => {
     apiService.getIncidentById
       .mockResolvedValueOnce({
         incident_id: 'inc-42',
-        status: 'pending_approval',
+        status: 'executing',
       })
       .mockResolvedValueOnce({
         incident_id: 'inc-42',

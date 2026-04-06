@@ -1,67 +1,26 @@
-# Tool registry (names must match implementations in tools.py)
+# Allowed remediation MCP tools for the workflow. These names must match
+# discovered tool names from the real Kubernetes MCP server.
 tool_registry:
-  get_pod_status:
-    description: List pods and their status in a namespace
-    base_criticality: SAFE
-    params: ["namespace", "label_selector"]
-    criticality_note: ""
-
-  get_pod_logs:
-    description: Fetch recent logs from a specific pod
-    base_criticality: SAFE
-    params: ["namespace", "pod_name", "lines", "since"]
-    criticality_note: ""
-
-  get_deployment_info:
-    description: Get deployment spec, replica count, rollout status
-    base_criticality: SAFE
-    params: ["namespace", "deployment_name"]
-    criticality_note: ""
-
-  query_metrics:
-    description: Run a PromQL query against Prometheus (metrics backend per config/Observability.yaml)
-    base_criticality: SAFE
-    params: ["query", "time_range"]
-    criticality_note: ""
-
-  query_logs:
-    description: Run a LogQL query against Grafana Loki
-    base_criticality: SAFE
-    params: ["namespace", "app", "search_term", "since"]
-    criticality_note: ""
-
-  restart_deployment:
-    description: Rolling restart of all pods in a deployment (kubectl rollout restart)
+  mcp:kubernetes:pods_delete:
+    description: Delete a single pod so its controller recreates it
     base_criticality: MEDIUM
-    params: ["namespace", "deployment_name"]
-    criticality_note: "Causes brief rolling disruption; fully reversible via rollback"
+    params: ["namespace", "name"]
+    criticality_note: "Useful for crash loops or stuck pods when the workload template is otherwise valid"
 
-  scale_deployment:
-    description: Change replica count of a deployment
+  mcp:kubernetes:resources_scale:
+    description: Change replica count for a deployment or other scalable workload
     base_criticality: HIGH
-    params: ["namespace", "deployment_name", "replicas"]
-    criticality_note: "CRITICAL if replicas=0; otherwise handled by criticality rules"
+    params: ["apiVersion", "kind", "name", "namespace", "replicas"]
+    criticality_note: "Use when diagnosis indicates capacity or replica count is the correct fix"
 
-  rollback_deployment:
-    description: Roll back a deployment to the previous revision
+  mcp:kubernetes:resources_create_or_update:
+    description: Apply or patch a workload resource in-cluster
     base_criticality: HIGH
-    params: ["namespace", "deployment_name", "revision"]
-    criticality_note: "May cause data compatibility issues if schema changed"
+    params: ["resource"]
+    criticality_note: "Use for workload template fixes such as removing a bad command override"
 
-  cordon_node:
-    description: Mark a node as unschedulable (no new pods)
-    base_criticality: HIGH
-    params: ["node_name"]
-    criticality_note: "Existing pods unaffected; new pods will not schedule here"
-
-  delete_pod:
-    description: Force-delete a specific pod (it will be recreated by the deployment)
-    base_criticality: MEDIUM
-    params: ["namespace", "pod_name"]
-    criticality_note: "Pod restarts immediately; useful for stuck/zombie pods"
-
-  delete_deployment:
-    description: Permanently delete a deployment and all its pods
+  mcp:kubernetes:resources_delete:
+    description: Delete a Kubernetes resource from the remediation namespace
     base_criticality: CRITICAL
-    params: ["namespace", "deployment_name"]
-    criticality_note: "IRREVERSIBLE without reapplying manifests. Avoid unless explicitly instructed."
+    params: ["apiVersion", "kind", "name", "namespace"]
+    criticality_note: "Destructive. Use only when the diagnosis explicitly supports resource deletion."

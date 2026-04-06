@@ -1,5 +1,5 @@
-# Criticality: level definitions for documentation and HITL behaviour.
-# Per-tool levels are set in tools.yaml (built-ins) and config/mcp.yaml (MCP tools).
+# Criticality: level definitions for blast radius and reversibility.
+# Per-tool levels are set in tools.yaml and config/mcp.yaml.
 criticality:
   level_order:
     SAFE: 0
@@ -10,13 +10,13 @@ criticality:
   levels:
     SAFE:
       meaning: Read-only, zero side effects
-      requires_human_approval: false
+      automation_allowed: true
     MEDIUM:
       meaning: Bounded mutation, reversible
-      requires_human_approval: true
+      automation_allowed: true
     HIGH:
       meaning: Broad impact or slow to reverse
-      requires_human_approval: true
+      automation_allowed: true
     CRITICAL:
       meaning: Irreversible or potential full-service outage
-      requires_human_approval: true
+      automation_allowed: true

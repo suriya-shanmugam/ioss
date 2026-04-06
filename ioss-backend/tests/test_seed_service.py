@@ -42,7 +42,7 @@ def test_seed_incidents_only_creates_attempts_for_runnable_step_kinds(monkeypatc
             assert step["kind"] in runnable_kinds
 
 
-def test_seed_incidents_pending_approval_records_reference_remediation_plan(monkeypatch):
+def test_seed_incidents_do_not_create_pending_approval_or_remediation_plan_steps(monkeypatch):
     put_incidents = Mock()
     put_steps = Mock()
     put_attempts = Mock()
@@ -52,22 +52,14 @@ def test_seed_incidents_pending_approval_records_reference_remediation_plan(monk
 
     seed_service.seed_incidents()
 
-    steps_by_incident = {}
-    for call in put_steps.call_args_list:
-        for step in call.args[0]:
-            steps_by_incident.setdefault(step["incident_id"], []).append(step)
-
     for call in put_incidents.call_args_list:
         for incident in call.args[0]:
-            remediation = incident.get("remediation")
-            if incident["status"] == "pending_approval":
-                assert remediation is not None
-                matching_step = next(
-                    step
-                    for step in steps_by_incident[incident["incident_id"]]
-                    if step["step_id"] == remediation["plan_step_id"]
-                )
-                assert matching_step["kind"] == "remediation_plan"
+            assert incident["status"] != "pending_approval"
+            assert incident.get("remediation") is None
+
+    for call in put_steps.call_args_list:
+        for step in call.args[0]:
+            assert step["kind"] != "remediation_plan"
 
 
 def test_seeded_steps_are_schema_valid(monkeypatch):

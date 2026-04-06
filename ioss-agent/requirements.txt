@@ -22,3 +22,7 @@ httpx>=0.26.0
 
 # AWS
 boto3>=1.28.0
+
+# Workflow runtime dependencies
+PyYAML>=6.0
+mcp>=1.0.0; python_version >= "3.10"

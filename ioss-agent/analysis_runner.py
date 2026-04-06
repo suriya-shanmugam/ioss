@@ -4,7 +4,12 @@ from typing import Any, Optional
 from alert_handler import parse_alert_data, parse_webhook
 from config import get_config
 from graph import build_static_graph
-from ioss_common.workflow import AnalyzeStepInput, ExecuteStepInput, VerifyStepInput
+from ioss_common.workflow import (
+    AnalyzeStepInput,
+    DiagnosisContextPayload,
+    ExecuteStepInput,
+    VerifyStepInput,
+)
 from langchain_core.messages import AIMessage, HumanMessage
 from nodes import stringify_ai_content
 from pydantic import BaseModel
@@ -49,33 +54,21 @@ def build_context_from_input(input_payload: Any, status: str) -> AnalysisContext
         f"## Workflow Context\n\nCurrent status: {status}\n\n```json\n{summary_json[:4000]}\n```"
     )
     if status == "executing":
-        remediation_plan = (input_payload.get("analysis") or {}).get("remediation_plan") or {}
-        params = (remediation_plan.get("execution_payload") or {}).get("params", {})
+        diagnosis_context = input_payload.get("diagnosis_context") or {}
+        scope = diagnosis_context.get("scope") or {}
         context.remediate = True
-        context.remediation_namespace = (
-            params.get("namespace")
-            or params.get("remediation_namespace")
-            or config.remediation_namespace
-        )
+        context.remediation_namespace = scope.get("namespace") or config.remediation_namespace
     return context
 
 
-def get_execution_payload(input_payload: Any) -> dict[str, Any] | None:
+def get_diagnosis_context(input_payload: Any) -> dict[str, Any] | None:
     if isinstance(input_payload, ExecuteStepInput):
-        return (
-            input_payload.analysis.remediation_plan.execution_payload.model_dump(
-                mode="json", exclude_none=True
-            )
-            if input_payload.analysis.remediation_plan
-            else None
-        )
+        return input_payload.diagnosis_context.model_dump(mode="json", exclude_none=True)
     if isinstance(input_payload, dict):
-        analysis = input_payload.get("analysis") or {}
-        remediation_plan = analysis.get("remediation_plan") or {}
-        execution_payload = remediation_plan.get("execution_payload")
-        if isinstance(execution_payload, BaseModel):
-            return execution_payload.model_dump(mode="json", exclude_none=True)
-        return execution_payload
+        diagnosis_context = input_payload.get("diagnosis_context")
+        if isinstance(diagnosis_context, BaseModel):
+            return diagnosis_context.model_dump(mode="json", exclude_none=True)
+        return diagnosis_context
     if isinstance(input_payload, (AnalyzeStepInput, VerifyStepInput)):
         return None
     return None
@@ -188,14 +181,31 @@ Instructions:
 """
 
 
-def build_execution_task(context: AnalysisContext, execution_payload: dict[str, Any]) -> str:
-    return f"""Execute the following remediation action, limited to the allowed namespace if one is configured:
+def build_execution_task(
+    context: AnalysisContext,
+    diagnosis_context: DiagnosisContextPayload | dict[str, Any],
+    execution_payload: dict[str, Any],
+) -> str:
+    diagnosis_json = (
+        diagnosis_context.model_dump(mode="json", exclude_none=True)
+        if isinstance(diagnosis_context, BaseModel)
+        else diagnosis_context
+    )
+    return f"""Execute a Kubernetes remediation action based on this diagnosis context, limited to the allowed namespace if one is configured.
+
+Diagnosis context:
+
+```json
+{json.dumps(diagnosis_json, indent=2, default=str)}
+```
+
+Chosen action:
 
 ```json
 {json.dumps(execution_payload, indent=2, default=str)}
 ```
 
-Context:
+Workflow context:
 {context.alert_summary}
 
 Instructions:

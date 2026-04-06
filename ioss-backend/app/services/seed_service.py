@@ -5,12 +5,7 @@ from typing import Any
 
 from ioss_common.workflow import IncidentStatus
 
-from app.models import (
-    IncidentStepActorType,
-    IncidentStepKind,
-    IncidentStepState,
-    RemediationStatus,
-)
+from app.models import IncidentStepActorType, IncidentStepKind, IncidentStepState
 from app.repositories.incident_step_attempts import (
     delete_incident_step_attempts,
     put_incident_step_attempt_items,
@@ -117,14 +112,12 @@ def _analysis_input(alert_name: str, severity: str) -> dict[str, Any]:
     }
 
 
-def _execution_input(plan_payload: dict[str, Any], workflow_cycle_count: int) -> dict[str, Any]:
+def _execution_input(
+    diagnosis_context: dict[str, Any], workflow_cycle_count: int
+) -> dict[str, Any]:
     return {
         "status": IncidentStatus.EXECUTING.value,
-        "analysis": {
-            "summary": plan_payload["summary"],
-            "decision": "execute",
-            "remediation_plan": plan_payload,
-        },
+        "diagnosis_context": diagnosis_context,
         "workflow_cycle_count": workflow_cycle_count,
     }
 
@@ -236,24 +229,46 @@ def _history_step(
     }
 
 
-def _plan_payload(app: str) -> dict[str, Any]:
+def _diagnosis_context(app: str, namespace: str) -> dict[str, Any]:
     return {
-        "summary": f"Restart the {app} deployment",
-        "justification": f"Recent signals suggest {app} needs a restart.",
-        "risk_summary": "A brief restart may cause short disruption.",
-        "consequence_if_rejected": "Incident will remain unresolved and require escalation.",
-        "execution_payload": {
-            "action_type": "restart_deployment",
-            "params": {"deployment_name": app, "namespace": "default"},
+        "schema_version": "1",
+        "incident_summary": f"{app} is degraded and likely needs Kubernetes remediation",
+        "scope": {
+            "cluster": "dev",
+            "namespace": namespace,
+            "service": app,
+            "workload_kind": "Deployment",
+            "workload_name": app,
+        },
+        "hypothesis": {
+            "category": "crash_loop",
+            "statement": f"The {app} deployment is unhealthy due to one or more crashing pods.",
+            "confidence": "high",
+        },
+        "evidence": [
+            {"source": "metrics", "summary": f"{app} shows elevated error rate."},
+            {"source": "kubernetes", "summary": f"{app} has unavailable replicas."},
+        ],
+        "candidate_targets": {
+            "deployment_name": app,
+            "pod_names": [f"{app}-{uuid.uuid4().hex[:5]}"],
+            "node_names": [],
         },
     }
 
 
-def _profile_pending_approval(
+def _profile_analyzing(
     created_at: datetime,
 ) -> tuple[dict[str, Any], list[dict], list[dict]]:
-    incident = _base_incident(IncidentStatus.PENDING_APPROVAL, created_at)
-    plan_payload = _plan_payload(incident["grafana_metadata"]["labels"]["app"])
+    incident = _base_incident(IncidentStatus.ANALYZING, created_at)
+    return incident, [], []
+
+
+def _profile_executing(created_at: datetime) -> tuple[dict[str, Any], list[dict], list[dict]]:
+    incident = _base_incident(IncidentStatus.EXECUTING, created_at)
+    app = incident["grafana_metadata"]["labels"]["app"]
+    namespace = incident["grafana_metadata"]["labels"]["namespace"]
+    diagnosis_context = _diagnosis_context(app, namespace)
     steps: list[dict[str, Any]] = []
     attempts: list[dict[str, Any]] = []
     analysis_step, analysis_attempts = _runnable_step(
@@ -263,66 +278,26 @@ def _profile_pending_approval(
         input_payload=_analysis_input(incident["alert_name"], incident["severity"]),
         state=IncidentStepState.COMPLETED,
         result_payload={
-            "summary": plan_payload["summary"],
+            "summary": diagnosis_context["incident_summary"],
             "decision": "execute",
-            "remediation_plan": plan_payload,
+            "diagnosis_context": diagnosis_context,
         },
     )
     steps.append(analysis_step)
     attempts.extend(analysis_attempts)
-    plan_step = _history_step(
-        incident_id=incident["incident_id"],
-        created_at=created_at + timedelta(minutes=3),
-        kind=IncidentStepKind.REMEDIATION_PLAN,
-        actor_type=IncidentStepActorType.AGENT,
-        payload=plan_payload,
-    )
-    steps.append(plan_step)
-    incident["remediation"] = {
-        "plan_step_id": plan_step["step_id"],
-        "status": RemediationStatus.PROPOSED.value,
-        "approved_at": None,
-        "approved_by": None,
-        "rejected_at": None,
-        "rejected_by": None,
-        "rejection_reason": None,
-        "execution_step_id": None,
-        "failure_reason": None,
-    }
-    incident["last_step_summary"] = plan_payload["summary"]
-    return incident, steps, attempts
-
-
-def _profile_executing(created_at: datetime) -> tuple[dict[str, Any], list[dict], list[dict]]:
-    incident, steps, attempts = _profile_pending_approval(created_at)
-    incident["status"] = IncidentStatus.EXECUTING.value
-    incident["updated_at"] = _iso(created_at + timedelta(minutes=8))
-    plan_step = next(
-        step for step in steps if step["kind"] == IncidentStepKind.REMEDIATION_PLAN.value
-    )
-    approval_step = _history_step(
-        incident_id=incident["incident_id"],
-        created_at=created_at + timedelta(minutes=4),
-        kind=IncidentStepKind.APPROVAL,
-        actor_type=IncidentStepActorType.HUMAN,
-        payload={"decision": "approved", "plan_step_id": plan_step["step_id"]},
-    )
-    steps.append(approval_step)
     execution_step, execution_attempts = _runnable_step(
         incident_id=incident["incident_id"],
         created_at=created_at + timedelta(minutes=5),
         kind=IncidentStepKind.EXECUTION,
-        input_payload=_execution_input(plan_step["payload"], incident["workflow_cycle_count"]),
+        input_payload=_execution_input(diagnosis_context, incident["workflow_cycle_count"]),
         state=IncidentStepState.IN_PROGRESS,
         result_payload=None,
         attempt_count=1,
     )
     steps.append(execution_step)
     attempts.extend(execution_attempts)
-    incident["remediation"]["status"] = RemediationStatus.DISPATCHED.value
-    incident["remediation"]["approved_at"] = _iso(created_at + timedelta(minutes=4))
-    incident["remediation"]["approved_by"] = "seed-operator@example.com"
-    incident["remediation"]["execution_step_id"] = execution_step["step_id"]
+    incident["updated_at"] = _iso(created_at + timedelta(minutes=8))
+    incident["last_step_summary"] = diagnosis_context["incident_summary"]
     return incident, steps, attempts
 
 
@@ -330,9 +305,6 @@ def _profile_resolved(created_at: datetime) -> tuple[dict[str, Any], list[dict],
     incident, steps, attempts = _profile_executing(created_at)
     incident["status"] = IncidentStatus.RESOLVED.value
     incident["resolution_summary"] = "Synthetic incident resolved after restart."
-    plan_step = next(
-        step for step in steps if step["kind"] == IncidentStepKind.REMEDIATION_PLAN.value
-    )
     execution_step = next(
         step for step in steps if step["kind"] == IncidentStepKind.EXECUTION.value
     )
@@ -348,49 +320,29 @@ def _profile_resolved(created_at: datetime) -> tuple[dict[str, Any], list[dict],
     )
     steps.append(verification_step)
     attempts.extend(verification_attempts)
-    incident["last_step_summary"] = plan_step["payload"]["summary"]
+    incident["last_step_summary"] = "Execution completed and service recovered."
     return incident, steps, attempts
 
 
 def _profile_rejected(created_at: datetime) -> tuple[dict[str, Any], list[dict], list[dict]]:
-    incident, steps, attempts = _profile_pending_approval(created_at)
+    incident, steps, attempts = _profile_executing(created_at)
     incident["status"] = IncidentStatus.ESCALATED.value
     incident["updated_at"] = _iso(created_at + timedelta(minutes=6))
-    plan_step = next(
-        step for step in steps if step["kind"] == IncidentStepKind.REMEDIATION_PLAN.value
-    )
     steps.append(
         _history_step(
             incident_id=incident["incident_id"],
             created_at=created_at + timedelta(minutes=4),
-            kind=IncidentStepKind.APPROVAL,
-            actor_type=IncidentStepActorType.HUMAN,
-            payload={
-                "decision": "rejected",
-                "plan_step_id": plan_step["step_id"],
-                "reason": "Requires manual review",
-            },
-        )
-    )
-    steps.append(
-        _history_step(
-            incident_id=incident["incident_id"],
-            created_at=created_at + timedelta(minutes=5),
             kind=IncidentStepKind.ESCALATION,
             actor_type=IncidentStepActorType.SYSTEM,
             payload={
-                "reason": "remediation_rejected",
-                "plan_step_id": plan_step["step_id"],
-                "rejection_reason": "Requires manual review",
+                "reason": "automation_escalated",
+                "detail": "Requires manual review",
             },
         )
     )
-    incident["remediation"]["status"] = RemediationStatus.REJECTED.value
-    incident["remediation"]["rejected_at"] = _iso(created_at + timedelta(minutes=4))
-    incident["remediation"]["rejected_by"] = "seed-operator@example.com"
-    incident["remediation"]["rejection_reason"] = "Requires manual review"
+    incident["remediation"] = None
     incident["last_error"] = "Requires manual review"
-    incident["last_step_summary"] = "Remediation rejected and escalated."
+    incident["last_step_summary"] = "Automation escalated for manual review."
     return incident, steps, attempts
 
 
@@ -426,7 +378,7 @@ def _profile_retrying(created_at: datetime) -> tuple[dict[str, Any], list[dict],
 
 
 PROFILE_BUILDERS = [
-    _profile_pending_approval,
+    _profile_analyzing,
     _profile_executing,
     _profile_resolved,
     _profile_rejected,

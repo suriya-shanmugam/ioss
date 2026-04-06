@@ -341,6 +341,83 @@ def test_get_incident_detail_fetches_attempts_once_per_incident(monkeypatch):
     list_attempts.assert_called_once_with("inc-123")
 
 
+def test_get_incident_detail_surfaces_diagnosis_context_from_steps(monkeypatch):
+    table = Mock()
+    table.get_item.return_value = {
+        "Item": {
+            "incident_id": "inc-123",
+            "status": "executing",
+            "created_at": "2026-04-03T18:00:00Z",
+            "alert_name": "HighCPUUsage",
+            "severity": "critical",
+            "grafana_metadata": {"labels": {}, "annotations": {}},
+            "workflow_cycle_count": 1,
+            "insights": [],
+            "actions": [],
+            "resolution_summary": "",
+        }
+    }
+    monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
+    monkeypatch.setattr(
+        incident_repo,
+        "list_incident_steps",
+        Mock(
+            return_value=[
+                IncidentStep(
+                    step_id="step-analysis",
+                    incident_id="inc-123",
+                    state=IncidentStepState.COMPLETED,
+                    attempt=1,
+                    max_attempts=3,
+                    input_payload={"status": "analyzing", "alert": {"receiver": "grafana"}},
+                    result_payload={
+                        "summary": "api degraded",
+                        "decision": "execute",
+                        "diagnosis_context": {
+                            "schema_version": "1",
+                            "incident_summary": "api degraded",
+                            "scope": {
+                                "namespace": "default",
+                                "workload_kind": "Deployment",
+                                "workload_name": "api",
+                            },
+                            "hypothesis": {
+                                "category": "crash_loop",
+                                "statement": "api pods are crashing",
+                                "confidence": "high",
+                            },
+                            "evidence": [
+                                {
+                                    "source": "kubernetes",
+                                    "summary": "deployment has unavailable replicas",
+                                }
+                            ],
+                            "candidate_targets": {
+                                "deployment_name": "api",
+                                "pod_names": ["api-123"],
+                                "node_names": [],
+                            },
+                        },
+                    },
+                    created_at="2026-04-03T18:00:00Z",
+                )
+            ]
+        ),
+    )
+    monkeypatch.setattr(
+        incident_repo,
+        "list_incident_step_attempts_for_incident",
+        Mock(return_value=[]),
+    )
+
+    detail = incident_repo.get_incident_detail("inc-123")
+
+    assert detail is not None
+    assert detail.diagnosis_context is not None
+    assert detail.diagnosis_context.incident_summary == "api degraded"
+    assert detail.diagnosis_context.scope.workload_name == "api"
+
+
 def test_acquire_incident_email_notification_lease_returns_false_on_conditional_failure(
     monkeypatch,
 ):
