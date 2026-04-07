@@ -33,7 +33,6 @@ SAMPLE_ALERT = {
 }
 
 SAMPLE_DIAGNOSIS_CONTEXT = {
-    "schema_version": "1",
     "incident_summary": "api deployment is degraded because one pod is crash looping",
     "scope": {
         "cluster": "dev",

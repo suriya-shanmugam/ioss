@@ -2,10 +2,13 @@ import logging
 
 from ioss_common.sqs import get_sqs_client
 from ioss_common.workflow import AgentWorkMessage, IncidentStatus, StepInputPayload
+from opentelemetry import trace
+from opentelemetry.propagate import inject
 
 from app.config import settings
 
 logger = logging.getLogger(__name__)
+tracer = trace.get_tracer(__name__)
 
 
 def enqueue_agent_work(
@@ -38,10 +41,24 @@ def enqueue_agent_work(
         dispatch_id,
         message_body,
     )
-    response = get_sqs_client(config=config).send_message(
-        QueueUrl=config.SQS_AGENT_WORK_QUEUE_URL,
-        MessageBody=message_body,
-    )
+
+    message_attributes = {}
+    with tracer.start_as_current_span("enqueue_agent_work") as span:
+        span.set_attribute("incident.id", incident_id)
+        span.set_attribute("incident.step_id", step_id)
+        span.set_attribute("incident.status", status.value)
+
+        # Inject trace context into message attributes
+        inject(message_attributes)
+        sqs_message_attributes = {
+            k: {"DataType": "String", "StringValue": v} for k, v in message_attributes.items()
+        }
+
+        response = get_sqs_client(config=config).send_message(
+            QueueUrl=config.SQS_AGENT_WORK_QUEUE_URL,
+            MessageBody=message_body,
+            MessageAttributes=sqs_message_attributes,
+        )
     logger.info(
         "Enqueued agent work incident_id=%s step_id=%s status=%s attempt=%s dispatch_id=%s "
         "sqs_message_id=%s",

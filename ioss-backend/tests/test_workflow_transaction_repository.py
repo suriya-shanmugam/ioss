@@ -23,6 +23,7 @@ def test_mark_step_and_attempt_dispatched_writes_transaction(monkeypatch):
     transact = Mock(return_value=True)
     monkeypatch.setattr(workflow_transaction_repository, "_transact_write_items", transact)
     monkeypatch.setattr(workflow_transaction_repository, "_now_iso", Mock(return_value="now"))
+    monkeypatch.setattr(workflow_transaction_repository, "inject", Mock())
 
     updated = workflow_transaction_repository.mark_step_and_attempt_dispatched(
         _step(),
@@ -44,6 +45,8 @@ def test_mark_step_and_attempt_dispatched_writes_transaction(monkeypatch):
         == "#attempt = :attempt AND (#state = :expected_state_0)"
     )
     assert items[1]["Put"]["TableName"] == "IncidentStepAttempts"
+    put_item = items[1]["Put"]["Item"]
+    assert "trace_context" in put_item
 
 
 def test_build_mark_step_and_attempt_completed_transact_items(monkeypatch):

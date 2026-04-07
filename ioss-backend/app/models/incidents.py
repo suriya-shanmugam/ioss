@@ -22,6 +22,7 @@ class IncidentSummary(BaseModel):
     status: IncidentStatus
     alert_name: str
     severity: str
+    trace_id: str = ""
     grafana_metadata: dict[str, Any]
     workflow_cycle_count: int = 1
     last_step_summary: str | None = None
@@ -84,6 +85,7 @@ class IncidentDetail(BaseModel):
     status: IncidentStatus
     alert_name: str
     severity: str
+    trace_id: str = ""
     grafana_metadata: dict[str, Any]
     workflow_cycle_count: int = 1
     last_step_summary: str | None = None

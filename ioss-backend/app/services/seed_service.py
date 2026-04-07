@@ -231,7 +231,6 @@ def _history_step(
 
 def _diagnosis_context(app: str, namespace: str) -> dict[str, Any]:
     return {
-        "schema_version": "1",
         "incident_summary": f"{app} is degraded and likely needs Kubernetes remediation",
         "scope": {
             "cluster": "dev",

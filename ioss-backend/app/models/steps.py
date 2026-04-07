@@ -56,6 +56,7 @@ class IncidentStep(BaseModel):
     kind: IncidentStepKind = IncidentStepKind.ANALYSIS
     actor_type: IncidentStepActorType = IncidentStepActorType.AGENT
     state: IncidentStepState
+    trace_context: dict[str, str] = Field(default_factory=dict)
     attempt: int | None = None
     max_attempts: int | None = None
     next_run_at: str | None = None
@@ -121,6 +122,7 @@ class IncidentStepAttempt(BaseModel):
     dispatch_id: str
     workflow_status: IncidentStatus
     step_state: IncidentStepState
+    trace_context: dict[str, str] = Field(default_factory=dict)
     result_status: AgentResultStatus | None = None
     input_payload: StepInputPayload
     result_payload: StepResultPayload | None = None

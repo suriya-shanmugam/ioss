@@ -29,7 +29,7 @@ from ioss_common.workflow import (
 from logger import api_logger
 from retryability import NonRetryableWorkflowError, is_retryable_error
 
-_WORKFLOW_DIR = Path(__file__).resolve().parents[1] / "ioss-agent-workflow"
+_WORKFLOW_DIR = Path(__file__).resolve().parent / "ioss-agent-workflow"
 
 
 def _run_remediation_workflow(*, diagnosis_context: dict[str, object]) -> dict[str, object]:

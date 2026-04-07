@@ -6,7 +6,12 @@ from config import get_config
 from ioss_common.sqs import get_sqs_client
 from ioss_common.workflow import AgentWorkMessage
 from logger import setup_logging, worker_logger
+from opentelemetry import trace
+from opentelemetry.propagate import extract, inject
+from tracing import setup_tracing
 from worker_service import build_failed_result, process_work_message
+
+tracer = trace.get_tracer(__name__)
 
 
 def _log_message_received(message: dict) -> None:
@@ -41,10 +46,20 @@ def _publish_result_message(sqs_client, config, result) -> None:
         result.result_status.value,
         message_body,
     )
-    response = sqs_client.send_message(
-        QueueUrl=config.sqs_agent_results_queue_url,
-        MessageBody=message_body,
-    )
+
+    message_attributes = {}
+    with tracer.start_as_current_span("_publish_result_message"):
+        inject(message_attributes)
+        sqs_message_attributes = {
+            k: {"DataType": "String", "StringValue": v} for k, v in message_attributes.items()
+        }
+
+        response = sqs_client.send_message(
+            QueueUrl=config.sqs_agent_results_queue_url,
+            MessageBody=message_body,
+            MessageAttributes=sqs_message_attributes,
+        )
+
     worker_logger.info(
         "Published agent result incident_id=%s step_id=%s result_status=%s sqs_message_id=%s",
         result.incident_id,
@@ -71,98 +86,40 @@ def process_available_messages_once(sqs_client, config) -> int:
         MaxNumberOfMessages=1,
         WaitTimeSeconds=config.sqs_wait_time_seconds,
         VisibilityTimeout=config.sqs_visibility_timeout_seconds,
+        MessageAttributeNames=["All"],
     )
     messages = response.get("Messages", [])
 
     for message in messages:
         _log_message_received(message)
-        work_message = None
-        result = None
-        try:
-            work_message = AgentWorkMessage.model_validate_json(message["Body"])
-            _log_work_message_parsed(work_message)
-            worker_logger.info(
-                "Processing agent work message incident_id=%s step_id=%s status=%s attempt=%s "
-                "dispatch_id=%s",
-                work_message.incident_id,
-                work_message.step_id,
-                work_message.status.value,
-                work_message.attempt,
-                work_message.dispatch_id,
-            )
-            result = asyncio.run(process_work_message(work_message))
-            worker_logger.info(
-                "Processed agent work message incident_id=%s step_id=%s status=%s attempt=%s "
-                "dispatch_id=%s result_status=%s",
-                result.incident_id,
-                result.step_id,
-                result.status.value,
-                result.attempt,
-                result.dispatch_id,
-                result.result_status.value,
-            )
-        except Exception as exc:
-            if work_message is None:
-                worker_logger.exception(
-                    "Failed to parse or prepare agent work message receipt_handle=%s body=%s",
-                    message["ReceiptHandle"],
-                    message["Body"],
-                )
-            else:
-                worker_logger.exception(
-                    "Queue worker failed after parsing work message incident_id=%s step_id=%s "
-                    "status=%s attempt=%s dispatch_id=%s",
-                    work_message.incident_id,
-                    work_message.step_id,
-                    work_message.status.value,
-                    work_message.attempt,
-                    work_message.dispatch_id,
-                )
-                result = build_failed_result(
-                    work_message,
-                    worker_id="queue-worker",
-                    started_at=None,
-                    exc=exc,
-                )
-                worker_logger.info(
-                    "Built fallback failed agent result incident_id=%s step_id=%s status=%s "
-                    "attempt=%s dispatch_id=%s retryable=%s error_message=%s",
-                    result.incident_id,
-                    result.step_id,
-                    result.status.value,
-                    result.attempt,
-                    result.dispatch_id,
-                    bool(result.error_payload and result.error_payload.retryable),
-                    result.error_payload.message if result.error_payload else "",
-                )
 
-        try:
-            if result is not None:
-                _publish_result_message(sqs_client, config, result)
-            elif work_message is None:
-                worker_logger.warning(
-                    "Dropping invalid agent work message after parse failure receipt_handle=%s",
-                    message["ReceiptHandle"],
-                )
-            else:
-                worker_logger.error(
-                    "No result available for parsed work message incident_id=%s step_id=%s "
-                    "status=%s attempt=%s dispatch_id=%s",
+        # Extract trace context
+        message_attributes = message.get("MessageAttributes", {})
+        extracted_attributes = {
+            k: v["StringValue"]
+            for k, v in message_attributes.items()
+            if v.get("DataType") == "String"
+        }
+        context = extract(extracted_attributes)
+
+        with tracer.start_as_current_span("process_sqs_message", context=context):
+            work_message = None
+            result = None
+            try:
+                work_message = AgentWorkMessage.model_validate_json(message["Body"])
+                _log_work_message_parsed(work_message)
+                worker_logger.info(
+                    "Processing agent work message incident_id=%s step_id=%s status=%s attempt=%s "
+                    "dispatch_id=%s",
                     work_message.incident_id,
                     work_message.step_id,
                     work_message.status.value,
                     work_message.attempt,
                     work_message.dispatch_id,
                 )
-        except Exception:
-            if result is None:
-                worker_logger.exception(
-                    "Failed after processing work message with no result to publish receipt_handle=%s",
-                    message["ReceiptHandle"],
-                )
-            else:
-                worker_logger.exception(
-                    "Failed to publish agent result incident_id=%s step_id=%s status=%s attempt=%s "
+                result = asyncio.run(process_work_message(work_message))
+                worker_logger.info(
+                    "Processed agent work message incident_id=%s step_id=%s status=%s attempt=%s "
                     "dispatch_id=%s result_status=%s",
                     result.incident_id,
                     result.step_id,
@@ -171,14 +128,84 @@ def process_available_messages_once(sqs_client, config) -> int:
                     result.dispatch_id,
                     result.result_status.value,
                 )
-        finally:
+            except Exception as exc:
+                if work_message is None:
+                    worker_logger.exception(
+                        "Failed to parse or prepare agent work message receipt_handle=%s body=%s",
+                        message["ReceiptHandle"],
+                        message["Body"],
+                    )
+                else:
+                    worker_logger.exception(
+                        "Queue worker failed after parsing work message incident_id=%s step_id=%s "
+                        "status=%s attempt=%s dispatch_id=%s",
+                        work_message.incident_id,
+                        work_message.step_id,
+                        work_message.status.value,
+                        work_message.attempt,
+                        work_message.dispatch_id,
+                    )
+                    result = build_failed_result(
+                        work_message,
+                        worker_id="queue-worker",
+                        started_at=None,
+                        exc=exc,
+                    )
+                    worker_logger.info(
+                        "Built fallback failed agent result incident_id=%s step_id=%s status=%s "
+                        "attempt=%s dispatch_id=%s retryable=%s error_message=%s",
+                        result.incident_id,
+                        result.step_id,
+                        result.status.value,
+                        result.attempt,
+                        result.dispatch_id,
+                        bool(result.error_payload and result.error_payload.retryable),
+                        result.error_payload.message if result.error_payload else "",
+                    )
+
             try:
-                _delete_work_message(sqs_client, config, message)
+                if result is not None:
+                    _publish_result_message(sqs_client, config, result)
+                elif work_message is None:
+                    worker_logger.warning(
+                        "Dropping invalid agent work message after parse failure receipt_handle=%s",
+                        message["ReceiptHandle"],
+                    )
+                else:
+                    worker_logger.error(
+                        "No result available for parsed work message incident_id=%s step_id=%s "
+                        "status=%s attempt=%s dispatch_id=%s",
+                        work_message.incident_id,
+                        work_message.step_id,
+                        work_message.status.value,
+                        work_message.attempt,
+                        work_message.dispatch_id,
+                    )
             except Exception:
-                worker_logger.exception(
-                    "Failed to delete agent work SQS message receipt_handle=%s",
-                    message["ReceiptHandle"],
-                )
+                if result is None:
+                    worker_logger.exception(
+                        "Failed after processing work message with no result to publish receipt_handle=%s",
+                        message["ReceiptHandle"],
+                    )
+                else:
+                    worker_logger.exception(
+                        "Failed to publish agent result incident_id=%s step_id=%s status=%s attempt=%s "
+                        "dispatch_id=%s result_status=%s",
+                        result.incident_id,
+                        result.step_id,
+                        result.status.value,
+                        result.attempt,
+                        result.dispatch_id,
+                        result.result_status.value,
+                    )
+            finally:
+                try:
+                    _delete_work_message(sqs_client, config, message)
+                except Exception:
+                    worker_logger.exception(
+                        "Failed to delete agent work SQS message receipt_handle=%s",
+                        message["ReceiptHandle"],
+                    )
 
     return len(messages)
 
@@ -189,6 +216,7 @@ def run_worker() -> None:
         raise RuntimeError("SQS agent work/results queue URLs must be configured")
 
     setup_logging(config.log_level)
+    setup_tracing()
     sqs_client = get_sqs_client(config=config)
     worker_logger.info("[IOSS Agent Queue Worker] Starting SQS poll loop")
 

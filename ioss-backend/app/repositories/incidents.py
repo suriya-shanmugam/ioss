@@ -9,6 +9,7 @@ from typing import Any
 from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 from ioss_common.workflow import IncidentStatus
+from opentelemetry import trace
 
 from app.db.dynamo import get_incidents_table
 from app.models import (
@@ -23,8 +24,10 @@ from app.models import (
 from app.repositories.incident_step_attempts import list_incident_step_attempts_for_incident
 from app.repositories.incident_steps import list_incident_steps
 from app.services.incident_lifecycle_state_machine import is_active_incident_status
+from app.tracing_utils import traced
 
 logger = logging.getLogger(__name__)
+tracer = trace.get_tracer(__name__)
 DEDUP_CREATED_AT_WINDOW_SECONDS = 300
 
 
@@ -62,41 +65,60 @@ def _parse_iso8601(value: str | None) -> datetime | None:
 
 
 def create_incident_in_db(webhook: GrafanaWebhook) -> str:
-    try:
-        incidents_table = get_incidents_table()
-        if not webhook.alerts:
-            raise ValueError("Grafana webhook must include at least one alert")
-        main_alert = webhook.alerts[0]
-        incident_id = f"inc-{str(uuid.uuid4())[:8]}"
+    with tracer.start_as_current_span(
+        "create_incident_in_db",
+        attributes={
+            "grafana.receiver": webhook.receiver,
+            "grafana.alert_count": len(webhook.alerts),
+        },
+    ) as span:
+        try:
+            incidents_table = get_incidents_table()
+            if not webhook.alerts:
+                raise ValueError("Grafana webhook must include at least one alert")
+            main_alert = webhook.alerts[0]
+            incident_id = f"inc-{str(uuid.uuid4())[:8]}"
 
-        item = {
-            "incident_id": incident_id,
-            "created_at": main_alert.startsAt,
-            "status": IncidentStatus.NEW.value,
-            "alert_name": main_alert.labels.alertname,
-            "severity": main_alert.labels.severity,
-            "grafana_metadata": {
-                "fingerprint": main_alert.fingerprint,
-                "labels": main_alert.labels.model_dump(),
-                "annotations": main_alert.annotations.model_dump(),
-            },
-            "workflow_cycle_count": 1,
-            "last_step_summary": "",
-            "last_error": "",
-            "insights": [],
-            "actions": [],
-            "resolution_summary": "",
-            "remediation": None,
-        }
+            current_span = trace.get_current_span()
+            trace_id = (
+                format(current_span.get_span_context().trace_id, "032x")
+                if current_span and current_span.get_span_context().is_valid
+                else "00000000000000000000000000000000"
+            )
 
-        incidents_table.put_item(Item=item)
-        logger.info(
-            "Created incident incident_id=%s status=%s", incident_id, IncidentStatus.NEW.value
-        )
-        return incident_id
-    except Exception as exc:
-        logger.exception("Failed to create incident error=%s", exc)
-        raise
+            span.set_attribute("incident.id", incident_id)
+            span.set_attribute("incident.alert_name", main_alert.labels.alertname)
+            span.set_attribute("incident.severity", main_alert.labels.severity)
+
+            item = {
+                "incident_id": incident_id,
+                "created_at": main_alert.startsAt,
+                "status": IncidentStatus.NEW.value,
+                "alert_name": main_alert.labels.alertname,
+                "severity": main_alert.labels.severity,
+                "trace_id": trace_id,
+                "grafana_metadata": {
+                    "fingerprint": main_alert.fingerprint,
+                    "labels": main_alert.labels.model_dump(),
+                    "annotations": main_alert.annotations.model_dump(),
+                },
+                "workflow_cycle_count": 1,
+                "last_step_summary": "",
+                "last_error": "",
+                "insights": [],
+                "actions": [],
+                "resolution_summary": "",
+                "remediation": None,
+            }
+
+            incidents_table.put_item(Item=item)
+            logger.info(
+                "Created incident incident_id=%s status=%s", incident_id, IncidentStatus.NEW.value
+            )
+            return incident_id
+        except Exception as exc:
+            logger.exception("Failed to create incident error=%s", exc)
+            raise
 
 
 def put_incident_item(item: dict[str, Any]) -> None:
@@ -137,12 +159,22 @@ def _extract_diagnosis_context(steps) -> dict[str, Any] | None:
     return None
 
 
+@traced(
+    "find_active_incident_by_fingerprint",
+    attrs={
+        "fingerprint": ("incident.has_fingerprint", bool),
+        "incoming_created_at": ("incident.has_created_at", bool),
+    },
+    result_attrs=lambda incident: {"incident.id": incident.incident_id} if incident else {},
+)
 def find_active_incident_by_fingerprint(
     fingerprint: str | None, incoming_created_at: str | None
 ) -> IncidentSummary | None:
     if not fingerprint or not incoming_created_at:
         return None
 
+    current_span = trace.get_current_span()
+    current_span.set_attribute("incident.fingerprint", fingerprint)
     incidents_table = get_incidents_table()
     response = incidents_table.scan(
         FilterExpression=Attr("grafana_metadata.fingerprint").eq(fingerprint)
@@ -151,6 +183,7 @@ def find_active_incident_by_fingerprint(
         )
     )
     items = response.get("Items", [])
+    current_span.set_attribute("incident.candidate_count", len(items))
     if not items:
         return None
 
@@ -169,17 +202,28 @@ def find_active_incident_by_fingerprint(
         if created_at_gap_seconds <= DEDUP_CREATED_AT_WINDOW_SECONDS:
             matching_items.append(item)
 
+    current_span.set_attribute("incident.dedup_match_count", len(matching_items))
     if not matching_items:
         return None
 
-    return _validate_incident_summary(
+    incident = _validate_incident_summary(
         max(
             matching_items,
             key=lambda item: item.get("updated_at") or item.get("created_at") or "",
         )
     )
+    return incident
 
 
+@traced(
+    "update_incident_analysis",
+    attrs={
+        "incident_id": "incident.id",
+        "new_insights": ("incident.insight_count", len),
+        "new_actions": ("incident.action_count", len),
+        "final_status": ("incident.status_target", lambda status: status.value),
+    },
+)
 def update_incident_analysis(
     incident_id: str,
     new_insights: Sequence[InsightItem | dict[str, Any]],
@@ -210,7 +254,9 @@ def update_incident_analysis(
             ReturnValues="UPDATED_NEW",
         )
         logger.info(
-            "Updated incident analysis incident_id=%s final_status=%s", incident_id, final_status
+            "Updated incident analysis incident_id=%s final_status=%s",
+            incident_id,
+            final_status,
         )
         return response
     except Exception as exc:
@@ -220,6 +266,18 @@ def update_incident_analysis(
         raise
 
 
+@traced(
+    "update_incident_status",
+    attrs={
+        "incident_id": "incident.id",
+        "status": (
+            "incident.status_target",
+            lambda status: status.value if status is not None else "",
+        ),
+        "resolution_summary": ("incident.has_resolution_summary", lambda value: value is not None),
+        "last_error": ("incident.has_last_error", lambda value: value is not None),
+    },
+)
 def update_incident_status(
     incident_id: str,
     *,
@@ -364,13 +422,25 @@ def release_incident_email_notification_lease(incident_id: str, lease_owner: str
             raise
 
 
+@traced(
+    "list_incidents",
+    attrs={
+        "status": ("incident.filter_status", lambda value: value or ""),
+        "limit": "incident.limit",
+        "next_token": ("incident.has_next_token", bool),
+    },
+    result_attrs=lambda result: {
+        "incident.result_count": len(result.items),
+        "incident.has_more_results": bool(result.next_token),
+    },
+)
 def list_incidents(
     status: str | None = None, limit: int = 10, next_token: str | None = None
 ) -> IncidentListResponse:
     scan_params: dict[str, Any] = {
         "Limit": limit,
         "ProjectionExpression": (
-            "incident_id, created_at, updated_at, #s, alert_name, severity, workflow_cycle_count, "
+            "incident_id, created_at, updated_at, #s, alert_name, severity, trace_id, workflow_cycle_count, "
             "grafana_metadata, last_step_summary, last_error"
         ),
         "ExpressionAttributeNames": {"#s": "status"},
@@ -395,7 +465,6 @@ def list_incidents(
 
         items = [_validate_incident_summary(item) for item in response.get("Items", [])]
         last_key = response.get("LastEvaluatedKey", None)
-
         return IncidentListResponse(items=items, next_token=encode_token(last_key))
 
     except Exception as exc:
@@ -403,6 +472,15 @@ def list_incidents(
         raise
 
 
+@traced(
+    "get_incident_detail",
+    attrs={"incident_id": "incident.id"},
+    result_attrs=lambda result: {
+        "incident.found": result is not None,
+        "incident.status": result.status.value if result is not None else "",
+        "incident.step_count": len(result.steps) if result is not None else 0,
+    },
+)
 def get_incident_detail(incident_id: str) -> IncidentDetail | None:
     try:
         incidents_table = get_incidents_table()
@@ -411,13 +489,16 @@ def get_incident_detail(incident_id: str) -> IncidentDetail | None:
         if item:
             steps = list_incident_steps(incident_id)
             attempts_by_step_id: dict[str, list] = {}
-            for attempt in list_incident_step_attempts_for_incident(incident_id):
+            attempts = list_incident_step_attempts_for_incident(incident_id)
+            for attempt in attempts:
                 attempts_by_step_id.setdefault(attempt.step_id, []).append(attempt)
             for step in steps:
                 step.attempts = attempts_by_step_id.get(step.step_id, [])
             item["diagnosis_context"] = _extract_diagnosis_context(steps)
             item["steps"] = [step.model_dump(mode="json") for step in steps]
-            return IncidentDetail.model_validate(item)
+            incident = IncidentDetail.model_validate(item)
+            trace.get_current_span().set_attribute("incident.attempt_count", len(attempts))
+            return incident
         return None
     except Exception as exc:
         logger.exception("Failed to get incident detail incident_id=%s error=%s", incident_id, exc)

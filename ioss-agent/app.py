@@ -41,6 +41,8 @@ from models import AnalysisContext
 
 # Main app logger
 logger = get_logger("ioss.app", "api")
+MCP_DISCOVERY_MAX_ATTEMPTS = 3
+MCP_DISCOVERY_BACKOFF_SECONDS = (0.5, 1.0, 2.0)
 
 
 def _unwrap_mcp_error(exc: BaseException) -> str:
@@ -57,6 +59,40 @@ async def _connect_single_server(name: str, url: str) -> list:
     return await client.get_tools()
 
 
+async def _connect_single_server_with_retry(name: str, url: str) -> list:
+    """Connect to a single MCP server and retry transient discovery failures with backoff."""
+    last_exc: BaseException | None = None
+
+    for attempt in range(1, MCP_DISCOVERY_MAX_ATTEMPTS + 1):
+        try:
+            if attempt > 1:
+                logger.info(
+                    "Retrying MCP tool discovery server=%s attempt=%s/%s",
+                    name,
+                    attempt,
+                    MCP_DISCOVERY_MAX_ATTEMPTS,
+                )
+            return await _connect_single_server(name, url)
+        except BaseException as exc:
+            last_exc = exc
+            cause = _unwrap_mcp_error(exc)
+            logger.warning(
+                "MCP tool discovery failed server=%s attempt=%s/%s error=%s",
+                name,
+                attempt,
+                MCP_DISCOVERY_MAX_ATTEMPTS,
+                cause,
+            )
+            if attempt == MCP_DISCOVERY_MAX_ATTEMPTS:
+                raise
+
+            backoff_index = min(attempt - 1, len(MCP_DISCOVERY_BACKOFF_SECONDS) - 1)
+            await asyncio.sleep(MCP_DISCOVERY_BACKOFF_SECONDS[backoff_index])
+
+    assert last_exc is not None
+    raise last_exc
+
+
 async def connect_to_mcp() -> list:
     """Connect to Grafana MCP and Kubernetes MCP. Config requires both URLs; startup fails if either is missing."""
     config = get_config()
@@ -66,7 +102,9 @@ async def connect_to_mcp() -> list:
     if config.grafana.mcp_url:
         logger.info(f"Connecting to MCP Server: Grafana {config.grafana.mcp_url}")
         try:
-            grafana_tools = await _connect_single_server("grafana", config.grafana.mcp_url)
+            grafana_tools = await _connect_single_server_with_retry(
+                "grafana", config.grafana.mcp_url
+            )
             all_tools.extend(grafana_tools)
             logger.info(f"Grafana MCP: connected, {len(grafana_tools)} tools")
         except BaseExceptionGroup as e:
@@ -80,7 +118,9 @@ async def connect_to_mcp() -> list:
     if config.kubernetes.mcp_url:
         logger.info(f"Connecting to MCP Server: Kubernetes {config.kubernetes.mcp_url}")
         try:
-            k8s_tools = await _connect_single_server("kubernetes", config.kubernetes.mcp_url)
+            k8s_tools = await _connect_single_server_with_retry(
+                "kubernetes", config.kubernetes.mcp_url
+            )
             all_tools.extend(k8s_tools)
             logger.info(f"Kubernetes MCP: connected, {len(k8s_tools)} tools")
         except BaseExceptionGroup as e:

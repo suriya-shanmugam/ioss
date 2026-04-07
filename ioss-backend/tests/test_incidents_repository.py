@@ -374,7 +374,6 @@ def test_get_incident_detail_surfaces_diagnosis_context_from_steps(monkeypatch):
                         "summary": "api degraded",
                         "decision": "execute",
                         "diagnosis_context": {
-                            "schema_version": "1",
                             "incident_summary": "api degraded",
                             "scope": {
                                 "namespace": "default",
