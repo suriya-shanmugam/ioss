@@ -104,7 +104,6 @@ class DiagnosisCandidateTargetsPayload(BaseModel):
 
 
 class DiagnosisContextPayload(BaseModel):
-    schema_version: Literal["1"] = "1"
     incident_summary: str
     scope: DiagnosisScopePayload
     hypothesis: DiagnosisHypothesisPayload

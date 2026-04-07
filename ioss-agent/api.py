@@ -18,6 +18,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from logger import api_logger, setup_logging
 from nodes import stringify_ai_content
 from pydantic import BaseModel
+from tracing import setup_tracing
 
 from models import AnalysisContext
 
@@ -75,6 +76,7 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+setup_tracing(app)
 
 app.add_middleware(
     CORSMiddleware,

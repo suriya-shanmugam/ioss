@@ -63,7 +63,6 @@ def base_agent_state(sample_alert: dict) -> dict:
     s: AgentState = {
         "alert": sample_alert,
         "diagnosis_context": {
-            "schema_version": "1",
             "incident_summary": "api deployment is degraded",
             "scope": {
                 "namespace": "app",

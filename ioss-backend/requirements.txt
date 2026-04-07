@@ -4,3 +4,11 @@ boto3>=1.28.0
 pydantic>=2.0.0
 httpx>=0.25.0
 PyJWT[crypto]>=2.10.1
+
+# Tracing
+opentelemetry-api>=1.20.0
+opentelemetry-sdk>=1.20.0
+opentelemetry-exporter-otlp>=1.20.0
+opentelemetry-instrumentation-fastapi>=0.40b0
+opentelemetry-instrumentation-botocore>=0.40b0
+opentelemetry-instrumentation-httpx>=0.40b0

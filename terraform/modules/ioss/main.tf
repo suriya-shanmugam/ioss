@@ -861,6 +861,10 @@ resource "kubernetes_deployment" "backend" {
             value = var.region
           }
           env {
+            name  = "OTEL_EXPORTER_OTLP_ENDPOINT"
+            value = var.otlp_endpoint
+          }
+          env {
             name  = "HOST"
             value = "0.0.0.0"
           }
@@ -952,6 +956,10 @@ resource "kubernetes_deployment" "backend_email_worker" {
             value = var.region
           }
           env {
+            name  = "OTEL_EXPORTER_OTLP_ENDPOINT"
+            value = var.otlp_endpoint
+          }
+          env {
             name  = "EMAIL_NOTIFICATIONS_ENABLED"
             value = tostring(var.email_notifications_enabled)
           }
@@ -1035,6 +1043,10 @@ resource "kubernetes_deployment" "backend_agent_results_worker" {
             value = var.region
           }
           env {
+            name  = "OTEL_EXPORTER_OTLP_ENDPOINT"
+            value = var.otlp_endpoint
+          }
+          env {
             name  = "SQS_AGENT_WORK_QUEUE_URL"
             value = aws_sqs_queue.agent_work.id
           }
@@ -1096,6 +1108,10 @@ resource "kubernetes_deployment" "backend_agent_scheduler_worker" {
           env {
             name  = "AWS_REGION"
             value = var.region
+          }
+          env {
+            name  = "OTEL_EXPORTER_OTLP_ENDPOINT"
+            value = var.otlp_endpoint
           }
           env {
             name  = "SQS_AGENT_WORK_QUEUE_URL"
@@ -1167,6 +1183,10 @@ resource "kubernetes_deployment" "frontend" {
           env {
             name  = "VITE_API_BASE_URL"
             value = "/api"
+          }
+          env {
+            name  = "VITE_GRAFANA_BASE_URL"
+            value = var.grafana_base_url
           }
           env {
             name  = "VITE_COGNITO_REGION"

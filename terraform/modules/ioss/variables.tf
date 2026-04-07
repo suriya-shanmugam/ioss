@@ -111,3 +111,15 @@ variable "ses_from_name" {
   type        = string
   default     = "IOSS"
 }
+
+variable "otlp_endpoint" {
+  description = "Optional OTLP endpoint for OpenTelemetry tracing."
+  type        = string
+  default     = ""
+}
+
+variable "grafana_base_url" {
+  description = "Public Grafana base URL used by the frontend for Tempo trace links."
+  type        = string
+  default     = ""
+}

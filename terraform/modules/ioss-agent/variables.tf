@@ -102,3 +102,9 @@ variable "remediation_namespace" {
   type        = string
   default     = "online-boutique"
 }
+
+variable "otlp_endpoint" {
+  description = "Optional OTLP endpoint for OpenTelemetry tracing."
+  type        = string
+  default     = ""
+}

@@ -5,6 +5,7 @@ from typing import Any
 from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
 from ioss_common.workflow import AgentResultErrorPayload, StepInputPayload, StepResultPayload
+from opentelemetry.propagate import inject
 from pydantic import BaseModel
 
 from app.db.dynamo import get_incident_steps_table
@@ -54,6 +55,10 @@ def build_incident_step_item(
 ) -> dict[str, Any]:
     created_timestamp = created_at or _now_iso()
     updated_timestamp = updated_at or created_timestamp
+
+    trace_context = {}
+    inject(trace_context)
+
     return {
         "step_id": step_id,
         "incident_id": incident_id,
@@ -62,6 +67,7 @@ def build_incident_step_item(
         if isinstance(actor_type, IncidentStepActorType)
         else actor_type,
         "state": state.value if isinstance(state, IncidentStepState) else state,
+        "trace_context": trace_context,
         "attempt": (
             attempt if attempt is not None else 1 if kind in RUNNABLE_INCIDENT_STEP_KINDS else None
         ),

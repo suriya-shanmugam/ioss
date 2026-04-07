@@ -16,6 +16,7 @@ import LoadingSpinner from '../UI/LoadingSpinner'
 import ErrorMessage from '../UI/ErrorMessage'
 import { formatDate } from '../../utils/dateFormatter'
 import { useIncidentDetail } from '../../hooks/useIncidents'
+import { GRAFANA_BASE_URL } from '../../config/runtimeConfig'
 
 const formatPayload = (payload) => JSON.stringify(payload, null, 2)
 const formatLabel = (value) => value.replaceAll('_', ' ')
@@ -66,6 +67,7 @@ const IncidentDetailModal = ({ incidentId, onClose }) => {
     incident_id,
     status,
     severity,
+    trace_id,
     grafana_metadata,
     insights,
     actions,
@@ -76,6 +78,18 @@ const IncidentDetailModal = ({ incidentId, onClose }) => {
     updated_at,
   } = incident
   const { annotations, labels } = grafana_metadata
+
+  let grafanaBaseUrl = GRAFANA_BASE_URL
+  if (annotations?.dashboard) {
+    try {
+      grafanaBaseUrl = new URL(annotations.dashboard).origin
+    } catch {
+      grafanaBaseUrl = GRAFANA_BASE_URL
+    }
+  }
+  const tempoUrl = grafanaBaseUrl
+    ? `${grafanaBaseUrl}/explore?left=${encodeURIComponent(`["now-1h","now","Tempo",{"query":"${trace_id}"}]`)}`
+    : null
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
@@ -106,6 +120,19 @@ const IncidentDetailModal = ({ incidentId, onClose }) => {
                   Environment:{' '}
                   <span className="font-semibold">{labels.environment}</span>
                 </span>
+                {trace_id && tempoUrl && (
+                  <span>
+                    Trace:{' '}
+                    <a
+                      href={tempoUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-mono text-blue-600 hover:text-blue-800 hover:underline"
+                    >
+                      {trace_id}
+                    </a>
+                  </span>
+                )}
               </div>
             </div>
             <button

@@ -89,6 +89,34 @@ module "github_actions" {
 }
 
 # -----------------------------------------------------------------------------
+# CALL GRAFANA OBSERVABILITY MODULE
+# -----------------------------------------------------------------------------
+module "grafana_observability" {
+  source = "./modules/grafana_observability"
+
+  cluster_name = module.eks.cluster_name
+  namespace    = "default"
+
+  grafana_cloud_token               = var.grafana_cloud_token
+  grafana_prometheus_username       = var.grafana_prometheus_username
+  grafana_prometheus_url            = var.grafana_prometheus_url
+  grafana_loki_username             = var.grafana_loki_username
+  grafana_loki_url                  = var.grafana_loki_url
+  grafana_tempo_username            = var.grafana_tempo_username
+  grafana_otlp_url                  = var.grafana_otlp_url
+  grafana_fleet_management_username = var.grafana_fleet_management_username
+  grafana_fleet_management_url      = var.grafana_fleet_management_url
+
+  depends_on = [
+    module.eks
+  ]
+
+  providers = {
+    helm = helm
+  }
+}
+
+# -----------------------------------------------------------------------------
 # CALL IOSS MODULE
 # -----------------------------------------------------------------------------
 module "ioss" {
@@ -112,9 +140,11 @@ module "ioss" {
   email_notification_delay_seconds = var.email_notification_delay_seconds
   ses_from_email                   = var.ses_from_email
   ses_from_name                    = var.ses_from_name
+  otlp_endpoint                    = module.grafana_observability.otlp_http_endpoint
+  grafana_base_url                 = var.grafana_mcp_url
 
   depends_on = [
-    module.eks
+    module.grafana_observability
   ]
 }
 
@@ -124,31 +154,15 @@ module "ioss" {
 module "grafana_alerts" {
   source = "./modules/grafana-alerts"
 
-  # Pass inputs from root variables and EKS outputs
-  cluster_name = module.eks.cluster_name
-  namespace    = "default"
+  namespace   = "default"
+  webhook_url = module.ioss.webhook_url
 
-  grafana_cloud_token = var.grafana_cloud_token
-  webhook_url         = module.ioss.webhook_url
-
-  # Get these values from your grafana instance's cloud stack details page
-  grafana_prometheus_username       = var.grafana_prometheus_username
-  grafana_prometheus_url            = var.grafana_prometheus_url
-  grafana_loki_username             = var.grafana_loki_username
-  grafana_loki_url                  = var.grafana_loki_url
-  grafana_tempo_username            = var.grafana_tempo_username
-  grafana_otlp_url                  = var.grafana_otlp_url
-  grafana_fleet_management_username = var.grafana_fleet_management_username
-  grafana_fleet_management_url      = var.grafana_fleet_management_url
-
-  # This module MUST depend on the EKS cluster being ready
   depends_on = [
-    module.ioss
+    module.grafana_observability,
+    module.ioss,
   ]
 
-  # Pass the helm and grafana provider configuration into the module
   providers = {
-    helm    = helm
     grafana = grafana
   }
 }
@@ -165,7 +179,7 @@ module "grafana_mcp" {
   grafana_mcp_url     = var.grafana_mcp_url
 
   depends_on = [
-    module.grafana_alerts
+    module.grafana_observability
   ]
 
   # Pass the helm provider configuration into the module
@@ -241,6 +255,7 @@ module "ioss_agent" {
   google_api_key            = var.google_api_key
   loki_datasource_uid       = var.loki_datasource_uid
   prometheus_datasource_uid = var.prometheus_datasource_uid
+  otlp_endpoint             = "http://grafana-k8s-monitoring-alloy-receiver.default.svc.cluster.local:4318/v1/traces"
 
   depends_on = [
     module.ioss,

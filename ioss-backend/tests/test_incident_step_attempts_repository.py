@@ -158,6 +158,33 @@ def test_list_incident_step_attempts_for_incident_uses_incident_index(monkeypatc
     assert table.query.call_args.kwargs["IndexName"] == "IncidentIdIndex"
 
 
+def test_get_incident_step_attempt_defaults_missing_trace_context(monkeypatch):
+    table = Mock()
+    table.get_item.return_value = {
+        "Item": {
+            "step_id": "step-123",
+            "attempt": 1,
+            "incident_id": "inc-123",
+            "dispatch_id": "dispatch-123",
+            "workflow_status": "analyzing",
+            "step_state": "queued",
+            "input_payload": {"status": "analyzing", "alert": {"receiver": "grafana"}},
+            "created_at": "2026-04-03T18:00:00Z",
+            "updated_at": "2026-04-03T18:00:05Z",
+        }
+    }
+    monkeypatch.setattr(
+        attempt_repo,
+        "get_incident_step_attempts_table",
+        Mock(return_value=table),
+    )
+
+    attempt = attempt_repo.get_incident_step_attempt("step-123", 1)
+
+    assert attempt is not None
+    assert attempt.trace_context == {}
+
+
 def test_update_incident_step_attempt_updates_expected_fields(monkeypatch):
     table = Mock()
     monkeypatch.setattr(

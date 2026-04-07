@@ -23,6 +23,8 @@ from ioss_common.workflow import (
     VerifyResultPayload,
     VerifyStepInput,
 )
+from opentelemetry import trace
+from opentelemetry.propagate import extract
 
 from app.config import settings
 from app.models import (
@@ -63,6 +65,7 @@ from app.services.incident_lifecycle_state_machine import (
 
 MAX_ANALYSIS_CYCLES = 3
 logger = logging.getLogger(__name__)
+tracer = trace.get_tracer(__name__)
 
 
 class AgentResultProcessingOutcome(StrEnum):
@@ -234,18 +237,130 @@ def _handle_analyzing_result(
     result_status: AgentResultStatus,
     message: AnalyzeAgentResultMessage,
 ) -> AgentResultProcessingResult:
-    payload = _require_result_payload(message.result_payload)
-    if not isinstance(payload, AnalyzeResultPayload):
-        raise ValueError("Analyze result message had unexpected payload type")
-    summary = payload.summary
-    decision = payload.decision
-    next_status = transition_incident(incident.status, analyze_decision_event(decision))
-    if decision is AnalyzeDecision.EXECUTE:
-        if payload.diagnosis_context is None:
-            raise ValueError("Analyze execute result is missing diagnosis_context")
-        next_input = ExecuteStepInput(
-            status=IncidentStatus.EXECUTING.value,
-            diagnosis_context=payload.diagnosis_context,
+    with tracer.start_as_current_span(
+        "handle_analyzing_result",
+        attributes={
+            "incident.id": incident_id,
+            "step.id": step_id,
+            "step.attempt": attempt,
+            "dispatch.id": dispatch_id,
+        },
+    ) as span:
+        payload = _require_result_payload(message.result_payload)
+        if not isinstance(payload, AnalyzeResultPayload):
+            raise ValueError("Analyze result message had unexpected payload type")
+        summary = payload.summary
+        decision = payload.decision
+        next_status = transition_incident(incident.status, analyze_decision_event(decision))
+        span.set_attribute("incident.decision", decision.value)
+        span.set_attribute("incident.next_status", next_status.value)
+        if decision is AnalyzeDecision.EXECUTE:
+            if payload.diagnosis_context is None:
+                raise ValueError("Analyze execute result is missing diagnosis_context")
+            next_input = ExecuteStepInput(
+                status=IncidentStatus.EXECUTING.value,
+                diagnosis_context=payload.diagnosis_context,
+                workflow_cycle_count=int(incident.workflow_cycle_count),
+            )
+            queued_step = complete_step_and_queue_followup(
+                incident_id=incident_id,
+                current_status=incident.status,
+                step_id=step_id,
+                attempt=attempt,
+                dispatch_id=dispatch_id,
+                result_payload=result_payload,
+                result_status=result_status.value,
+                next_status=next_status,
+                next_input_payload=next_input,
+                incident_updates=_incident_update_values(
+                    status=next_status,
+                    last_step_summary=summary,
+                    last_error="",
+                ),
+                config=settings,
+            )
+            if queued_step is None:
+                return _rejected_result(AgentResultProcessingReason.COMPLETED_TRANSITION_REJECTED)
+            span.set_attribute("next_step.id", queued_step.step_id)
+            _enqueue_step_message(
+                incident_id,
+                step_id=queued_step.step_id,
+                status=next_status,
+                attempt=1,
+                dispatch_id=queued_step.dispatch_id,
+                input_payload=next_input,
+                config=settings,
+            )
+            return _applied_result()
+
+        if not complete_step_and_update_incident(
+            incident_id=incident_id,
+            current_status=incident.status,
+            step_id=step_id,
+            attempt=attempt,
+            dispatch_id=dispatch_id,
+            result_payload=result_payload,
+            result_status=result_status.value,
+            incident_updates=_incident_update_values(
+                status=next_status,
+                last_step_summary=summary,
+                resolution_summary=summary if decision is AnalyzeDecision.RESOLVE else None,
+                last_error="",
+            ),
+        ):
+            return _rejected_result(AgentResultProcessingReason.COMPLETED_TRANSITION_REJECTED)
+        return _applied_result()
+
+
+def _handle_executing_result(
+    *,
+    incident_id: str,
+    incident: IncidentDetail,
+    step_id: str,
+    attempt: int,
+    dispatch_id: str,
+    result_payload: dict[str, Any] | None,
+    result_status: AgentResultStatus,
+    message: ExecuteAgentResultMessage,
+) -> AgentResultProcessingResult:
+    with tracer.start_as_current_span(
+        "handle_executing_result",
+        attributes={
+            "incident.id": incident_id,
+            "step.id": step_id,
+            "step.attempt": attempt,
+            "dispatch.id": dispatch_id,
+        },
+    ) as span:
+        payload = _require_result_payload(message.result_payload)
+        if not isinstance(payload, ExecuteResultPayload):
+            raise ValueError("Execute result message had unexpected payload type")
+        summary = payload.summary
+        decision = payload.decision
+        next_status = transition_incident(incident.status, execute_decision_event(decision))
+        span.set_attribute("incident.decision", decision.value)
+        span.set_attribute("incident.next_status", next_status.value)
+        if decision is ExecuteDecision.ESCALATE:
+            if not complete_step_and_update_incident(
+                incident_id=incident_id,
+                current_status=incident.status,
+                step_id=step_id,
+                attempt=attempt,
+                dispatch_id=dispatch_id,
+                result_payload=result_payload,
+                result_status=result_status.value,
+                incident_updates=_incident_update_values(
+                    status=next_status,
+                    last_step_summary=summary,
+                    last_error="",
+                ),
+            ):
+                return _rejected_result(AgentResultProcessingReason.COMPLETED_TRANSITION_REJECTED)
+            return _applied_result()
+
+        next_input = VerifyStepInput(
+            status=IncidentStatus.VERIFYING.value,
+            execution=payload,
             workflow_cycle_count=int(incident.workflow_cycle_count),
         )
         queued_step = complete_step_and_queue_followup(
@@ -267,6 +382,7 @@ def _handle_analyzing_result(
         )
         if queued_step is None:
             return _rejected_result(AgentResultProcessingReason.COMPLETED_TRANSITION_REJECTED)
+        span.set_attribute("next_step.id", queued_step.step_id)
         _enqueue_step_message(
             incident_id,
             step_id=queued_step.step_id,
@@ -277,95 +393,6 @@ def _handle_analyzing_result(
             config=settings,
         )
         return _applied_result()
-
-    if not complete_step_and_update_incident(
-        incident_id=incident_id,
-        current_status=incident.status,
-        step_id=step_id,
-        attempt=attempt,
-        dispatch_id=dispatch_id,
-        result_payload=result_payload,
-        result_status=result_status.value,
-        incident_updates=_incident_update_values(
-            status=next_status,
-            last_step_summary=summary,
-            resolution_summary=summary if decision is AnalyzeDecision.RESOLVE else None,
-            last_error="",
-        ),
-    ):
-        return _rejected_result(AgentResultProcessingReason.COMPLETED_TRANSITION_REJECTED)
-    return _applied_result()
-
-
-def _handle_executing_result(
-    *,
-    incident_id: str,
-    incident: IncidentDetail,
-    step_id: str,
-    attempt: int,
-    dispatch_id: str,
-    result_payload: dict[str, Any] | None,
-    result_status: AgentResultStatus,
-    message: ExecuteAgentResultMessage,
-) -> AgentResultProcessingResult:
-    payload = _require_result_payload(message.result_payload)
-    if not isinstance(payload, ExecuteResultPayload):
-        raise ValueError("Execute result message had unexpected payload type")
-    summary = payload.summary
-    decision = payload.decision
-    next_status = transition_incident(incident.status, execute_decision_event(decision))
-    if decision is ExecuteDecision.ESCALATE:
-        if not complete_step_and_update_incident(
-            incident_id=incident_id,
-            current_status=incident.status,
-            step_id=step_id,
-            attempt=attempt,
-            dispatch_id=dispatch_id,
-            result_payload=result_payload,
-            result_status=result_status.value,
-            incident_updates=_incident_update_values(
-                status=next_status,
-                last_step_summary=summary,
-                last_error="",
-            ),
-        ):
-            return _rejected_result(AgentResultProcessingReason.COMPLETED_TRANSITION_REJECTED)
-        return _applied_result()
-
-    next_input = VerifyStepInput(
-        status=IncidentStatus.VERIFYING.value,
-        execution=payload,
-        workflow_cycle_count=int(incident.workflow_cycle_count),
-    )
-    queued_step = complete_step_and_queue_followup(
-        incident_id=incident_id,
-        current_status=incident.status,
-        step_id=step_id,
-        attempt=attempt,
-        dispatch_id=dispatch_id,
-        result_payload=result_payload,
-        result_status=result_status.value,
-        next_status=next_status,
-        next_input_payload=next_input,
-        incident_updates=_incident_update_values(
-            status=next_status,
-            last_step_summary=summary,
-            last_error="",
-        ),
-        config=settings,
-    )
-    if queued_step is None:
-        return _rejected_result(AgentResultProcessingReason.COMPLETED_TRANSITION_REJECTED)
-    _enqueue_step_message(
-        incident_id,
-        step_id=queued_step.step_id,
-        status=next_status,
-        attempt=1,
-        dispatch_id=queued_step.dispatch_id,
-        input_payload=next_input,
-        config=settings,
-    )
-    return _applied_result()
 
 
 def _handle_verifying_result(
@@ -379,17 +406,114 @@ def _handle_verifying_result(
     result_status: AgentResultStatus,
     message: VerifyAgentResultMessage,
 ) -> AgentResultProcessingResult:
-    payload = _require_result_payload(message.result_payload)
-    if not isinstance(payload, VerifyResultPayload):
-        raise ValueError("Verify result message had unexpected payload type")
-    summary = payload.summary
-    decision = payload.decision
-    verify_transition = verify_transition_for_decision(
-        decision,
-        workflow_cycle_count=int(incident.workflow_cycle_count),
-        max_analysis_cycles=MAX_ANALYSIS_CYCLES,
-    )
-    if decision is VerifyDecision.RESOLVE:
+    with tracer.start_as_current_span(
+        "handle_verifying_result",
+        attributes={
+            "incident.id": incident_id,
+            "step.id": step_id,
+            "step.attempt": attempt,
+            "dispatch.id": dispatch_id,
+        },
+    ) as span:
+        payload = _require_result_payload(message.result_payload)
+        if not isinstance(payload, VerifyResultPayload):
+            raise ValueError("Verify result message had unexpected payload type")
+        summary = payload.summary
+        decision = payload.decision
+        verify_transition = verify_transition_for_decision(
+            decision,
+            workflow_cycle_count=int(incident.workflow_cycle_count),
+            max_analysis_cycles=MAX_ANALYSIS_CYCLES,
+        )
+        span.set_attribute("incident.decision", decision.value)
+        span.set_attribute("incident.next_status", verify_transition.next_status.value)
+        if decision is VerifyDecision.RESOLVE:
+            if not complete_step_and_update_incident(
+                incident_id=incident_id,
+                current_status=incident.status,
+                step_id=step_id,
+                attempt=attempt,
+                dispatch_id=dispatch_id,
+                result_payload=result_payload,
+                result_status=result_status.value,
+                incident_updates=_incident_update_values(
+                    status=verify_transition.next_status,
+                    last_step_summary=summary,
+                    resolution_summary=summary,
+                    last_error="",
+                ),
+            ):
+                return _rejected_result(AgentResultProcessingReason.COMPLETED_TRANSITION_REJECTED)
+            return _applied_result()
+
+        if decision is VerifyDecision.REANALYZE:
+            next_cycle_count = verify_transition.next_workflow_cycle_count
+            span.set_attribute("incident.workflow_cycle_count", next_cycle_count)
+            if verify_transition.cycle_limit_reached:
+                span.set_attribute("incident.cycle_limit_reached", True)
+                if not complete_step_and_update_incident(
+                    incident_id=incident_id,
+                    current_status=incident.status,
+                    step_id=step_id,
+                    attempt=attempt,
+                    dispatch_id=dispatch_id,
+                    result_payload=result_payload,
+                    result_status=result_status.value,
+                    incident_updates=_incident_update_values(
+                        status=verify_transition.next_status,
+                        workflow_cycle_count=next_cycle_count,
+                        last_step_summary=summary,
+                        last_error=(
+                            f"Reached maximum analysis cycles ({MAX_ANALYSIS_CYCLES}) without resolution."
+                        ),
+                    ),
+                ):
+                    return _rejected_result(
+                        AgentResultProcessingReason.COMPLETED_TRANSITION_REJECTED
+                    )
+                return _applied_result()
+
+            next_input = AnalyzeStepInput(
+                status=IncidentStatus.ANALYZING.value,
+                alert={
+                    "workflow_cycle_count": next_cycle_count,
+                    "verification": result_payload,
+                },
+                workflow_cycle_count=next_cycle_count,
+                trigger_reason="verification_reanalyze",
+            )
+            queued_step = complete_step_and_queue_followup(
+                incident_id=incident_id,
+                current_status=incident.status,
+                step_id=step_id,
+                attempt=attempt,
+                dispatch_id=dispatch_id,
+                result_payload=result_payload,
+                result_status=result_status.value,
+                next_status=verify_transition.next_status,
+                next_input_payload=next_input,
+                incident_updates=_incident_update_values(
+                    status=verify_transition.next_status,
+                    workflow_cycle_count=next_cycle_count,
+                    last_step_summary=summary,
+                    last_error="",
+                ),
+                config=settings,
+            )
+            if queued_step is None:
+                return _rejected_result(AgentResultProcessingReason.COMPLETED_TRANSITION_REJECTED)
+            span.set_attribute("next_step.id", queued_step.step_id)
+            _enqueue_step_message(
+                incident_id,
+                step_id=queued_step.step_id,
+                status=verify_transition.next_status,
+                attempt=1,
+                dispatch_id=queued_step.dispatch_id,
+                input_payload=next_input,
+                config=settings,
+            )
+            return _applied_result()
+
         if not complete_step_and_update_incident(
             incident_id=incident_id,
             current_status=incident.status,
@@ -401,166 +525,102 @@ def _handle_verifying_result(
             incident_updates=_incident_update_values(
                 status=verify_transition.next_status,
                 last_step_summary=summary,
-                resolution_summary=summary,
                 last_error="",
             ),
         ):
             return _rejected_result(AgentResultProcessingReason.COMPLETED_TRANSITION_REJECTED)
         return _applied_result()
 
-    if decision is VerifyDecision.REANALYZE:
-        next_cycle_count = verify_transition.next_workflow_cycle_count
-        if verify_transition.cycle_limit_reached:
-            if not complete_step_and_update_incident(
-                incident_id=incident_id,
-                current_status=incident.status,
-                step_id=step_id,
-                attempt=attempt,
-                dispatch_id=dispatch_id,
-                result_payload=result_payload,
-                result_status=result_status.value,
-                incident_updates=_incident_update_values(
-                    status=verify_transition.next_status,
-                    workflow_cycle_count=next_cycle_count,
-                    last_step_summary=summary,
-                    last_error=(
-                        f"Reached maximum analysis cycles ({MAX_ANALYSIS_CYCLES}) without resolution."
-                    ),
-                ),
-            ):
-                return _rejected_result(AgentResultProcessingReason.COMPLETED_TRANSITION_REJECTED)
-            return _applied_result()
-
-        next_input = AnalyzeStepInput(
-            status=IncidentStatus.ANALYZING.value,
-            alert={
-                "workflow_cycle_count": next_cycle_count,
-                "verification": result_payload,
-            },
-            workflow_cycle_count=next_cycle_count,
-            trigger_reason="verification_reanalyze",
-        )
-        queued_step = complete_step_and_queue_followup(
-            incident_id=incident_id,
-            current_status=incident.status,
-            step_id=step_id,
-            attempt=attempt,
-            dispatch_id=dispatch_id,
-            result_payload=result_payload,
-            result_status=result_status.value,
-            next_status=verify_transition.next_status,
-            next_input_payload=next_input,
-            incident_updates=_incident_update_values(
-                status=verify_transition.next_status,
-                workflow_cycle_count=next_cycle_count,
-                last_step_summary=summary,
-                last_error="",
-            ),
-            config=settings,
-        )
-        if queued_step is None:
-            return _rejected_result(AgentResultProcessingReason.COMPLETED_TRANSITION_REJECTED)
-        _enqueue_step_message(
-            incident_id,
-            step_id=queued_step.step_id,
-            status=verify_transition.next_status,
-            attempt=1,
-            dispatch_id=queued_step.dispatch_id,
-            input_payload=next_input,
-            config=settings,
-        )
-        return _applied_result()
-
-    if not complete_step_and_update_incident(
-        incident_id=incident_id,
-        current_status=incident.status,
-        step_id=step_id,
-        attempt=attempt,
-        dispatch_id=dispatch_id,
-        result_payload=result_payload,
-        result_status=result_status.value,
-        incident_updates=_incident_update_values(
-            status=verify_transition.next_status,
-            last_step_summary=summary,
-            last_error="",
-        ),
-    ):
-        return _rejected_result(AgentResultProcessingReason.COMPLETED_TRANSITION_REJECTED)
-    return _applied_result()
-
 
 def enqueue_incident_for_analysis(payload: GrafanaWebhook, config=settings) -> str | None:
-    if payload.status != "firing":
-        logger.info(
-            "Ignoring Grafana webhook with top-level status=%s receiver=%s",
-            payload.status,
-            payload.receiver,
-        )
-        return None
+    with tracer.start_as_current_span(
+        "enqueue_incident_for_analysis",
+        attributes={
+            "grafana.receiver": payload.receiver,
+            "grafana.status": payload.status,
+            "grafana.alert_count": len(payload.alerts),
+        },
+    ) as span:
+        if payload.status != "firing":
+            logger.info(
+                "Ignoring Grafana webhook with top-level status=%s receiver=%s",
+                payload.status,
+                payload.receiver,
+            )
+            span.set_attribute("incident.ignored", True)
+            return None
 
-    if not payload.alerts:
-        logger.warning(
-            "Ignoring Grafana webhook with no alerts receiver=%s status=%s",
-            payload.receiver,
-            payload.status,
-        )
-        return None
+        if not payload.alerts:
+            logger.warning(
+                "Ignoring Grafana webhook with no alerts receiver=%s status=%s",
+                payload.receiver,
+                payload.status,
+            )
+            span.set_attribute("incident.ignored", True)
+            return None
 
-    main_alert = payload.alerts[0]
-    if main_alert.status != "firing":
+        main_alert = payload.alerts[0]
+        span.set_attribute("incident.alert_name", main_alert.labels.alertname)
+        span.set_attribute("incident.fingerprint", main_alert.fingerprint or "")
+        if main_alert.status != "firing":
+            logger.info(
+                "Ignoring Grafana alert with alert status=%s alertname=%s fingerprint=%s",
+                main_alert.status,
+                main_alert.labels.alertname,
+                main_alert.fingerprint,
+            )
+            span.set_attribute("incident.ignored", True)
+            return None
+
+        existing_incident = find_active_incident_by_fingerprint(
+            main_alert.fingerprint,
+            main_alert.startsAt,
+        )
+        if existing_incident:
+            span.set_attribute("incident.deduped", True)
+            span.set_attribute("incident.id", existing_incident.incident_id)
+            logger.info(
+                "Deduped alert to existing active incident incident_id=%s alertname=%s fingerprint=%s",
+                existing_incident.incident_id,
+                main_alert.labels.alertname,
+                main_alert.fingerprint,
+            )
+            return existing_incident.incident_id
+
+        incident_id = create_incident_in_db(payload)
+        span.set_attribute("incident.id", incident_id)
+        step_id = create_incident_step(
+            incident_id,
+            kind=IncidentStepKind.ANALYSIS,
+            actor_type=IncidentStepActorType.AGENT,
+            input_payload=AnalyzeStepInput(
+                status=IncidentStatus.ANALYZING.value,
+                alert=payload.model_dump(mode="json"),
+            ),
+        )
+        span.set_attribute("step.id", step_id)
+
+        queue_existing_step(
+            incident_id,
+            step_id,
+            IncidentStatus.ANALYZING,
+            attempt=1,
+            config=config,
+        )
+        update_incident_status(
+            incident_id,
+            status=transition_incident(IncidentStatus.NEW, IncidentLifecycleEvent.ANALYSIS_QUEUED),
+            last_step_summary="Analysis queued.",
+            last_error="",
+        )
         logger.info(
-            "Ignoring Grafana alert with alert status=%s alertname=%s fingerprint=%s",
-            main_alert.status,
+            "Created and queued new incident incident_id=%s step_id=%s alertname=%s fingerprint=%s",
+            incident_id,
+            step_id,
             main_alert.labels.alertname,
             main_alert.fingerprint,
         )
-        return None
-
-    existing_incident = find_active_incident_by_fingerprint(
-        main_alert.fingerprint,
-        main_alert.startsAt,
-    )
-    if existing_incident:
-        logger.info(
-            "Deduped alert to existing active incident incident_id=%s alertname=%s fingerprint=%s",
-            existing_incident.incident_id,
-            main_alert.labels.alertname,
-            main_alert.fingerprint,
-        )
-        return existing_incident.incident_id
-
-    incident_id = create_incident_in_db(payload)
-    step_id = create_incident_step(
-        incident_id,
-        kind=IncidentStepKind.ANALYSIS,
-        actor_type=IncidentStepActorType.AGENT,
-        input_payload=AnalyzeStepInput(
-            status=IncidentStatus.ANALYZING.value,
-            alert=payload.model_dump(mode="json"),
-        ),
-    )
-
-    queue_existing_step(
-        incident_id,
-        step_id,
-        IncidentStatus.ANALYZING,
-        attempt=1,
-        config=config,
-    )
-    update_incident_status(
-        incident_id,
-        status=transition_incident(IncidentStatus.NEW, IncidentLifecycleEvent.ANALYSIS_QUEUED),
-        last_step_summary="Analysis queued.",
-        last_error="",
-    )
-    logger.info(
-        "Created and queued new incident incident_id=%s step_id=%s alertname=%s fingerprint=%s",
-        incident_id,
-        step_id,
-        main_alert.labels.alertname,
-        main_alert.fingerprint,
-    )
-    return incident_id
+        return incident_id
 
 
 def process_agent_result_message(
@@ -592,150 +652,230 @@ def process_agent_result_message_with_details(
         if message.error_payload
         else None
     )
+    with tracer.start_as_current_span(
+        "process_agent_result_message_with_details",
+        attributes={
+            "incident.id": incident_id,
+            "step.id": step_id,
+            "incident.status": status,
+            "step.attempt": attempt,
+            "dispatch.id": dispatch_id,
+            "agent.result_status": result_status.value,
+        },
+    ) as span:
+        incident = get_incident_detail(incident_id)
+        step = get_incident_step(step_id)
 
-    incident = get_incident_detail(incident_id)
-    step = get_incident_step(step_id)
-
-    if not incident:
-        return AgentResultProcessingResult(
-            AgentResultProcessingOutcome.INVALID,
-            AgentResultProcessingReason.INCIDENT_NOT_FOUND,
-            f"incident_id={incident_id}",
-        )
-    if not step:
-        return AgentResultProcessingResult(
-            AgentResultProcessingOutcome.INVALID,
-            AgentResultProcessingReason.STEP_NOT_FOUND,
-            f"step_id={step_id}",
-        )
-    if step.incident_id != incident_id:
-        return AgentResultProcessingResult(
-            AgentResultProcessingOutcome.INVALID,
-            AgentResultProcessingReason.STEP_INCIDENT_MISMATCH,
-            f"step_incident_id={step.incident_id} incident_id={incident_id}",
-        )
-
-    if step.attempt is None or step.max_attempts is None:
-        return AgentResultProcessingResult(
-            AgentResultProcessingOutcome.INVALID,
-            AgentResultProcessingReason.RUNNABLE_STEP_MISSING_ATTEMPT_METADATA,
-            f"step_id={step_id}",
-        )
-
-    if step.attempt > attempt:
-        return AgentResultProcessingResult(
-            AgentResultProcessingOutcome.STALE_DUPLICATE,
-            AgentResultProcessingReason.OLDER_ATTEMPT,
-            f"message_attempt={attempt} current_attempt={step.attempt}",
-        )
-    if step.attempt < attempt:
-        return AgentResultProcessingResult(
-            AgentResultProcessingOutcome.INVALID,
-            AgentResultProcessingReason.FUTURE_ATTEMPT,
-            f"message_attempt={attempt} current_attempt={step.attempt}",
-        )
-    if step.dispatch_id and step.dispatch_id != dispatch_id:
-        return AgentResultProcessingResult(
-            AgentResultProcessingOutcome.STALE_DUPLICATE,
-            AgentResultProcessingReason.DISPATCH_MISMATCH,
-            f"message_dispatch_id={dispatch_id} current_dispatch_id={step.dispatch_id}",
-        )
-
-    if step.state in (
-        IncidentStepState.COMPLETED,
-        IncidentStepState.LEASE_EXPIRED,
-        IncidentStepState.FAILED,
-        IncidentStepState.CANCELLED,
-    ):
-        return AgentResultProcessingResult(
-            AgentResultProcessingOutcome.STALE_DUPLICATE,
-            AgentResultProcessingReason.TERMINAL_STEP_STATE,
-            f"step_state={step.state.value}",
-        )
-
-    if incident.status.value != status:
-        if step.state in (IncidentStepState.QUEUED, IncidentStepState.IN_PROGRESS):
+        if not incident:
+            span.set_attribute("agent.result.outcome", AgentResultProcessingOutcome.INVALID.value)
+            span.set_attribute(
+                "agent.result.reason", AgentResultProcessingReason.INCIDENT_NOT_FOUND.value
+            )
             return AgentResultProcessingResult(
                 AgentResultProcessingOutcome.INVALID,
-                AgentResultProcessingReason.INCIDENT_STATUS_MISMATCH_ACTIVE_STEP,
+                AgentResultProcessingReason.INCIDENT_NOT_FOUND,
+                f"incident_id={incident_id}",
+            )
+        if not step:
+            span.set_attribute("agent.result.outcome", AgentResultProcessingOutcome.INVALID.value)
+            span.set_attribute(
+                "agent.result.reason", AgentResultProcessingReason.STEP_NOT_FOUND.value
+            )
+            return AgentResultProcessingResult(
+                AgentResultProcessingOutcome.INVALID,
+                AgentResultProcessingReason.STEP_NOT_FOUND,
+                f"step_id={step_id}",
+            )
+        if step.incident_id != incident_id:
+            span.set_attribute("agent.result.outcome", AgentResultProcessingOutcome.INVALID.value)
+            span.set_attribute(
+                "agent.result.reason",
+                AgentResultProcessingReason.STEP_INCIDENT_MISMATCH.value,
+            )
+            return AgentResultProcessingResult(
+                AgentResultProcessingOutcome.INVALID,
+                AgentResultProcessingReason.STEP_INCIDENT_MISMATCH,
+                f"step_incident_id={step.incident_id} incident_id={incident_id}",
+            )
+
+        if step.attempt is None or step.max_attempts is None:
+            span.set_attribute("agent.result.outcome", AgentResultProcessingOutcome.INVALID.value)
+            span.set_attribute(
+                "agent.result.reason",
+                AgentResultProcessingReason.RUNNABLE_STEP_MISSING_ATTEMPT_METADATA.value,
+            )
+            return AgentResultProcessingResult(
+                AgentResultProcessingOutcome.INVALID,
+                AgentResultProcessingReason.RUNNABLE_STEP_MISSING_ATTEMPT_METADATA,
+                f"step_id={step_id}",
+            )
+
+        if step.attempt > attempt:
+            span.set_attribute(
+                "agent.result.outcome", AgentResultProcessingOutcome.STALE_DUPLICATE.value
+            )
+            span.set_attribute(
+                "agent.result.reason", AgentResultProcessingReason.OLDER_ATTEMPT.value
+            )
+            return AgentResultProcessingResult(
+                AgentResultProcessingOutcome.STALE_DUPLICATE,
+                AgentResultProcessingReason.OLDER_ATTEMPT,
+                f"message_attempt={attempt} current_attempt={step.attempt}",
+            )
+        if step.attempt < attempt:
+            span.set_attribute("agent.result.outcome", AgentResultProcessingOutcome.INVALID.value)
+            span.set_attribute(
+                "agent.result.reason", AgentResultProcessingReason.FUTURE_ATTEMPT.value
+            )
+            return AgentResultProcessingResult(
+                AgentResultProcessingOutcome.INVALID,
+                AgentResultProcessingReason.FUTURE_ATTEMPT,
+                f"message_attempt={attempt} current_attempt={step.attempt}",
+            )
+        if step.dispatch_id and step.dispatch_id != dispatch_id:
+            span.set_attribute(
+                "agent.result.outcome", AgentResultProcessingOutcome.STALE_DUPLICATE.value
+            )
+            span.set_attribute(
+                "agent.result.reason",
+                AgentResultProcessingReason.DISPATCH_MISMATCH.value,
+            )
+            return AgentResultProcessingResult(
+                AgentResultProcessingOutcome.STALE_DUPLICATE,
+                AgentResultProcessingReason.DISPATCH_MISMATCH,
+                f"message_dispatch_id={dispatch_id} current_dispatch_id={step.dispatch_id}",
+            )
+
+        if step.state in (
+            IncidentStepState.COMPLETED,
+            IncidentStepState.LEASE_EXPIRED,
+            IncidentStepState.FAILED,
+            IncidentStepState.CANCELLED,
+        ):
+            span.set_attribute(
+                "agent.result.outcome", AgentResultProcessingOutcome.STALE_DUPLICATE.value
+            )
+            span.set_attribute(
+                "agent.result.reason",
+                AgentResultProcessingReason.TERMINAL_STEP_STATE.value,
+            )
+            return AgentResultProcessingResult(
+                AgentResultProcessingOutcome.STALE_DUPLICATE,
+                AgentResultProcessingReason.TERMINAL_STEP_STATE,
+                f"step_state={step.state.value}",
+            )
+
+        if incident.status.value != status:
+            if step.state in (IncidentStepState.QUEUED, IncidentStepState.IN_PROGRESS):
+                span.set_attribute(
+                    "agent.result.outcome", AgentResultProcessingOutcome.INVALID.value
+                )
+                span.set_attribute(
+                    "agent.result.reason",
+                    AgentResultProcessingReason.INCIDENT_STATUS_MISMATCH_ACTIVE_STEP.value,
+                )
+                return AgentResultProcessingResult(
+                    AgentResultProcessingOutcome.INVALID,
+                    AgentResultProcessingReason.INCIDENT_STATUS_MISMATCH_ACTIVE_STEP,
+                    f"incident_status={incident.status.value} message_status={status}",
+                )
+            span.set_attribute(
+                "agent.result.outcome", AgentResultProcessingOutcome.STALE_DUPLICATE.value
+            )
+            span.set_attribute(
+                "agent.result.reason",
+                AgentResultProcessingReason.INCIDENT_STATUS_MISMATCH_STALE.value,
+            )
+            return AgentResultProcessingResult(
+                AgentResultProcessingOutcome.STALE_DUPLICATE,
+                AgentResultProcessingReason.INCIDENT_STATUS_MISMATCH_STALE,
                 f"incident_status={incident.status.value} message_status={status}",
             )
-        return AgentResultProcessingResult(
-            AgentResultProcessingOutcome.STALE_DUPLICATE,
-            AgentResultProcessingReason.INCIDENT_STATUS_MISMATCH_STALE,
-            f"incident_status={incident.status.value} message_status={status}",
-        )
 
-    if step.state not in (IncidentStepState.QUEUED, IncidentStepState.IN_PROGRESS):
-        return AgentResultProcessingResult(
-            AgentResultProcessingOutcome.INVALID,
-            AgentResultProcessingReason.NON_RUNNABLE_STEP_STATE,
-            f"step_state={step.state.value}",
-        )
+        if step.state not in (IncidentStepState.QUEUED, IncidentStepState.IN_PROGRESS):
+            span.set_attribute("agent.result.outcome", AgentResultProcessingOutcome.INVALID.value)
+            span.set_attribute(
+                "agent.result.reason",
+                AgentResultProcessingReason.NON_RUNNABLE_STEP_STATE.value,
+            )
+            return AgentResultProcessingResult(
+                AgentResultProcessingOutcome.INVALID,
+                AgentResultProcessingReason.NON_RUNNABLE_STEP_STATE,
+                f"step_state={step.state.value}",
+            )
 
-    if not mark_step_and_attempt_in_progress(step_id, attempt=attempt, dispatch_id=dispatch_id):
-        return AgentResultProcessingResult(
-            AgentResultProcessingOutcome.STALE_DUPLICATE,
-            AgentResultProcessingReason.IN_PROGRESS_TRANSITION_REJECTED,
-        )
+        if not mark_step_and_attempt_in_progress(step_id, attempt=attempt, dispatch_id=dispatch_id):
+            span.set_attribute(
+                "agent.result.outcome", AgentResultProcessingOutcome.STALE_DUPLICATE.value
+            )
+            span.set_attribute(
+                "agent.result.reason",
+                AgentResultProcessingReason.IN_PROGRESS_TRANSITION_REJECTED.value,
+            )
+            return AgentResultProcessingResult(
+                AgentResultProcessingOutcome.STALE_DUPLICATE,
+                AgentResultProcessingReason.IN_PROGRESS_TRANSITION_REJECTED,
+            )
 
-    current_status = IncidentStatus(status)
-    if result_status is AgentResultStatus.FAILED:
-        return _handle_failed_agent_result(
-            incident_id=incident_id,
-            current_status=current_status,
-            step_id=step_id,
-            step_attempt=step.attempt,
-            max_attempts=step.max_attempts,
-            attempt=attempt,
-            dispatch_id=dispatch_id,
-            error_payload=error_payload,
-            result_status=result_status,
-        )
+        current_status = IncidentStatus(status)
+        if result_status is AgentResultStatus.FAILED:
+            result = _handle_failed_agent_result(
+                incident_id=incident_id,
+                current_status=current_status,
+                step_id=step_id,
+                step_attempt=step.attempt,
+                max_attempts=step.max_attempts,
+                attempt=attempt,
+                dispatch_id=dispatch_id,
+                error_payload=error_payload,
+                result_status=result_status,
+            )
+        elif current_status is IncidentStatus.ANALYZING:
+            if not isinstance(message, AnalyzeAgentResultMessage):
+                raise ValueError("Analyze status requires AnalyzeAgentResultMessage")
+            result = _handle_analyzing_result(
+                incident_id=incident_id,
+                incident=incident,
+                step_id=step_id,
+                attempt=attempt,
+                dispatch_id=dispatch_id,
+                result_payload=result_payload,
+                result_status=result_status,
+                message=message,
+            )
+        elif current_status is IncidentStatus.EXECUTING:
+            if not isinstance(message, ExecuteAgentResultMessage):
+                raise ValueError("Execute status requires ExecuteAgentResultMessage")
+            result = _handle_executing_result(
+                incident_id=incident_id,
+                incident=incident,
+                step_id=step_id,
+                attempt=attempt,
+                dispatch_id=dispatch_id,
+                result_payload=result_payload,
+                result_status=result_status,
+                message=message,
+            )
+        elif current_status is IncidentStatus.VERIFYING:
+            if not isinstance(message, VerifyAgentResultMessage):
+                raise ValueError("Verify status requires VerifyAgentResultMessage")
+            result = _handle_verifying_result(
+                incident_id=incident_id,
+                incident=incident,
+                step_id=step_id,
+                attempt=attempt,
+                dispatch_id=dispatch_id,
+                result_payload=result_payload,
+                result_status=result_status,
+                message=message,
+            )
+        else:
+            raise ValueError(f"Unsupported incident status for result processing: {status}")
 
-    if current_status is IncidentStatus.ANALYZING:
-        if not isinstance(message, AnalyzeAgentResultMessage):
-            raise ValueError("Analyze status requires AnalyzeAgentResultMessage")
-        return _handle_analyzing_result(
-            incident_id=incident_id,
-            incident=incident,
-            step_id=step_id,
-            attempt=attempt,
-            dispatch_id=dispatch_id,
-            result_payload=result_payload,
-            result_status=result_status,
-            message=message,
-        )
-
-    if current_status is IncidentStatus.EXECUTING:
-        if not isinstance(message, ExecuteAgentResultMessage):
-            raise ValueError("Execute status requires ExecuteAgentResultMessage")
-        return _handle_executing_result(
-            incident_id=incident_id,
-            incident=incident,
-            step_id=step_id,
-            attempt=attempt,
-            dispatch_id=dispatch_id,
-            result_payload=result_payload,
-            result_status=result_status,
-            message=message,
-        )
-
-    if current_status is IncidentStatus.VERIFYING:
-        if not isinstance(message, VerifyAgentResultMessage):
-            raise ValueError("Verify status requires VerifyAgentResultMessage")
-        return _handle_verifying_result(
-            incident_id=incident_id,
-            incident=incident,
-            step_id=step_id,
-            attempt=attempt,
-            dispatch_id=dispatch_id,
-            result_payload=result_payload,
-            result_status=result_status,
-            message=message,
-        )
-
-    raise ValueError(f"Unsupported incident status for result processing: {status}")
+        span.set_attribute("agent.result.outcome", result.outcome.value)
+        if result.reason is not None:
+            span.set_attribute("agent.result.reason", result.reason.value)
+        return result
 
 
 def _validate_agent_result_message(message: dict[str, Any] | str) -> BaseAgentResultMessage:
@@ -787,14 +927,24 @@ def queue_existing_step(
         raise ValueError(
             f"Failed to mark step {step_id} as dispatched for attempt {attempt} and dispatch {dispatch_id}"
         )
-    message_id = enqueue_agent_work(
-        incident_id,
-        step_id,
-        status,
-        attempt=attempt,
-        dispatch_id=dispatch_id,
-        input_payload=step.input_payload.model_dump(mode="json", exclude_none=True),
-        config=config,
-    )
+
+    tracer = trace.get_tracer(__name__)
+    context = extract(step.trace_context)
+
+    with tracer.start_as_current_span(
+        "queue_existing_step",
+        context=context,
+        attributes={"incident.id": incident_id, "step.id": step_id},
+    ):
+        message_id = enqueue_agent_work(
+            incident_id,
+            step_id,
+            status,
+            attempt=attempt,
+            dispatch_id=dispatch_id,
+            input_payload=step.input_payload.model_dump(mode="json", exclude_none=True),
+            config=config,
+        )
     if message_id is None:
         raise RuntimeError(f"Agent work enqueue did not return a message id for step {step_id}")
+    return message_id

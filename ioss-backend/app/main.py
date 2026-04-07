@@ -5,10 +5,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.logging_setup import configure_logging
 from app.routers import alerts, incidents, seed, users
+from app.tracing import setup_tracing
 
 configure_logging()
 
 app = FastAPI(title="Incident Manager Modular API", root_path=settings.ROOT_PATH)
+setup_tracing(app)
 
 app.add_middleware(
     CORSMiddleware,

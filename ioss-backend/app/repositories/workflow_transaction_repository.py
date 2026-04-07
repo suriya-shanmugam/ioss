@@ -9,6 +9,8 @@ from boto3.dynamodb.conditions import Attr, ConditionExpressionBuilder
 from boto3.dynamodb.types import TypeSerializer
 from botocore.exceptions import ClientError
 from ioss_common.workflow import IncidentStatus, StepInputPayload
+from opentelemetry import trace
+from opentelemetry.propagate import inject
 from pydantic import BaseModel
 
 from app.config import settings
@@ -23,9 +25,11 @@ from app.models import (
 from app.repositories.incident_step_attempts import build_incident_step_attempt_item
 from app.repositories.incident_steps import build_incident_step_item
 from app.services.incident_lifecycle_state_machine import step_kind_for_runnable_status
+from app.tracing_utils import traced
 
 _SERIALIZER = TypeSerializer()
 logger = logging.getLogger(__name__)
+tracer = trace.get_tracer(__name__)
 
 
 @dataclass(frozen=True)
@@ -337,6 +341,8 @@ def _build_mark_step_and_attempt_dispatched_transact_items(
         ":dispatch_id": dispatch_id,
         ":claimed_until": claimed_until,
     }
+    trace_context: dict[str, str] = {}
+    inject(trace_context)
     if step.next_run_at is not None:
         update_expression += " REMOVE #next_run_at"
         expression_attribute_names["#next_run_at"] = "next_run_at"
@@ -366,6 +372,7 @@ def _build_mark_step_and_attempt_dispatched_transact_items(
                         "dispatch_id": dispatch_id,
                         "workflow_status": workflow_status,
                         "step_state": IncidentStepState.QUEUED.value,
+                        "trace_context": trace_context,
                         "result_status": None,
                         "input_payload": step.input_payload.model_dump(
                             mode="json", exclude_none=True
@@ -390,6 +397,16 @@ def _build_mark_step_and_attempt_dispatched_transact_items(
     ]
 
 
+@traced(
+    "mark_step_and_attempt_dispatched",
+    attrs={
+        "incident_id": "incident.id",
+        "step": ("step.id", lambda step: step.step_id),
+        "workflow_status": "incident.status",
+        "attempt": "step.attempt",
+        "dispatch_id": "dispatch.id",
+    },
+)
 def mark_step_and_attempt_dispatched(
     step: IncidentStep,
     *,
@@ -454,6 +471,14 @@ def _build_mark_step_and_attempt_completed_transact_items(
     ]
 
 
+@traced(
+    "mark_step_and_attempt_in_progress",
+    attrs={
+        "step_id": "step.id",
+        "attempt": "step.attempt",
+        "dispatch_id": "dispatch.id",
+    },
+)
 def mark_step_and_attempt_in_progress(step_id: str, *, attempt: int, dispatch_id: str) -> bool:
     now = _now_iso()
     condition = (
@@ -579,6 +604,16 @@ def _build_mark_step_and_attempt_failed_transact_items(
     return transact_items
 
 
+@traced(
+    "complete_step_and_update_incident",
+    attrs={
+        "incident_id": "incident.id",
+        "current_status": ("incident.current_status", lambda status: status.value),
+        "step_id": "step.id",
+        "attempt": "step.attempt",
+        "dispatch_id": "dispatch.id",
+    },
+)
 def complete_step_and_update_incident(
     *,
     incident_id: str,
@@ -654,6 +689,22 @@ def complete_step_and_create_history_step(
     return HistoryStepTransitionResult(step_id=history_step_item["step_id"])
 
 
+@traced(
+    "complete_step_and_queue_followup",
+    attrs={
+        "incident_id": "incident.id",
+        "current_status": ("incident.current_status", lambda status: status.value),
+        "next_status": ("incident.next_status", lambda status: status.value),
+        "step_id": "step.id",
+        "attempt": "step.attempt",
+        "dispatch_id": "dispatch.id",
+    },
+    result_attrs=lambda result: (
+        {"next_step.id": result.step_id, "next_dispatch.id": result.dispatch_id}
+        if result is not None
+        else {}
+    ),
+)
 def complete_step_and_queue_followup(
     *,
     incident_id: str,
@@ -709,6 +760,17 @@ def complete_step_and_queue_followup(
     return QueuedStepTransitionResult(step_id=next_step_id, dispatch_id=next_dispatch_id)
 
 
+@traced(
+    "schedule_step_retry_and_record_incident",
+    attrs={
+        "incident_id": "incident.id",
+        "current_status": ("incident.current_status", lambda status: status.value),
+        "step_id": "step.id",
+        "attempt": "step.attempt",
+        "next_attempt": "step.next_attempt",
+        "dispatch_id": "dispatch.id",
+    },
+)
 def schedule_step_retry_and_record_incident(
     *,
     incident_id: str,
@@ -742,6 +804,16 @@ def schedule_step_retry_and_record_incident(
     )
 
 
+@traced(
+    "fail_step_and_transition_incident",
+    attrs={
+        "incident_id": "incident.id",
+        "current_status": ("incident.current_status", lambda status: status.value),
+        "step_id": "step.id",
+        "attempt": "step.attempt",
+        "dispatch_id": "dispatch.id",
+    },
+)
 def fail_step_and_transition_incident(
     *,
     incident_id: str,

@@ -266,6 +266,11 @@ resource "kubernetes_deployment" "ioss_agent_queue_worker" {
           }
 
           env {
+            name  = "OTEL_EXPORTER_OTLP_ENDPOINT"
+            value = var.otlp_endpoint
+          }
+
+          env {
             name  = "SQS_AGENT_RESULTS_QUEUE_URL"
             value = var.agent_results_queue_url
           }
