@@ -38,7 +38,9 @@ def populate_platform_context_fields(repo_root: Path, alert: dict, target: Mutab
         target.get("diagnosis_context") or {}
     ).to_prompt_dict()
 
-    run_src, runbook_text = resolve_runbook(repo_root, alert)
+    run_src, runbook_text = resolve_runbook(
+        repo_root, alert, diagnosis_context=target.get("diagnosis_context")
+    )
     target["runbook_context"] = runbook_text
 
     target["platform_context"] = (

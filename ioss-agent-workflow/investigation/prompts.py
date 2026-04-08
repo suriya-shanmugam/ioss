@@ -34,6 +34,10 @@ Rules:
 8. If automation cannot choose or execute a safe remediation action, set execution_complete to true and explain the blocker in insight_for_last_step or the final summary path.
 9. For next_action.args, use only parameter keys listed under tool_registry[tool].params. Copy tool names and arg keys exactly.
 10. Do not invent aliases like deployment_name, pod_name, patch_body, or resource_name unless those exact keys appear in tool_registry[tool].params.
+11. FORBIDDEN RESOURCE KINDS — never pass these as `kind` to any resources_* tool: Secret, ServiceAccount,
+    ClusterRole, ClusterRoleBinding, Role, RoleBinding, NetworkPolicy. These are blocked by execution policy
+    and will terminate the session immediately. The remediation agent is scoped to workload resources only:
+    Deployment, StatefulSet, DaemonSet, Pod, ReplicaSet, PersistentVolumeClaim, HorizontalPodAutoscaler.
 
 KUBERNETES SERVER-SIDE APPLY (SSA) FIELD OWNERSHIP — CRITICAL:
 When using resources_create_or_update (which uses SSA / kubectl apply), the following rule applies:

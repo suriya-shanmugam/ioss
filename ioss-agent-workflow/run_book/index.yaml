@@ -5,5 +5,19 @@
 by_alertname:
   PaymentsAPIHighErrorRate: PaymentsAPIHighErrorRate.md
   PodCrashLoopBackOff: PodCrashLoopBackOff.md
+  PodImagePullBackOff: PodImagePullBackOff.md
+
+# Secondary key: diagnosis_context.hypothesis.category (freeform LLM text).
+# Used when alertname is not available (e.g. execute-phase remediation workflow).
+by_hypothesis_category:
+  crash_loop: PodCrashLoopBackOff.md
+  crashloop: PodCrashLoopBackOff.md
+  crashloopbackoff: PodCrashLoopBackOff.md
+  image_pull: PodImagePullBackOff.md
+  image_pull_back_off: PodImagePullBackOff.md
+  imagepullbackoff: PodImagePullBackOff.md
+  errimagepull: PodImagePullBackOff.md
+  wrong_image: PodImagePullBackOff.md
+  invalid_image: PodImagePullBackOff.md
 
 default: default.md

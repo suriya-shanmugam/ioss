@@ -5,6 +5,31 @@ from typing import Any
 
 from execution_policy import ExecutionPolicy, parse_resource_value
 
+# Resource kinds the remediation agent must never access.
+# These are either security-sensitive or entirely outside the scope of workload remediation.
+_FORBIDDEN_RESOURCE_KINDS: frozenset[str] = frozenset(
+    {
+        "secret",
+        "secrets",
+        "serviceaccount",
+        "serviceaccounts",
+        "clusterrole",
+        "clusterroles",
+        "clusterrolebinding",
+        "clusterrolebindings",
+        "role",
+        "roles",
+        "rolebinding",
+        "rolebindings",
+        "networkpolicy",
+        "networkpolicies",
+    }
+)
+
+
+def _is_forbidden_kind(kind: Any) -> bool:
+    return isinstance(kind, str) and kind.strip().lower() in _FORBIDDEN_RESOURCE_KINDS
+
 
 @dataclass
 class ValidationResult:
@@ -38,6 +63,19 @@ def _validate_name(name: Any, allowed: frozenset[str], label: str) -> str | None
     value = str(name)
     if value not in allowed:
         return f"{label.capitalize()} '{value}' is outside allowed targets {sorted(allowed)}."
+    return None
+
+
+def _extract_name_from_label_selector(label_selector: Any) -> str | None:
+    """Extract the first value from a label selector string, e.g. 'app=foo,env=prod' → 'foo'."""
+    if not isinstance(label_selector, str):
+        return None
+    for part in label_selector.split(","):
+        part = part.strip()
+        for sep in ("=", "=="):
+            if sep in part:
+                _, _, value = part.partition(sep)
+                return value.strip() or None
     return None
 
 
@@ -96,6 +134,14 @@ def validate_kubernetes_tool_call(
         return _normalize_namespace(normalized, policy)
 
     if tool_name.startswith("mcp:kubernetes:resources_"):
+        if _is_forbidden_kind(normalized.get("kind")):
+            return ValidationResult(
+                False,
+                normalized,
+                f"Access to resource kind '{normalized['kind']}' is forbidden by remediation policy. "
+                "The remediation agent is scoped to workload resources only (Deployment, Pod, ReplicaSet, PVC, HPA).",
+            )
+
         if "namespace" in normalized or tool_name != "mcp:kubernetes:resources_create_or_update":
             namespace_result = _normalize_namespace(normalized, policy)
             if not namespace_result.allowed:
@@ -116,13 +162,26 @@ def validate_kubernetes_tool_call(
             normalized["resource"] = resource
             return ValidationResult(True, normalized)
 
-        workload_error = _validate_workload_identity(
-            normalized.get("name"),
-            normalized.get("kind"),
-            policy,
-        )
-        if workload_error:
-            return ValidationResult(False, normalized, workload_error)
+        # Workload identity check applies only to mutating operations.
+        # Read-only tools (resources_list, resources_get) must be allowed to inspect
+        # adjacent resource kinds (e.g. ReplicaSet, PVC) needed for remediation decisions.
+
+        _MUTATING_RESOURCE_TOOLS = {
+            "mcp:kubernetes:resources_create_or_update",
+            "mcp:kubernetes:resources_scale",
+            "mcp:kubernetes:resources_delete",
+        }
+        if tool_name in _MUTATING_RESOURCE_TOOLS:
+            effective_name = normalized.get("name") or _extract_name_from_label_selector(
+                normalized.get("labelSelector")
+            )
+            workload_error = _validate_workload_identity(
+                effective_name,
+                normalized.get("kind"),
+                policy,
+            )
+            if workload_error:
+                return ValidationResult(False, normalized, workload_error)
         return ValidationResult(True, normalized)
 
     return ValidationResult(
