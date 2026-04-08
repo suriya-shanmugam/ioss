@@ -108,7 +108,7 @@ def validate_kubernetes_tool_call(
                 return ValidationResult(
                     False,
                     normalized,
-                    "resources_create_or_update requires a JSON object resource payload.",
+                    "resources_create_or_update requires a JSON or YAML object resource payload.",
                 )
             error = _validate_resource_payload(resource, policy)
             if error:

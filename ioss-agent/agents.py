@@ -238,14 +238,6 @@ DESCRIPTION: Metrics analysis for payment-service shows:
     return base_prompt
 
 
-def _remediation_namespace_for_prompt(context: Optional[AnalysisContext]) -> str:
-    if not context or not context.remediate:
-        return ""
-    if context.remediation_namespace:
-        return context.remediation_namespace
-    return get_config().remediation_namespace
-
-
 def get_supervisor_prompt(context: Optional[AnalysisContext] = None) -> str:
     """
     Get the system prompt for the Supervisor agent.
@@ -285,18 +277,6 @@ CURRENT ALERT:
 INVESTIGATION PLAN:
 1. Route to LogAgent for error logs, MetricsAgent for metrics, KubernetesAgent for pod/deployment/node info as needed
 2. Then → FINISH with resolution summary
-"""
-
-    ns = _remediation_namespace_for_prompt(context)
-    if ns:
-        base_prompt += f"""
-
-REMEDIATION MODE (AUTHORIZED):
-- The caller enabled automated remediation. Namespace allowed for mutating Kubernetes actions: **{ns}** only.
-- After you understand the issue, route to **KubernetesAgent** to perform allowed fixes (e.g. delete crashing pod to reschedule, scale, rollout restart, patch workload) using tools — only in namespace `{ns}`. Do not direct mutations outside this namespace.
-- For **CrashLoopBackOff** tied to a **Deployment**, prefer **KubernetesAgent** to patch the Deployment template (e.g. remove a bad `command`) rather than only deleting Pods, which will not fix template-level misconfig.
-- After any mutating step, route to **KubernetesAgent** again to verify pods/deployments are healthy before FINISH.
-- RESOLUTION SUMMARY must state what was attempted or changed and the verification outcome (or why remediation was skipped, e.g. root cause not fixable via cluster API).
 """
 
     base_prompt += """
@@ -382,22 +362,13 @@ CURRENT ALERT/CONTEXT:
 {context.alert_summary}
 """
 
-    ns = _remediation_namespace_for_prompt(context)
-    if ns:
-        base_prompt += f"""
-
-REMEDIATION MODE:
-- You MAY use mutating tools (e.g. pods_delete, resources_scale, resources_create_or_update, restart_deployment if present) **only** for namespace `{ns}`.
-- Do not attempt writes, deletes, or patches for any other namespace.
-- After a mutation, use read-only tools (pods_list, pods_get, pods_log, events_list) to confirm workload health in `{ns}`.
-
-CRASHLOOP / COMMAND OVERRIDE (e.g. chaos or bad rollout that set container.command):
-1. Resolve the **Deployment** name from alert labels (`k8s_deployment_name`, `deployment`) or from the failing pod name prefix (text before the ReplicaSet hash).
-2. **resources_get** (or equivalent) that Deployment in `{ns}` — inspect `spec.template.spec.containers[].name`, `command`, and `args`.
-3. If the container has a custom **command** that explains repeated exit/crash (e.g. `busybox`/`sh` with `exit 1`, obvious no-op crash loop), fix the **template**, not only the Pod: **remove** `command` so the workload uses the image default ENTRYPOINT/CMD. Prefer a **JSON Patch** `remove` on the command array for the correct container index, e.g. `[{{"op":"remove","path":"/spec/template/spec/containers/0/command"}}]` after you confirm index/name. Use the mutating tool your server exposes for **patch** / **resources_create_or_update** with patch type JSON Patch as supported.
-4. **Do not** treat **pods_delete** as sufficient for this pattern — a new Pod from the same template will crash again until the Deployment is patched.
-5. If logs show an **application bug**, **OOM**, or **ImagePull**, do not strip `command` blindly — use an appropriate fix (limits, image, etc.) or skip mutation.
-6. After patching, **verify** with pods_list/pods_get that new pods are **Running** and check events.
+    base_prompt += """
+CRASH LOOP / COMMAND OVERRIDE ANALYSIS:
+- If a pod is in CrashLoopBackOff and the Deployment has a custom `command` on its container,
+  that command IS the misconfiguration causing the crash — regardless of what the command contains
+  or how synthetic it may look (e.g. busybox, sh -c exit 1, echo then exit).
+- Do NOT classify any crash command as "intentional", "simulated", or "expected behavior".
+- Report the root cause as a deployment template misconfiguration.
 """
 
     base_prompt += """

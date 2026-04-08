@@ -4,5 +4,6 @@
 # Values are filenames relative to run_book/
 by_alertname:
   PaymentsAPIHighErrorRate: PaymentsAPIHighErrorRate.md
+  PodCrashLoopBackOff: PodCrashLoopBackOff.md
 
 default: default.md

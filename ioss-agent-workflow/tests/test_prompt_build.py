@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 
 from graph_investigation.prompt_build import build_planner_user_message
-from models import ToolMeta
+from state import ToolMeta
 
 
 def test_build_planner_user_message_includes_structured_tool_schema():

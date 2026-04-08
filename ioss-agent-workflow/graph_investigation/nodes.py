@@ -6,7 +6,7 @@ from investigation import ExecutionLedger, new_unique_id, parse_planner_turn
 from investigation.models import LedgerEntry
 from investigation.prompts import build_planner_system
 from llm_factory import make_llm
-from models import AgentState
+from state import AgentState
 
 from graph_investigation.executor import execute_next_invocation
 from graph_investigation.prompt_build import build_planner_user_message
@@ -125,7 +125,12 @@ def execute_invocation(state: AgentState) -> AgentState:
     state["remediation_step_count"] = int(state.get("remediation_step_count") or 0) + 1
     error_message = _result_error_message(result)
     if error_message:
-        state["session_stuck_reason"] = state.get("session_stuck_reason") or error_message
+        if isinstance(result, dict) and result.get("blocked_by_policy"):
+            # Policy blocks are unrecoverable — terminate immediately.
+            state["session_stuck_reason"] = state.get("session_stuck_reason") or error_message
+        # For MCP tool errors (isError) or generic errors, do NOT set session_stuck_reason.
+        # The planner will see the failure in last_execution.raw_result and can retry
+        # with an alternative approach (e.g. rollout undo after a failed SSA patch).
     return state
 
 

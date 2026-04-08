@@ -2,7 +2,7 @@ from pathlib import Path
 from typing import Any, MutableMapping
 
 from execution_policy import build_execution_policy
-from models import AgentState
+from state import AgentState
 from runbook_resolver import resolve_runbook
 from tools import build_effective_tool_registry
 

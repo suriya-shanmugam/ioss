@@ -3,6 +3,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Any
 
 from boto3.dynamodb.conditions import Attr, ConditionExpressionBuilder
@@ -47,8 +48,18 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def _floats_to_decimals(value: Any) -> Any:
+    if isinstance(value, float):
+        return Decimal(str(value))
+    if isinstance(value, dict):
+        return {k: _floats_to_decimals(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_floats_to_decimals(v) for v in value]
+    return value
+
+
 def _serialize_value(value: Any) -> dict[str, Any]:
-    return _SERIALIZER.serialize(value)
+    return _SERIALIZER.serialize(_floats_to_decimals(value))
 
 
 def _serialize_item(item: dict[str, Any]) -> dict[str, Any]:

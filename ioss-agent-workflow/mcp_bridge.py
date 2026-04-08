@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from models import ToolMeta
+from state import ToolMeta
 
 _MCP_SDK_OK: bool | None = None
 

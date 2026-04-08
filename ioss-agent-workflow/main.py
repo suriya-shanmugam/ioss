@@ -13,7 +13,7 @@ import sys
 
 from execution_policy import build_execution_policy
 from graph_builder import build_graph
-from models import AgentState
+from state import AgentState
 
 SAMPLE_ALERT = {
     "alertname": "PaymentsAPIHighErrorRate",

@@ -16,6 +16,22 @@ def _strip_fences(raw: str) -> str:
     return s.strip()
 
 
+def _fix_invalid_escapes(s: str) -> str:
+    # JSON does not allow \' — LLMs produce this when embedding shell strings
+    # with single quotes (e.g. echo 'Crashing...'). Replace with the bare char.
+    _VALID = set('"\\/ bfnrtu')
+    out = []
+    i = 0
+    while i < len(s):
+        if s[i] == "\\" and i + 1 < len(s) and s[i + 1] not in _VALID:
+            out.append(s[i + 1])
+            i += 2
+        else:
+            out.append(s[i])
+            i += 1
+    return "".join(out)
+
+
 def _planned_step(row: dict[str, Any]) -> PlannedStep:
     if "tool" not in row or not isinstance(row["tool"], str):
         raise ValueError("Each remediation_plan item needs a string 'tool'")
@@ -47,8 +63,12 @@ def parse_planner_turn(raw: str) -> PlannerTurn:
     s = _strip_fences(raw)
     try:
         data = json.loads(s)
-    except json.JSONDecodeError as e:
-        raise ValueError(f"Invalid JSON from planner: {e}") from e
+    except json.JSONDecodeError:
+        s = _fix_invalid_escapes(s)
+        try:
+            data = json.loads(s)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"Invalid JSON from planner: {e}") from e
     if not isinstance(data, dict):
         raise ValueError("Planner response must be a JSON object")
 

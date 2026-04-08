@@ -4,7 +4,7 @@ from typing import Any
 
 from execution_policy import build_execution_policy
 from graph_builder import build_graph
-from models import AgentState
+from state import AgentState
 
 
 def _alert_from_diagnosis_context(diagnosis_context: dict[str, Any]) -> dict[str, Any]:

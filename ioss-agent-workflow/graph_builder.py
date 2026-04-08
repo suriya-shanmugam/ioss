@@ -7,7 +7,7 @@ from graph_investigation.nodes import (
     run_planner,
     synthesize_report,
 )
-from models import AgentState
+from state import AgentState
 
 
 def build_graph() -> "StateGraph[AgentState]":
