@@ -29,20 +29,81 @@ def _alertname_from_alert(alert: dict) -> str:
     return ""
 
 
-def resolve_runbook(repo_root: Path, alert: dict) -> tuple[str, str]:
+_INCIDENT_KEYWORDS: list[tuple[str, str]] = [
+    ("ImagePullBackOff", "PodImagePullBackOff.md"),
+    ("imagepullbackoff", "PodImagePullBackOff.md"),
+    ("ErrImagePull", "PodImagePullBackOff.md"),
+    ("errimagepull", "PodImagePullBackOff.md"),
+    ("image pull", "PodImagePullBackOff.md"),
+    ("invalid image", "PodImagePullBackOff.md"),
+    ("CrashLoopBackOff", "PodCrashLoopBackOff.md"),
+    ("crashloopbackoff", "PodCrashLoopBackOff.md"),
+    ("crash loop", "PodCrashLoopBackOff.md"),
+]
+
+
+def _hypothesis_category(diagnosis_context: dict | None) -> str:
+    if not diagnosis_context or not isinstance(diagnosis_context, dict):
+        return ""
+    hypothesis = diagnosis_context.get("hypothesis") or {}
+    category = hypothesis.get("category") or ""
+    return category.strip().lower().replace("-", "_").replace(" ", "_") if category else ""
+
+
+def _keyword_match(diagnosis_context: dict | None) -> str | None:
+    """
+    Scan incident_summary and hypothesis.statement for known Kubernetes fault state
+    names. Returns a runbook filename if matched, None otherwise.
+    This handles cases where the LLM uses a generic hypothesis category (e.g.
+    "Configuration") that doesn't map to a specific runbook via by_hypothesis_category.
+    """
+    if not diagnosis_context or not isinstance(diagnosis_context, dict):
+        return None
+    texts = [
+        diagnosis_context.get("incident_summary") or "",
+        (diagnosis_context.get("hypothesis") or {}).get("statement") or "",
+    ]
+    combined = " ".join(texts).lower()
+    for keyword, filename in _INCIDENT_KEYWORDS:
+        if keyword.lower() in combined:
+            return filename
+    return None
+
+
+def resolve_runbook(
+    repo_root: Path,
+    alert: dict,
+    diagnosis_context: dict | None = None,
+) -> tuple[str, str]:
     """
     Returns (source_label, runbook_markdown_text).
     source_label describes which file was used, for logging.
+
+    Resolution order:
+    1. alert.alertname → by_alertname in index.yaml
+    2. diagnosis_context.hypothesis.category → by_hypothesis_category in index.yaml
+    3. keyword scan of incident_summary + hypothesis.statement → _INCIDENT_KEYWORDS
+    4. default runbook
     """
     run_book_dir = repo_root / "run_book"
     index = _load_yaml(run_book_dir / "index.yaml")
     by_alertname = index.get("by_alertname") or {}
+    by_hypothesis_category = index.get("by_hypothesis_category") or {}
     default_file = index.get("default", "default.md")
 
     alertname = _alertname_from_alert(alert)
     filename = None
+
     if alertname and isinstance(by_alertname, dict):
         filename = by_alertname.get(alertname)
+
+    if not filename:
+        category = _hypothesis_category(diagnosis_context)
+        if category and isinstance(by_hypothesis_category, dict):
+            filename = by_hypothesis_category.get(category)
+
+    if not filename:
+        filename = _keyword_match(diagnosis_context)
 
     if not filename:
         filename = default_file
