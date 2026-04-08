@@ -8,9 +8,12 @@ import IncidentDetailModal from './components/IncidentDetail/IncidentDetailModal
 import LoadingSpinner from './components/UI/LoadingSpinner'
 import ErrorMessage from './components/UI/ErrorMessage'
 import ProfileSettingsPage from './components/Profile/ProfileSettingsPage'
+import TeamsPage from './components/Team/TeamsPage'
 import { useIncidents } from './hooks/useIncidents'
+import apiService from './services/api'
 
 const INCIDENTS_PATH = '/incidents'
+const TEAMS_PATH = '/teams'
 const SETTINGS_PATH = '/settings'
 const HOME_PATH = '/'
 
@@ -23,18 +26,44 @@ const getRouteFromPath = (pathname) => {
     return { view: 'settings', incidentId: null, pathname: SETTINGS_PATH }
   }
 
+  if (pathname === TEAMS_PATH) {
+    return {
+      view: 'teams',
+      incidentId: null,
+      teamId: null,
+      pathname: TEAMS_PATH,
+    }
+  }
+
   if (pathname === INCIDENTS_PATH) {
-    return { view: 'incidents', incidentId: null, pathname: INCIDENTS_PATH }
+    return {
+      view: 'incidents',
+      incidentId: null,
+      teamId: null,
+      pathname: INCIDENTS_PATH,
+    }
   }
 
   if (pathname.startsWith(`${INCIDENTS_PATH}/`)) {
     const incidentId = pathname.slice(`${INCIDENTS_PATH}/`.length)
     if (incidentId) {
-      return { view: 'incidents', incidentId, pathname }
+      return { view: 'incidents', incidentId, teamId: null, pathname }
     }
   }
 
-  return { view: 'incidents', incidentId: null, pathname: INCIDENTS_PATH }
+  if (pathname.startsWith(`${TEAMS_PATH}/`)) {
+    const teamId = pathname.slice(`${TEAMS_PATH}/`.length)
+    if (teamId) {
+      return { view: 'teams', incidentId: null, teamId, pathname }
+    }
+  }
+
+  return {
+    view: 'incidents',
+    incidentId: null,
+    teamId: null,
+    pathname: INCIDENTS_PATH,
+  }
 }
 
 const navigateTo = (pathname, { replace = false } = {}) => {
@@ -65,6 +94,13 @@ function IncidentDashboard({ route, onNavigate }) {
 
       {route.view === 'settings' ? (
         <ProfileSettingsPage />
+      ) : route.view === 'teams' ? (
+        <TeamsPage
+          initialTeamId={route.teamId}
+          onTeamSelectionChange={(teamId) =>
+            onNavigate(teamId ? `${TEAMS_PATH}/${teamId}` : TEAMS_PATH)
+          }
+        />
       ) : (
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
           <StatusFilter
@@ -128,6 +164,30 @@ function App() {
       window.removeEventListener('popstate', syncRoute)
     }
   }, [])
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      return
+    }
+
+    let isActive = true
+
+    const ensureProfile = async () => {
+      try {
+        await apiService.getMyProfile()
+      } catch (profileError) {
+        if (isActive) {
+          console.error('Failed to bootstrap user profile:', profileError)
+        }
+      }
+    }
+
+    ensureProfile()
+
+    return () => {
+      isActive = false
+    }
+  }, [isAuthenticated])
 
   const handleNavigate = (target) => {
     const pathname = target === 'settings' ? SETTINGS_PATH : target

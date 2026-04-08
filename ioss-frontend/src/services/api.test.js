@@ -19,8 +19,11 @@ describe('apiService', () => {
   it('adds auth headers and query params when fetching incidents', async () => {
     fetchAuthSession.mockResolvedValue({
       tokens: {
+        idToken: {
+          toString: () => 'id-token-123',
+        },
         accessToken: {
-          toString: () => 'token-123',
+          toString: () => 'access-token-123',
         },
       },
     })
@@ -40,7 +43,7 @@ describe('apiService', () => {
       'https://api.example.test/incidents?limit=25&status=resolved&next_token=cursor-1',
       {
         headers: {
-          Authorization: 'Bearer token-123',
+          Authorization: 'Bearer id-token-123',
         },
       }
     )
@@ -127,6 +130,85 @@ describe('apiService', () => {
       'https://api.example.test/seed/incidents',
       {
         method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      }
+    )
+  })
+
+  it('fetches teams with a search filter', async () => {
+    fetchAuthSession.mockResolvedValue({ tokens: {} })
+    globalThis.fetch.mockResolvedValue({
+      ok: true,
+      json: vi.fn().mockResolvedValue({ items: [] }),
+    })
+
+    const { default: apiService } = await import('./api')
+    await apiService.getTeams('payments')
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://api.example.test/teams?search=payments',
+      {
+        headers: {},
+      }
+    )
+  })
+
+  it('posts to the join team endpoint', async () => {
+    fetchAuthSession.mockResolvedValue({ tokens: {} })
+    globalThis.fetch.mockResolvedValue({
+      ok: true,
+      json: vi.fn().mockResolvedValue({ team_id: 'team-1' }),
+    })
+
+    const { default: apiService } = await import('./api')
+    await apiService.joinTeam('team-1')
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://api.example.test/teams/team-1/join',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      }
+    )
+  })
+
+  it('deletes a team through the team endpoint', async () => {
+    fetchAuthSession.mockResolvedValue({ tokens: {} })
+    globalThis.fetch.mockResolvedValue({
+      ok: true,
+      json: vi.fn(),
+    })
+
+    const { default: apiService } = await import('./api')
+    await apiService.deleteTeam('team-1')
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://api.example.test/teams/team-1',
+      {
+        method: 'DELETE',
+        headers: {},
+      }
+    )
+  })
+
+  it('posts to the leave team endpoint', async () => {
+    fetchAuthSession.mockResolvedValue({ tokens: {} })
+    globalThis.fetch.mockResolvedValue({
+      ok: true,
+      json: vi.fn(),
+    })
+
+    const { default: apiService } = await import('./api')
+    await apiService.leaveTeam('team-1')
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://api.example.test/teams/team-1/leave',
+      {
+        method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },

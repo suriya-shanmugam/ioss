@@ -19,9 +19,23 @@ def get_user_profile(actor: AuthenticatedUser) -> UserProfile:
     item = get_user_profile_item(actor.sub)
 
     if item:
+        email = item.email or actor.email or ""
+        display_name = item.display_name or actor.name or ""
+        if email != item.email or display_name != item.display_name:
+            profile = item.model_copy(
+                update={
+                    "email": email,
+                    "display_name": display_name,
+                    "updated_at": _now_iso(),
+                }
+            )
+            put_user_profile_item(profile)
+            return profile
         return item
 
-    return build_default_user_profile(actor)
+    profile = build_default_user_profile(actor)
+    put_user_profile_item(profile)
+    return profile
 
 
 def upsert_user_profile(actor: AuthenticatedUser, payload: UpdateUserProfileRequest) -> UserProfile:

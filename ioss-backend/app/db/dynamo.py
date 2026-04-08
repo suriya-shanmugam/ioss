@@ -44,3 +44,11 @@ def get_incident_step_attempts_table():
 
 def get_users_table():
     return get_dynamodb_resource().Table(settings.USERS_TABLE_NAME)
+
+
+def get_teams_table():
+    return get_dynamodb_resource().Table(settings.TEAMS_TABLE_NAME)
+
+
+def get_team_memberships_table():
+    return get_dynamodb_resource().Table(settings.TEAM_MEMBERSHIPS_TABLE_NAME)

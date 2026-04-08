@@ -234,6 +234,48 @@ resource "aws_dynamodb_table" "users" {
   }
 }
 
+resource "aws_dynamodb_table" "teams" {
+  name           = "Teams"
+  billing_mode   = "PROVISIONED"
+  read_capacity  = 5
+  write_capacity = 5
+  hash_key       = "team_id"
+
+  attribute {
+    name = "team_id"
+    type = "S"
+  }
+
+  tags = {
+    Environment = "dev"
+    Application = "backend"
+  }
+}
+
+resource "aws_dynamodb_table" "team_memberships" {
+  name           = "TeamMemberships"
+  billing_mode   = "PROVISIONED"
+  read_capacity  = 5
+  write_capacity = 5
+  hash_key       = "team_id"
+  range_key      = "user_id"
+
+  attribute {
+    name = "team_id"
+    type = "S"
+  }
+
+  attribute {
+    name = "user_id"
+    type = "S"
+  }
+
+  tags = {
+    Environment = "dev"
+    Application = "backend"
+  }
+}
+
 resource "aws_dynamodb_table" "incident_steps" {
   name           = "IncidentSteps"
   billing_mode   = "PROVISIONED"
@@ -404,6 +446,8 @@ resource "aws_iam_role_policy" "backend_dynamo_policy" {
           aws_dynamodb_table.incident_step_attempts.arn,
           "${aws_dynamodb_table.incident_step_attempts.arn}/index/*",
           aws_dynamodb_table.users.arn,
+          aws_dynamodb_table.teams.arn,
+          aws_dynamodb_table.team_memberships.arn,
         ]
       },
       {
@@ -847,6 +891,14 @@ resource "kubernetes_deployment" "backend" {
           env {
             name  = "USERS_TABLE_NAME"
             value = aws_dynamodb_table.users.name
+          }
+          env {
+            name  = "TEAMS_TABLE_NAME"
+            value = aws_dynamodb_table.teams.name
+          }
+          env {
+            name  = "TEAM_MEMBERSHIPS_TABLE_NAME"
+            value = aws_dynamodb_table.team_memberships.name
           }
           env {
             name  = "INCIDENT_STEPS_TABLE_NAME"

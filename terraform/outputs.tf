@@ -39,6 +39,16 @@ output "ioss_incident_steps_table_name" {
   value       = module.ioss.incident_steps_table_name
 }
 
+output "ioss_teams_table_name" {
+  description = "DynamoDB table name for teams."
+  value       = module.ioss.teams_table_name
+}
+
+output "ioss_team_memberships_table_name" {
+  description = "DynamoDB table name for team memberships."
+  value       = module.ioss.team_memberships_table_name
+}
+
 output "ioss_agent_work_queue_url" {
   description = "SQS queue URL for backend -> agent work dispatch."
   value       = module.ioss.agent_work_queue_url

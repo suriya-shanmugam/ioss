@@ -4,6 +4,7 @@ import { useAuth } from '../../auth/useAuth'
 import apiService from '../../services/api'
 
 const INCIDENTS_PATH = '/incidents'
+const TEAMS_PATH = '/teams'
 const SETTINGS_PATH = '/settings'
 
 const Header = ({ activeView, onViewChange, onSeedSuccess }) => {
@@ -90,6 +91,16 @@ const Header = ({ activeView, onViewChange, onSeedSuccess }) => {
               }`}
             >
               Incidents
+            </button>
+            <button
+              onClick={() => onViewChange(TEAMS_PATH)}
+              className={`rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                activeView === 'teams'
+                  ? 'bg-slate-900 text-white'
+                  : 'border border-gray-300 text-gray-700 hover:bg-gray-50'
+              }`}
+            >
+              Teams
             </button>
             <button
               onClick={() => onViewChange(SETTINGS_PATH)}
