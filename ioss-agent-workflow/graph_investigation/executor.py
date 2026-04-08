@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from execution_policy import execution_policy_from_state
 from investigation.ledger import ExecutionLedger
 from tool_guardrails import validate_kubernetes_tool_call
@@ -19,7 +21,18 @@ def run_ledger_fetch(ledger: ExecutionLedger, args: dict) -> dict:
         return {"error": str(e), "unique_id": uid}
 
 
+def _normalize_args(tool: str, args: dict) -> dict:
+    """Ensure tool args meet MCP contract requirements."""
+    if tool == "mcp:kubernetes:resources_create_or_update":
+        resource = args.get("resource")
+        if isinstance(resource, dict):
+            args = dict(args)
+            args["resource"] = json.dumps(resource)
+    return args
+
+
 def run_dispatch(tool: str, args: dict) -> dict:
+    args = _normalize_args(tool, args)
     print(f"[remediation] Running {tool}({args})...")
     return dispatch_tool(tool, args)
 
