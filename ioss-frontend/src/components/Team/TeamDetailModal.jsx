@@ -1,0 +1,222 @@
+import React from 'react'
+import { X, Users, ShieldCheck } from 'lucide-react'
+import LoadingSpinner from '../UI/LoadingSpinner'
+import ErrorMessage from '../UI/ErrorMessage'
+import { useTeamDetail } from '../../hooks/useTeams'
+
+const TeamDetailModal = ({
+  teamId,
+  onClose,
+  onTeamDeleted,
+  onTeamLeft,
+  onTeamUpdated,
+}) => {
+  const {
+    team,
+    loading,
+    error,
+    joining,
+    deleting,
+    leaving,
+    deleteTeam,
+    joinTeam,
+    leaveTeam,
+    refetch,
+  } = useTeamDetail(teamId)
+
+  const handleJoin = async () => {
+    const updatedTeam = await joinTeam()
+    if (updatedTeam && onTeamUpdated) {
+      await onTeamUpdated(updatedTeam)
+    }
+  }
+
+  const handleDelete = async () => {
+    const confirmed = window.confirm(
+      `Delete team "${team.name}" and remove all memberships?`
+    )
+    if (!confirmed) {
+      return
+    }
+
+    await deleteTeam()
+    if (onTeamDeleted) {
+      await onTeamDeleted(team.team_id)
+    }
+  }
+
+  const handleLeave = async () => {
+    const confirmed = window.confirm(`Leave team "${team.name}"?`)
+    if (!confirmed) {
+      return
+    }
+
+    await leaveTeam()
+    if (onTeamLeft) {
+      await onTeamLeft(team.team_id)
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
+        <div className="rounded-xl bg-white p-8 shadow-2xl">
+          <LoadingSpinner />
+        </div>
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
+        <div className="max-w-md rounded-xl bg-white p-8 shadow-2xl">
+          <ErrorMessage message={error} onRetry={refetch} />
+          <button
+            onClick={onClose}
+            className="mt-4 w-full rounded-lg bg-gray-600 px-4 py-2 text-white transition-colors hover:bg-gray-700"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  if (!team) {
+    return null
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
+      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-slate-50 shadow-2xl">
+        <div className="border-b border-slate-200 bg-white p-6">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-3">
+                <h2 className="text-2xl font-bold text-slate-900">
+                  {team.name}
+                </h2>
+                <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium uppercase tracking-wide text-slate-600">
+                  {team.is_member ? 'Member' : 'Read only'}
+                </span>
+              </div>
+              <p className="mt-2 text-sm text-slate-600">
+                {team.description || 'No description yet.'}
+              </p>
+              <div className="mt-4 flex flex-wrap gap-4 text-sm text-slate-500">
+                <span>Slug: {team.slug}</span>
+                <span>{team.member_count} members</span>
+                {team.membership_role && (
+                  <span>Role: {team.membership_role}</span>
+                )}
+              </div>
+            </div>
+            <button
+              onClick={onClose}
+              className="rounded-lg p-2 transition-colors hover:bg-slate-100"
+            >
+              <X size={24} className="text-slate-500" />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-6">
+          {!team.is_member && (
+            <div className="mb-6 rounded-2xl border border-blue-200 bg-blue-50 px-5 py-4">
+              <div className="flex items-start gap-3">
+                <ShieldCheck className="mt-0.5 text-blue-600" size={18} />
+                <div>
+                  <p className="text-sm font-semibold text-blue-900">
+                    You can view this team now and join it to manage future
+                    on-call settings.
+                  </p>
+                  <p className="mt-1 text-sm text-blue-700">
+                    Phase 1 includes membership only, so this modal is read-only
+                    until you join.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <section className="rounded-2xl border border-slate-200 bg-white p-5">
+            <div className="mb-4 flex items-center gap-2">
+              <Users size={18} className="text-slate-600" />
+              <h3 className="text-lg font-semibold text-slate-900">Members</h3>
+            </div>
+            <div className="space-y-3">
+              {team.members.map((member) => (
+                <div
+                  key={member.user_id}
+                  className="flex flex-col gap-1 rounded-xl border border-slate-200 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div>
+                    <p className="font-medium text-slate-900">
+                      {member.display_name || member.email || member.user_id}
+                    </p>
+                    <p className="text-sm text-slate-500">
+                      {member.email || member.user_id}
+                    </p>
+                  </div>
+                  <div className="flex gap-2 text-xs uppercase tracking-wide text-slate-500">
+                    <span className="rounded-full bg-slate-100 px-3 py-1">
+                      {member.role}
+                    </span>
+                    <span className="rounded-full bg-slate-100 px-3 py-1">
+                      {member.state}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        <div className="border-t border-slate-200 bg-white px-6 py-4">
+          <div className="flex justify-between gap-3">
+            <div>
+              {team.membership_role === 'owner' && (
+                <button
+                  onClick={handleDelete}
+                  disabled={deleting}
+                  className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-sm font-semibold text-rose-700 transition-colors hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {deleting ? 'Deleting...' : 'Delete Team'}
+                </button>
+              )}
+              {team.is_member && team.membership_role !== 'owner' && (
+                <button
+                  onClick={handleLeave}
+                  disabled={leaving}
+                  className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-800 transition-colors hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {leaving ? 'Leaving...' : 'Leave Team'}
+                </button>
+              )}
+            </div>
+            <div className="flex gap-3">
+              <button
+                onClick={onClose}
+                className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+              >
+                Close
+              </button>
+              {!team.is_member && (
+                <button
+                  onClick={handleJoin}
+                  disabled={joining}
+                  className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
+                >
+                  {joining ? 'Joining...' : 'Join Team'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export default TeamDetailModal

@@ -15,6 +15,8 @@ class Settings:
         "INCIDENT_STEP_ATTEMPTS_TABLE_NAME", "IncidentStepAttempts"
     )
     USERS_TABLE_NAME: str = os.getenv("USERS_TABLE_NAME", "Users")
+    TEAMS_TABLE_NAME: str = os.getenv("TEAMS_TABLE_NAME", "Teams")
+    TEAM_MEMBERSHIPS_TABLE_NAME: str = os.getenv("TEAM_MEMBERSHIPS_TABLE_NAME", "TeamMemberships")
     DYNAMODB_ENDPOINT_URL: str = os.getenv("DYNAMODB_ENDPOINT_URL", "")  # For LocalStack
 
     # AWS Credentials (optional - can use IAM roles in production)

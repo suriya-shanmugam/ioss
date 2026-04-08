@@ -15,15 +15,61 @@ def test_build_default_user_profile_uses_claims(sample_claims):
 
 
 def test_get_user_profile_returns_existing_record(sample_claims, monkeypatch):
+    put_profile = Mock()
+    existing_profile = UserProfile(
+        user_id="user-123",
+        email="saved@example.com",
+        display_name="Saved User",
+    )
     monkeypatch.setattr(
         user_service,
         "get_user_profile_item",
-        Mock(return_value=UserProfile(user_id="user-123", email="saved@example.com")),
+        Mock(return_value=existing_profile),
     )
+    monkeypatch.setattr(user_service, "put_user_profile_item", put_profile)
 
     profile = user_service.get_user_profile(sample_claims)
 
-    assert profile == UserProfile(user_id="user-123", email="saved@example.com")
+    assert profile == existing_profile
+    put_profile.assert_not_called()
+
+
+def test_get_user_profile_backfills_missing_identity_fields(sample_claims, monkeypatch):
+    put_profile = Mock()
+    monkeypatch.setattr(
+        user_service,
+        "get_user_profile_item",
+        Mock(
+            return_value=UserProfile(
+                user_id="user-123",
+                email="",
+                display_name="",
+                created_at="2026-04-01T00:00:00Z",
+                updated_at="2026-04-01T00:00:00Z",
+            )
+        ),
+    )
+    monkeypatch.setattr(user_service, "put_user_profile_item", put_profile)
+
+    profile = user_service.get_user_profile(sample_claims)
+
+    assert profile.email == "user@example.com"
+    assert profile.display_name == "Example User"
+    assert profile.created_at == "2026-04-01T00:00:00Z"
+    put_profile.assert_called_once_with(profile)
+
+
+def test_get_user_profile_persists_default_record_when_missing(sample_claims, monkeypatch):
+    put_profile = Mock()
+    monkeypatch.setattr(user_service, "get_user_profile_item", Mock(return_value=None))
+    monkeypatch.setattr(user_service, "put_user_profile_item", put_profile)
+
+    profile = user_service.get_user_profile(sample_claims)
+
+    assert profile.user_id == "user-123"
+    assert profile.email == "user@example.com"
+    assert profile.display_name == "Example User"
+    put_profile.assert_called_once_with(profile)
 
 
 def test_upsert_user_profile_merges_payload_and_claims(sample_claims, monkeypatch):

@@ -38,6 +38,16 @@ output "incident_steps_table_name" {
   value       = aws_dynamodb_table.incident_steps.name
 }
 
+output "teams_table_name" {
+  description = "DynamoDB table name for teams."
+  value       = aws_dynamodb_table.teams.name
+}
+
+output "team_memberships_table_name" {
+  description = "DynamoDB table name for team memberships."
+  value       = aws_dynamodb_table.team_memberships.name
+}
+
 output "agent_work_queue_url" {
   description = "SQS queue URL for agent work dispatch."
   value       = aws_sqs_queue.agent_work.id

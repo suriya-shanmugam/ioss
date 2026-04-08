@@ -39,10 +39,12 @@ class ApiService {
 
     try {
       const session = await fetchAuthSession()
+      const idToken = session.tokens?.idToken?.toString()
       const accessToken = session.tokens?.accessToken?.toString()
+      const bearerToken = idToken || accessToken
 
-      if (accessToken) {
-        headers.Authorization = `Bearer ${accessToken}`
+      if (bearerToken) {
+        headers.Authorization = `Bearer ${bearerToken}`
       }
     } catch (error) {
       console.warn('No authenticated session available for API request.', error)
@@ -232,6 +234,150 @@ class ApiService {
       return await response.json()
     } catch (error) {
       console.error('Error updating profile:', error)
+      throw error
+    }
+  }
+
+  async getTeams(search = '') {
+    try {
+      const headers = await this.createHeaders()
+      const queryParams = new URLSearchParams()
+      if (search.trim()) {
+        queryParams.append('search', search.trim())
+      }
+      const url = queryParams.toString()
+        ? `${API_BASE_URL}/teams?${queryParams.toString()}`
+        : `${API_BASE_URL}/teams`
+      const response = await fetch(url, { headers })
+
+      if (!response.ok) {
+        throw new Error(`API Error: ${response.status} ${response.statusText}`)
+      }
+
+      return await response.json()
+    } catch (error) {
+      console.error('Error fetching teams:', error)
+      throw error
+    }
+  }
+
+  async createTeam(payload) {
+    try {
+      const headers = await this.createHeaders({
+        'Content-Type': 'application/json',
+      })
+      const response = await fetch(`${API_BASE_URL}/teams`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+      })
+
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => null)
+        const detail = formatApiErrorDetail(errorBody?.detail)
+        throw new Error(
+          detail
+            ? `API Error: ${response.status} ${detail}`
+            : `API Error: ${response.status} ${response.statusText}`
+        )
+      }
+
+      return await response.json()
+    } catch (error) {
+      console.error('Error creating team:', error)
+      throw error
+    }
+  }
+
+  async getTeamById(teamId) {
+    try {
+      const headers = await this.createHeaders()
+      const response = await fetch(`${API_BASE_URL}/teams/${teamId}`, {
+        headers,
+      })
+
+      if (!response.ok) {
+        throw new Error(`API Error: ${response.status} ${response.statusText}`)
+      }
+
+      return await response.json()
+    } catch (error) {
+      console.error('Error fetching team:', error)
+      throw error
+    }
+  }
+
+  async joinTeam(teamId) {
+    try {
+      const headers = await this.createHeaders({
+        'Content-Type': 'application/json',
+      })
+      const response = await fetch(`${API_BASE_URL}/teams/${teamId}/join`, {
+        method: 'POST',
+        headers,
+      })
+
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => null)
+        const detail = formatApiErrorDetail(errorBody?.detail)
+        throw new Error(
+          detail
+            ? `API Error: ${response.status} ${detail}`
+            : `API Error: ${response.status} ${response.statusText}`
+        )
+      }
+
+      return await response.json()
+    } catch (error) {
+      console.error('Error joining team:', error)
+      throw error
+    }
+  }
+
+  async deleteTeam(teamId) {
+    try {
+      const headers = await this.createHeaders()
+      const response = await fetch(`${API_BASE_URL}/teams/${teamId}`, {
+        method: 'DELETE',
+        headers,
+      })
+
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => null)
+        const detail = formatApiErrorDetail(errorBody?.detail)
+        throw new Error(
+          detail
+            ? `API Error: ${response.status} ${detail}`
+            : `API Error: ${response.status} ${response.statusText}`
+        )
+      }
+    } catch (error) {
+      console.error('Error deleting team:', error)
+      throw error
+    }
+  }
+
+  async leaveTeam(teamId) {
+    try {
+      const headers = await this.createHeaders({
+        'Content-Type': 'application/json',
+      })
+      const response = await fetch(`${API_BASE_URL}/teams/${teamId}/leave`, {
+        method: 'POST',
+        headers,
+      })
+
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => null)
+        const detail = formatApiErrorDetail(errorBody?.detail)
+        throw new Error(
+          detail
+            ? `API Error: ${response.status} ${detail}`
+            : `API Error: ${response.status} ${response.statusText}`
+        )
+      }
+    } catch (error) {
+      console.error('Error leaving team:', error)
       throw error
     }
   }
