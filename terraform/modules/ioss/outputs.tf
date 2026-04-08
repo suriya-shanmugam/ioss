@@ -48,6 +48,16 @@ output "team_memberships_table_name" {
   value       = aws_dynamodb_table.team_memberships.name
 }
 
+output "grafana_alert_catalog_table_name" {
+  description = "DynamoDB table name for Grafana alert catalog entries."
+  value       = aws_dynamodb_table.grafana_alert_catalog.name
+}
+
+output "alert_ownerships_table_name" {
+  description = "DynamoDB table name for team alert ownership mappings."
+  value       = aws_dynamodb_table.alert_ownerships.name
+}
+
 output "agent_work_queue_url" {
   description = "SQS queue URL for agent work dispatch."
   value       = aws_sqs_queue.agent_work.id

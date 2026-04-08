@@ -276,6 +276,48 @@ resource "aws_dynamodb_table" "team_memberships" {
   }
 }
 
+resource "aws_dynamodb_table" "grafana_alert_catalog" {
+  name           = "GrafanaAlertCatalog"
+  billing_mode   = "PROVISIONED"
+  read_capacity  = 5
+  write_capacity = 5
+  hash_key       = "alert_key"
+
+  attribute {
+    name = "alert_key"
+    type = "S"
+  }
+
+  tags = {
+    Environment = "dev"
+    Application = "backend"
+  }
+}
+
+resource "aws_dynamodb_table" "alert_ownerships" {
+  name           = "AlertOwnerships"
+  billing_mode   = "PROVISIONED"
+  read_capacity  = 5
+  write_capacity = 5
+  hash_key       = "alert_key"
+  range_key      = "team_id"
+
+  attribute {
+    name = "alert_key"
+    type = "S"
+  }
+
+  attribute {
+    name = "team_id"
+    type = "S"
+  }
+
+  tags = {
+    Environment = "dev"
+    Application = "backend"
+  }
+}
+
 resource "aws_dynamodb_table" "incident_steps" {
   name           = "IncidentSteps"
   billing_mode   = "PROVISIONED"
@@ -448,6 +490,8 @@ resource "aws_iam_role_policy" "backend_dynamo_policy" {
           aws_dynamodb_table.users.arn,
           aws_dynamodb_table.teams.arn,
           aws_dynamodb_table.team_memberships.arn,
+          aws_dynamodb_table.grafana_alert_catalog.arn,
+          aws_dynamodb_table.alert_ownerships.arn,
         ]
       },
       {
@@ -901,6 +945,14 @@ resource "kubernetes_deployment" "backend" {
             value = aws_dynamodb_table.team_memberships.name
           }
           env {
+            name  = "GRAFANA_ALERT_CATALOG_TABLE_NAME"
+            value = aws_dynamodb_table.grafana_alert_catalog.name
+          }
+          env {
+            name  = "ALERT_OWNERSHIPS_TABLE_NAME"
+            value = aws_dynamodb_table.alert_ownerships.name
+          }
+          env {
             name  = "INCIDENT_STEPS_TABLE_NAME"
             value = aws_dynamodb_table.incident_steps.name
           }
@@ -943,6 +995,14 @@ resource "kubernetes_deployment" "backend" {
           env {
             name  = "COGNITO_USER_POOL_CLIENT_ID"
             value = aws_cognito_user_pool_client.frontend.id
+          }
+          env {
+            name  = "GRAFANA_MCP_URL"
+            value = var.grafana_url
+          }
+          env {
+            name  = "GRAFANA_MCP_API_KEY"
+            value = var.grafana_api_key
           }
           env {
             name  = "EMAIL_NOTIFICATIONS_ENABLED"
@@ -1238,7 +1298,7 @@ resource "kubernetes_deployment" "frontend" {
           }
           env {
             name  = "VITE_GRAFANA_BASE_URL"
-            value = var.grafana_base_url
+            value = var.grafana_url
           }
           env {
             name  = "VITE_COGNITO_REGION"

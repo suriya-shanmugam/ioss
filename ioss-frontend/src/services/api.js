@@ -409,6 +409,127 @@ class ApiService {
       throw error
     }
   }
+
+  async getTeamAlerts(teamId) {
+    try {
+      const headers = await this.createHeaders()
+      const response = await fetch(`${API_BASE_URL}/teams/${teamId}/alerts`, {
+        headers,
+      })
+
+      if (!response.ok) {
+        throw new Error(`API Error: ${response.status} ${response.statusText}`)
+      }
+
+      return await response.json()
+    } catch (error) {
+      console.error('Error fetching team alerts:', error)
+      throw error
+    }
+  }
+
+  async getUnownedAlerts() {
+    try {
+      const headers = await this.createHeaders()
+      const response = await fetch(`${API_BASE_URL}/alerts/unowned`, {
+        headers,
+      })
+
+      if (!response.ok) {
+        throw new Error(`API Error: ${response.status} ${response.statusText}`)
+      }
+
+      return await response.json()
+    } catch (error) {
+      console.error('Error fetching unowned alerts:', error)
+      throw error
+    }
+  }
+
+  async syncAlertCatalog() {
+    try {
+      const headers = await this.createHeaders({
+        'Content-Type': 'application/json',
+      })
+      const response = await fetch(`${API_BASE_URL}/alerts/catalog/sync`, {
+        method: 'POST',
+        headers,
+      })
+
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => null)
+        const detail = formatApiErrorDetail(errorBody?.detail)
+        throw new Error(
+          detail
+            ? `API Error: ${response.status} ${detail}`
+            : `API Error: ${response.status} ${response.statusText}`
+        )
+      }
+
+      return await response.json()
+    } catch (error) {
+      console.error('Error syncing alert catalog:', error)
+      throw error
+    }
+  }
+
+  async claimTeamAlert(teamId, alertKey) {
+    try {
+      const headers = await this.createHeaders()
+      const encodedAlertKey = encodeURIComponent(alertKey)
+      const response = await fetch(
+        `${API_BASE_URL}/teams/${teamId}/alerts/${encodedAlertKey}`,
+        {
+          method: 'PUT',
+          headers,
+        }
+      )
+
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => null)
+        const detail = formatApiErrorDetail(errorBody?.detail)
+        throw new Error(
+          detail
+            ? `API Error: ${response.status} ${detail}`
+            : `API Error: ${response.status} ${response.statusText}`
+        )
+      }
+
+      return await response.json()
+    } catch (error) {
+      console.error('Error claiming team alert:', error)
+      throw error
+    }
+  }
+
+  async unclaimTeamAlert(teamId, alertKey) {
+    try {
+      const headers = await this.createHeaders()
+      const encodedAlertKey = encodeURIComponent(alertKey)
+      const response = await fetch(
+        `${API_BASE_URL}/teams/${teamId}/alerts/${encodedAlertKey}`,
+        {
+          method: 'DELETE',
+          headers,
+        }
+      )
+
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => null)
+        const detail = formatApiErrorDetail(errorBody?.detail)
+        throw new Error(
+          detail
+            ? `API Error: ${response.status} ${detail}`
+            : `API Error: ${response.status} ${response.statusText}`
+        )
+      }
+
+      return await response.json()
+    } catch (error) {
+      console.error('Error removing team alert ownership:', error)
+      throw error
+    }
+  }
 }
 
 export default new ApiService()

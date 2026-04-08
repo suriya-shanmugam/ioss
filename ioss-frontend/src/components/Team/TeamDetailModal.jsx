@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { X, Users, ShieldCheck } from 'lucide-react'
 import LoadingSpinner from '../UI/LoadingSpinner'
 import ErrorMessage from '../UI/ErrorMessage'
@@ -11,18 +11,30 @@ const TeamDetailModal = ({
   onTeamLeft,
   onTeamUpdated,
 }) => {
+  const [selectedOwnedAlertKey, setSelectedOwnedAlertKey] = useState('')
+  const [selectedUnownedAlertKey, setSelectedUnownedAlertKey] = useState('')
+  const [selectedMissingAlertKey, setSelectedMissingAlertKey] = useState('')
   const {
     team,
+    teamAlerts,
+    unownedAlerts,
     loading,
+    loadingAlerts,
     error,
     joining,
     deleting,
     leaving,
     savingOnCall,
+    syncingAlerts,
+    claimingAlertKey,
+    unclaimingAlertKey,
     deleteTeam,
     joinTeam,
     leaveTeam,
     updateOnCall,
+    syncAlertCatalog,
+    claimAlert,
+    unclaimAlert,
     refetch,
   } = useTeamDetail(teamId)
 
@@ -61,6 +73,102 @@ const TeamDetailModal = ({
 
   const handleOnCallChange = async (event) => {
     await updateOnCall(event.target.value || null)
+  }
+
+  const handleSyncAlerts = async () => {
+    await syncAlertCatalog()
+    setSelectedOwnedAlertKey('')
+    setSelectedUnownedAlertKey('')
+    setSelectedMissingAlertKey('')
+  }
+
+  const handleClaimSelectedAlert = async () => {
+    if (!selectedUnownedAlertKey) {
+      return
+    }
+
+    await claimAlert(selectedUnownedAlertKey)
+    setSelectedUnownedAlertKey('')
+  }
+
+  const handleUnclaimOwnedAlert = async () => {
+    if (!selectedOwnedAlertKey) {
+      return
+    }
+
+    await unclaimAlert(selectedOwnedAlertKey)
+    setSelectedOwnedAlertKey('')
+  }
+
+  const handleUnclaimMissingAlert = async () => {
+    if (!selectedMissingAlertKey) {
+      return
+    }
+
+    await unclaimAlert(selectedMissingAlertKey)
+    setSelectedMissingAlertKey('')
+  }
+
+  const renderAlertList = (items, emptyMessage, selectedAlertKey, onSelect) => {
+    if (loadingAlerts) {
+      return (
+        <div className="rounded-xl border border-dashed border-slate-300 px-4 py-5 text-sm text-slate-500">
+          Loading alert ownership...
+        </div>
+      )
+    }
+
+    if (items.length === 0) {
+      return (
+        <div className="rounded-xl border border-dashed border-slate-300 px-4 py-5 text-sm text-slate-500">
+          {emptyMessage}
+        </div>
+      )
+    }
+
+    return (
+      <div className="space-y-3">
+        {items.map((alert) => {
+          return (
+            <button
+              type="button"
+              key={alert.alert_key}
+              onClick={() =>
+                onSelect(
+                  selectedAlertKey === alert.alert_key ? '' : alert.alert_key
+                )
+              }
+              className={`w-full rounded-xl border px-4 py-3 text-left transition-colors ${
+                selectedAlertKey === alert.alert_key
+                  ? 'border-blue-400 bg-blue-50'
+                  : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              <div>
+                <div className="flex items-start justify-between gap-3">
+                  <p className="font-medium text-slate-900">{alert.title}</p>
+                  {selectedAlertKey === alert.alert_key && (
+                    <span className="rounded-full bg-blue-100 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-blue-700">
+                      Selected
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-sm text-slate-500">
+                  Alert name: {alert.alert_name}
+                </p>
+                {(alert.folder_title || alert.group_name) && (
+                  <p className="mt-1 text-xs uppercase tracking-wide text-slate-400">
+                    {[alert.folder_title, alert.group_name]
+                      .filter(Boolean)
+                      .join(' / ')}
+                  </p>
+                )}
+              </div>
+            </button>
+          )
+        })}
+      </div>
+    )
   }
 
   if (loading) {
@@ -138,8 +246,8 @@ const TeamDetailModal = ({
                     on-call settings.
                   </p>
                   <p className="mt-1 text-sm text-blue-700">
-                    Phase 1 includes membership only, so this modal is read-only
-                    until you join.
+                    You can inspect members and alert ownership now. Join the
+                    team to manage ownership and future team settings.
                   </p>
                 </div>
               </div>
@@ -214,6 +322,117 @@ const TeamDetailModal = ({
                   </div>
                 </div>
               ))}
+            </div>
+          </section>
+
+          <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
+            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <h3 className="text-lg font-semibold text-slate-900">
+                  Alert Ownership
+                </h3>
+                <p className="mt-1 text-sm text-slate-600">
+                  Grafana remains the source of truth for which alerts exist.
+                  Teams claim ownership here.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleSyncAlerts}
+                disabled={syncingAlerts}
+                className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {syncingAlerts ? 'Syncing...' : 'Sync Grafana Alerts'}
+              </button>
+            </div>
+
+            <div className="grid gap-4 lg:grid-cols-3">
+              <div>
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <h4 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
+                    Owned By This Team
+                  </h4>
+                  {team.membership_role === 'owner' && (
+                    <button
+                      type="button"
+                      onClick={handleUnclaimOwnedAlert}
+                      disabled={
+                        !selectedOwnedAlertKey ||
+                        unclaimingAlertKey === selectedOwnedAlertKey
+                      }
+                      className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {unclaimingAlertKey === selectedOwnedAlertKey
+                        ? 'Saving...'
+                        : 'Remove Ownership'}
+                    </button>
+                  )}
+                </div>
+                {renderAlertList(
+                  teamAlerts.owned_alerts || [],
+                  'This team does not own any active Grafana alerts yet.',
+                  selectedOwnedAlertKey,
+                  setSelectedOwnedAlertKey
+                )}
+              </div>
+
+              <div>
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <h4 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
+                    Unowned Alerts
+                  </h4>
+                  {team.membership_role === 'owner' && (
+                    <button
+                      type="button"
+                      onClick={handleClaimSelectedAlert}
+                      disabled={
+                        !selectedUnownedAlertKey ||
+                        claimingAlertKey === selectedUnownedAlertKey
+                      }
+                      className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {claimingAlertKey === selectedUnownedAlertKey
+                        ? 'Saving...'
+                        : 'Claim Alert'}
+                    </button>
+                  )}
+                </div>
+                {renderAlertList(
+                  unownedAlerts,
+                  'All active Grafana alerts currently have an owner.',
+                  selectedUnownedAlertKey,
+                  setSelectedUnownedAlertKey
+                )}
+              </div>
+
+              <div>
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <h4 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
+                    Missing From Grafana
+                  </h4>
+                  {team.membership_role === 'owner' && (
+                    <button
+                      type="button"
+                      onClick={handleUnclaimMissingAlert}
+                      disabled={
+                        !selectedMissingAlertKey ||
+                        unclaimingAlertKey === selectedMissingAlertKey
+                      }
+                      className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {unclaimingAlertKey === selectedMissingAlertKey
+                        ? 'Saving...'
+                        : 'Remove Ownership'}
+                    </button>
+                  )}
+                </div>
+                {renderAlertList(
+                  teamAlerts.missing_alerts || [],
+                  'No stale team-owned alerts were found.',
+                  selectedMissingAlertKey,
+                  setSelectedMissingAlertKey
+                )}
+              </div>
             </div>
           </section>
         </div>

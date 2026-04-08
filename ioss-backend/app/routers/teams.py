@@ -4,10 +4,16 @@ from app.auth import get_current_user
 from app.models import (
     AuthenticatedUser,
     CreateTeamRequest,
+    TeamAlertOwnershipResponse,
     TeamDetail,
     TeamListResponse,
     TeamMemberSummary,
     UpdateTeamOnCallRequest,
+)
+from app.services.alert_catalog_service import (
+    claim_team_alert,
+    list_team_alerts,
+    unclaim_team_alert,
 )
 from app.services.team_service import (
     create_team,
@@ -57,6 +63,14 @@ def get_team_members(team_id: str, current_user: AuthenticatedUser = Depends(get
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+@router.get("/{team_id}/alerts", response_model=TeamAlertOwnershipResponse)
+def get_team_alerts(team_id: str, current_user: AuthenticatedUser = Depends(get_current_user)):
+    try:
+        return list_team_alerts(team_id, current_user)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.post("/{team_id}/join", response_model=TeamDetail)
 def join_team_endpoint(team_id: str, current_user: AuthenticatedUser = Depends(get_current_user)):
     try:
@@ -96,5 +110,33 @@ def update_team_on_call_endpoint(
         return update_team_on_call(team_id, current_user, payload)
     except ValueError as exc:
         if str(exc) == "Team not found":
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.put("/{team_id}/alerts/{alert_key:path}", response_model=TeamAlertOwnershipResponse)
+def claim_team_alert_endpoint(
+    team_id: str,
+    alert_key: str,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    try:
+        return claim_team_alert(team_id, alert_key, current_user)
+    except ValueError as exc:
+        if str(exc) in {"Team not found", "Alert not found"}:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.delete("/{team_id}/alerts/{alert_key:path}", response_model=TeamAlertOwnershipResponse)
+def unclaim_team_alert_endpoint(
+    team_id: str,
+    alert_key: str,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    try:
+        return unclaim_team_alert(team_id, alert_key, current_user)
+    except ValueError as exc:
+        if str(exc) in {"Team not found", "Alert not found"}:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         raise HTTPException(status_code=403, detail=str(exc)) from exc

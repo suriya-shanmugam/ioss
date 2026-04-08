@@ -118,8 +118,15 @@ variable "otlp_endpoint" {
   default     = ""
 }
 
-variable "grafana_base_url" {
-  description = "Public Grafana base URL used by the frontend for Tempo trace links."
+variable "grafana_url" {
+  description = "Grafana base URL used by the frontend and backend alert catalog sync."
   type        = string
   default     = ""
+}
+
+variable "grafana_api_key" {
+  description = "Grafana API key used by the backend alert catalog sync."
+  type        = string
+  default     = ""
+  sensitive   = true
 }

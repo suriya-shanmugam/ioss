@@ -17,6 +17,10 @@ class Settings:
     USERS_TABLE_NAME: str = os.getenv("USERS_TABLE_NAME", "Users")
     TEAMS_TABLE_NAME: str = os.getenv("TEAMS_TABLE_NAME", "Teams")
     TEAM_MEMBERSHIPS_TABLE_NAME: str = os.getenv("TEAM_MEMBERSHIPS_TABLE_NAME", "TeamMemberships")
+    GRAFANA_ALERT_CATALOG_TABLE_NAME: str = os.getenv(
+        "GRAFANA_ALERT_CATALOG_TABLE_NAME", "GrafanaAlertCatalog"
+    )
+    ALERT_OWNERSHIPS_TABLE_NAME: str = os.getenv("ALERT_OWNERSHIPS_TABLE_NAME", "AlertOwnerships")
     DYNAMODB_ENDPOINT_URL: str = os.getenv("DYNAMODB_ENDPOINT_URL", "")  # For LocalStack
 
     # AWS Credentials (optional - can use IAM roles in production)
@@ -37,6 +41,10 @@ class Settings:
     COGNITO_REGION: str = os.getenv("COGNITO_REGION", "")
     COGNITO_USER_POOL_ID: str = os.getenv("COGNITO_USER_POOL_ID", "")
     COGNITO_USER_POOL_CLIENT_ID: str = os.getenv("COGNITO_USER_POOL_CLIENT_ID", "")
+
+    # Grafana API Settings
+    GRAFANA_MCP_URL: str = os.getenv("GRAFANA_MCP_URL", "")
+    GRAFANA_MCP_API_KEY: str = os.getenv("GRAFANA_MCP_API_KEY", "")
 
     # Email Notification Settings
     EMAIL_NOTIFICATIONS_ENABLED: bool = (

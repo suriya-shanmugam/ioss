@@ -95,12 +95,22 @@ export const useTeams = (search = '') => {
 
 export const useTeamDetail = (teamId) => {
   const [team, setTeam] = useState(null)
+  const [teamAlerts, setTeamAlerts] = useState({
+    team_id: teamId,
+    owned_alerts: [],
+    missing_alerts: [],
+  })
+  const [unownedAlerts, setUnownedAlerts] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [joining, setJoining] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const [savingOnCall, setSavingOnCall] = useState(false)
+  const [loadingAlerts, setLoadingAlerts] = useState(true)
+  const [syncingAlerts, setSyncingAlerts] = useState(false)
+  const [claimingAlertKey, setClaimingAlertKey] = useState('')
+  const [unclaimingAlertKey, setUnclaimingAlertKey] = useState('')
 
   const fetchTeam = useCallback(async () => {
     if (!teamId) {
@@ -118,6 +128,30 @@ export const useTeamDetail = (teamId) => {
       setError(err.message)
     } finally {
       setLoading(false)
+    }
+  }, [teamId])
+
+  const fetchAlertOwnership = useCallback(async () => {
+    if (!teamId) {
+      setTeamAlerts({ team_id: teamId, owned_alerts: [], missing_alerts: [] })
+      setUnownedAlerts([])
+      setLoadingAlerts(false)
+      return
+    }
+
+    try {
+      setLoadingAlerts(true)
+      setError(null)
+      const [teamAlertResponse, unownedResponse] = await Promise.all([
+        apiService.getTeamAlerts(teamId),
+        apiService.getUnownedAlerts(),
+      ])
+      setTeamAlerts(teamAlertResponse)
+      setUnownedAlerts(unownedResponse.items || [])
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoadingAlerts(false)
     }
   }, [teamId])
 
@@ -198,23 +232,102 @@ export const useTeamDetail = (teamId) => {
     [teamId]
   )
 
+  const syncAlertCatalog = useCallback(async () => {
+    try {
+      setSyncingAlerts(true)
+      setError(null)
+      await apiService.syncAlertCatalog()
+      await fetchAlertOwnership()
+    } catch (err) {
+      setError(err.message)
+      throw err
+    } finally {
+      setSyncingAlerts(false)
+    }
+  }, [fetchAlertOwnership])
+
+  const claimAlert = useCallback(
+    async (alertKey) => {
+      if (!teamId) {
+        return null
+      }
+
+      try {
+        setClaimingAlertKey(alertKey)
+        setError(null)
+        const data = await apiService.claimTeamAlert(teamId, alertKey)
+        setTeamAlerts(data)
+        const unownedResponse = await apiService.getUnownedAlerts()
+        setUnownedAlerts(unownedResponse.items || [])
+        return data
+      } catch (err) {
+        setError(err.message)
+        throw err
+      } finally {
+        setClaimingAlertKey('')
+      }
+    },
+    [teamId]
+  )
+
+  const unclaimAlert = useCallback(
+    async (alertKey) => {
+      if (!teamId) {
+        return null
+      }
+
+      try {
+        setUnclaimingAlertKey(alertKey)
+        setError(null)
+        const data = await apiService.unclaimTeamAlert(teamId, alertKey)
+        setTeamAlerts(data)
+        const unownedResponse = await apiService.getUnownedAlerts()
+        setUnownedAlerts(unownedResponse.items || [])
+        return data
+      } catch (err) {
+        setError(err.message)
+        throw err
+      } finally {
+        setUnclaimingAlertKey('')
+      }
+    },
+    [teamId]
+  )
+
   useEffect(() => {
     fetchTeam()
   }, [fetchTeam])
 
+  useEffect(() => {
+    fetchAlertOwnership()
+  }, [fetchAlertOwnership])
+
+  const refetch = useCallback(async () => {
+    await Promise.all([fetchTeam(), fetchAlertOwnership()])
+  }, [fetchAlertOwnership, fetchTeam])
+
   return {
     team,
+    teamAlerts,
+    unownedAlerts,
     loading,
+    loadingAlerts,
     error,
     joining,
     deleting,
     leaving,
     savingOnCall,
+    syncingAlerts,
+    claimingAlertKey,
+    unclaimingAlertKey,
     deleteTeam,
     joinTeam,
     leaveTeam,
     updateOnCall,
-    refetch: fetchTeam,
+    syncAlertCatalog,
+    claimAlert,
+    unclaimAlert,
+    refetch,
     setTeam,
   }
 }

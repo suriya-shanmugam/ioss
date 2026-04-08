@@ -1,6 +1,13 @@
 from unittest.mock import Mock
 
-from app.models import CreateTeamRequest, TeamDetail, TeamListResponse, UpdateTeamOnCallRequest
+from app.models import (
+    CreateTeamRequest,
+    GrafanaAlertCatalogEntry,
+    TeamAlertOwnershipResponse,
+    TeamDetail,
+    TeamListResponse,
+    UpdateTeamOnCallRequest,
+)
 from app.routers import teams
 
 
@@ -97,3 +104,47 @@ def test_update_team_on_call_endpoint_delegates_to_service(monkeypatch):
 
     assert result == team_detail
     teams.update_team_on_call.assert_called_once()
+
+
+def test_get_team_alerts_endpoint_delegates_to_service(monkeypatch):
+    response = TeamAlertOwnershipResponse(
+        team_id="team-1",
+        owned_alerts=[],
+        missing_alerts=[],
+    )
+    monkeypatch.setattr(teams, "list_team_alerts", Mock(return_value=response))
+
+    result = teams.get_team_alerts("team-1", current_user={"sub": "user-123"})
+
+    assert result == response
+    teams.list_team_alerts.assert_called_once_with("team-1", {"sub": "user-123"})
+
+
+def test_claim_team_alert_endpoint_delegates_to_service(monkeypatch):
+    response = TeamAlertOwnershipResponse(
+        team_id="team-1",
+        owned_alerts=[
+            GrafanaAlertCatalogEntry(
+                alert_key="rule-1",
+                title="PodCrashLoopBackOff",
+                alert_name="PodCrashLoopBackOff",
+            )
+        ],
+        missing_alerts=[],
+    )
+    monkeypatch.setattr(teams, "claim_team_alert", Mock(return_value=response))
+
+    result = teams.claim_team_alert_endpoint("team-1", "rule-1", current_user={"sub": "user-123"})
+
+    assert result == response
+    teams.claim_team_alert.assert_called_once_with("team-1", "rule-1", {"sub": "user-123"})
+
+
+def test_unclaim_team_alert_endpoint_delegates_to_service(monkeypatch):
+    response = TeamAlertOwnershipResponse(team_id="team-1", owned_alerts=[], missing_alerts=[])
+    monkeypatch.setattr(teams, "unclaim_team_alert", Mock(return_value=response))
+
+    result = teams.unclaim_team_alert_endpoint("team-1", "rule-1", current_user={"sub": "user-123"})
+
+    assert result == response
+    teams.unclaim_team_alert.assert_called_once_with("team-1", "rule-1", {"sub": "user-123"})

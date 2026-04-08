@@ -52,3 +52,11 @@ def get_teams_table():
 
 def get_team_memberships_table():
     return get_dynamodb_resource().Table(settings.TEAM_MEMBERSHIPS_TABLE_NAME)
+
+
+def get_grafana_alert_catalog_table():
+    return get_dynamodb_resource().Table(settings.GRAFANA_ALERT_CATALOG_TABLE_NAME)
+
+
+def get_alert_ownerships_table():
+    return get_dynamodb_resource().Table(settings.ALERT_OWNERSHIPS_TABLE_NAME)

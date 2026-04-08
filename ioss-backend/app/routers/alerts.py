@@ -1,13 +1,42 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, HTTPException
 from ioss_common.workflow import IncidentStatus
 from opentelemetry import trace
 
-from app.models import GrafanaWebhook
+from app.auth import get_current_user
+from app.models import (
+    AlertCatalogSyncResponse,
+    AuthenticatedUser,
+    GrafanaAlertCatalogResponse,
+    GrafanaWebhook,
+)
 from app.services.agent_workflow_service import enqueue_incident_for_analysis
+from app.services.alert_catalog_service import (
+    list_alert_catalog,
+    list_unowned_alerts,
+    sync_grafana_alert_catalog,
+)
 from app.services.notification_queue_service import enqueue_incident_email_notification
 
 router = APIRouter(prefix="/alerts", tags=["Alerts"])
 tracer = trace.get_tracer(__name__)
+
+
+@router.get("/catalog", response_model=GrafanaAlertCatalogResponse)
+def get_alert_catalog(current_user: AuthenticatedUser = Depends(get_current_user)):
+    return list_alert_catalog(current_user)
+
+
+@router.get("/unowned", response_model=GrafanaAlertCatalogResponse)
+def get_unowned_alerts(current_user: AuthenticatedUser = Depends(get_current_user)):
+    return list_unowned_alerts(current_user)
+
+
+@router.post("/catalog/sync", response_model=AlertCatalogSyncResponse)
+def sync_alert_catalog(current_user: AuthenticatedUser = Depends(get_current_user)):
+    try:
+        return sync_grafana_alert_catalog(current_user)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("", status_code=202)
