@@ -13,6 +13,7 @@ from app.models import (
     TeamMemberSummary,
     TeamRole,
     TeamSummary,
+    UpdateTeamOnCallRequest,
 )
 from app.repositories.teams import (
     delete_team_item,
@@ -157,6 +158,10 @@ def get_team_detail(team_id: str, actor: AuthenticatedUser) -> TeamDetail:
                 state=membership.state,
             )
         )
+    current_on_call_member = next(
+        (member for member in members if member.user_id == team.current_on_call_user_id),
+        None,
+    )
 
     return TeamDetail(
         team_id=team.team_id,
@@ -164,6 +169,8 @@ def get_team_detail(team_id: str, actor: AuthenticatedUser) -> TeamDetail:
         slug=team.slug,
         description=team.description,
         created_by=team.created_by,
+        current_on_call_user_id=team.current_on_call_user_id,
+        current_on_call_member=current_on_call_member,
         created_at=team.created_at,
         updated_at=team.updated_at,
         is_member=viewer_membership is not None
@@ -173,6 +180,34 @@ def get_team_detail(team_id: str, actor: AuthenticatedUser) -> TeamDetail:
         member_count=len(memberships),
         members=members,
     )
+
+
+def update_team_on_call(
+    team_id: str, actor: AuthenticatedUser, payload: UpdateTeamOnCallRequest
+) -> TeamDetail:
+    user_id = _require_user_id(actor)
+    team = get_team_item(team_id)
+    if not team:
+        raise ValueError("Team not found")
+
+    membership = get_team_membership_item(team_id, user_id)
+    if not membership or membership.role is not TeamRole.OWNER:
+        raise ValueError("Only team owners can update on-call")
+
+    next_on_call_user_id = payload.user_id
+    if next_on_call_user_id:
+        selected_membership = get_team_membership_item(team_id, next_on_call_user_id)
+        if not selected_membership or selected_membership.state is not TeamMembershipState.ACTIVE:
+            raise ValueError("On-call user must be an active team member")
+
+    updated_team = team.model_copy(
+        update={
+            "current_on_call_user_id": next_on_call_user_id,
+            "updated_at": _now_iso(),
+        }
+    )
+    put_team_item(updated_team)
+    return get_team_detail(team_id, actor)
 
 
 def delete_team(team_id: str, actor: AuthenticatedUser) -> None:

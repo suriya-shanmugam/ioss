@@ -141,7 +141,8 @@ module "ioss" {
   ses_from_email                   = var.ses_from_email
   ses_from_name                    = var.ses_from_name
   otlp_endpoint                    = module.grafana_observability.otlp_http_endpoint
-  grafana_base_url                 = var.grafana_mcp_url
+  grafana_url                      = var.grafana_mcp_url
+  grafana_api_key                  = var.grafana_mcp_api_key
 
   depends_on = [
     module.grafana_observability

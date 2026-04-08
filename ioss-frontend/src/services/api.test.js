@@ -215,4 +215,117 @@ describe('apiService', () => {
       }
     )
   })
+
+  it('updates the team on-call assignment', async () => {
+    fetchAuthSession.mockResolvedValue({ tokens: {} })
+    globalThis.fetch.mockResolvedValue({
+      ok: true,
+      json: vi.fn().mockResolvedValue({ team_id: 'team-1' }),
+    })
+
+    const { default: apiService } = await import('./api')
+    await apiService.updateTeamOnCall('team-1', { user_id: 'user-2' })
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://api.example.test/teams/team-1/on-call',
+      {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ user_id: 'user-2' }),
+      }
+    )
+  })
+
+  it('fetches team alert ownership', async () => {
+    fetchAuthSession.mockResolvedValue({ tokens: {} })
+    globalThis.fetch.mockResolvedValue({
+      ok: true,
+      json: vi.fn().mockResolvedValue({
+        team_id: 'team-1',
+        owned_alerts: [],
+        missing_alerts: [],
+      }),
+    })
+
+    const { default: apiService } = await import('./api')
+    await apiService.getTeamAlerts('team-1')
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://api.example.test/teams/team-1/alerts',
+      {
+        headers: {},
+      }
+    )
+  })
+
+  it('posts to the alert catalog sync endpoint', async () => {
+    fetchAuthSession.mockResolvedValue({ tokens: {} })
+    globalThis.fetch.mockResolvedValue({
+      ok: true,
+      json: vi.fn().mockResolvedValue({
+        synced_at: '2026-04-07T10:00:00Z',
+      }),
+    })
+
+    const { default: apiService } = await import('./api')
+    await apiService.syncAlertCatalog()
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://api.example.test/alerts/catalog/sync',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+      }
+    )
+  })
+
+  it('claims alert ownership for a team', async () => {
+    fetchAuthSession.mockResolvedValue({ tokens: {} })
+    globalThis.fetch.mockResolvedValue({
+      ok: true,
+      json: vi.fn().mockResolvedValue({
+        team_id: 'team-1',
+        owned_alerts: [],
+        missing_alerts: [],
+      }),
+    })
+
+    const { default: apiService } = await import('./api')
+    await apiService.claimTeamAlert('team-1', 'folder/group:rule-1')
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://api.example.test/teams/team-1/alerts/folder%2Fgroup%3Arule-1',
+      {
+        method: 'PUT',
+        headers: {},
+      }
+    )
+  })
+
+  it('removes alert ownership for a team', async () => {
+    fetchAuthSession.mockResolvedValue({ tokens: {} })
+    globalThis.fetch.mockResolvedValue({
+      ok: true,
+      json: vi.fn().mockResolvedValue({
+        team_id: 'team-1',
+        owned_alerts: [],
+        missing_alerts: [],
+      }),
+    })
+
+    const { default: apiService } = await import('./api')
+    await apiService.unclaimTeamAlert('team-1', 'rule-1')
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://api.example.test/teams/team-1/alerts/rule-1',
+      {
+        method: 'DELETE',
+        headers: {},
+      }
+    )
+  })
 })

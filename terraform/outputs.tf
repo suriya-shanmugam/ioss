@@ -49,6 +49,16 @@ output "ioss_team_memberships_table_name" {
   value       = module.ioss.team_memberships_table_name
 }
 
+output "ioss_grafana_alert_catalog_table_name" {
+  description = "DynamoDB table name for Grafana alert catalog entries."
+  value       = module.ioss.grafana_alert_catalog_table_name
+}
+
+output "ioss_alert_ownerships_table_name" {
+  description = "DynamoDB table name for alert ownership mappings."
+  value       = module.ioss.alert_ownerships_table_name
+}
+
 output "ioss_agent_work_queue_url" {
   description = "SQS queue URL for backend -> agent work dispatch."
   value       = module.ioss.agent_work_queue_url

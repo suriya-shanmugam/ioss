@@ -1,3 +1,10 @@
+from app.models.alert_catalog import (
+    AlertCatalogSyncResponse,
+    AlertOwnership,
+    GrafanaAlertCatalogEntry,
+    GrafanaAlertCatalogResponse,
+    TeamAlertOwnershipResponse,
+)
 from app.models.grafana import GrafanaAlert, GrafanaAnnotation, GrafanaLabels, GrafanaWebhook
 from app.models.incidents import (
     ActionItem,
@@ -28,15 +35,20 @@ from app.models.teams import (
     TeamMemberSummary,
     TeamRole,
     TeamSummary,
+    UpdateTeamOnCallRequest,
 )
 from app.models.users import AuthenticatedUser, UpdateUserProfileRequest, UserProfile
 
 __all__ = [
     "ActionItem",
+    "AlertCatalogSyncResponse",
+    "AlertOwnership",
     "AuthenticatedUser",
     "AgentServiceResponse",
     "CreateTeamRequest",
     "GrafanaAlert",
+    "GrafanaAlertCatalogEntry",
+    "GrafanaAlertCatalogResponse",
     "GrafanaAnnotation",
     "GrafanaLabels",
     "GrafanaWebhook",
@@ -54,6 +66,7 @@ __all__ = [
     "RUNNABLE_INCIDENT_STEP_KINDS",
     "RemediationStatus",
     "Team",
+    "TeamAlertOwnershipResponse",
     "TeamDetail",
     "TeamListResponse",
     "TeamMemberSummary",
@@ -61,6 +74,7 @@ __all__ = [
     "TeamMembershipState",
     "TeamRole",
     "TeamSummary",
+    "UpdateTeamOnCallRequest",
     "UpdateUserProfileRequest",
     "UserProfile",
 ]

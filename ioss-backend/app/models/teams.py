@@ -18,6 +18,7 @@ class Team(BaseModel):
     slug: str
     description: str = ""
     created_by: str
+    current_on_call_user_id: str | None = None
     created_at: str | None = None
     updated_at: str | None = None
 
@@ -85,5 +86,13 @@ class TeamDetail(BaseModel):
     is_member: bool = False
     membership_role: TeamRole | None = None
     membership_state: TeamMembershipState | None = None
+    current_on_call_user_id: str | None = None
+    current_on_call_member: TeamMemberSummary | None = None
     member_count: int = 0
     members: list[TeamMemberSummary] = Field(default_factory=list)
+
+
+class UpdateTeamOnCallRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    user_id: str | None = None
