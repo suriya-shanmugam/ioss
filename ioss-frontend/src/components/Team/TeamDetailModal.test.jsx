@@ -24,6 +24,8 @@ describe('TeamDetailModal', () => {
         slug: 'payments',
         description: 'Owns payment APIs',
         is_member: false,
+        current_on_call_user_id: null,
+        current_on_call_member: null,
         member_count: 1,
         members: [
           {
@@ -40,9 +42,11 @@ describe('TeamDetailModal', () => {
       joining: false,
       deleting: false,
       leaving: false,
+      savingOnCall: false,
       deleteTeam: vi.fn(),
       joinTeam,
       leaveTeam: vi.fn(),
+      updateOnCall: vi.fn(),
       refetch: vi.fn(),
     })
 
@@ -77,6 +81,8 @@ describe('TeamDetailModal', () => {
         description: 'Owns payment APIs',
         is_member: true,
         membership_role: 'owner',
+        current_on_call_user_id: null,
+        current_on_call_member: null,
         member_count: 1,
         members: [],
       },
@@ -85,9 +91,11 @@ describe('TeamDetailModal', () => {
       joining: false,
       deleting: false,
       leaving: false,
+      savingOnCall: false,
       deleteTeam,
       joinTeam: vi.fn(),
       leaveTeam: vi.fn(),
+      updateOnCall: vi.fn(),
       refetch: vi.fn(),
     })
 
@@ -124,6 +132,8 @@ describe('TeamDetailModal', () => {
         description: 'Owns payment APIs',
         is_member: true,
         membership_role: 'member',
+        current_on_call_user_id: null,
+        current_on_call_member: null,
         member_count: 2,
         members: [],
       },
@@ -132,9 +142,11 @@ describe('TeamDetailModal', () => {
       joining: false,
       deleting: false,
       leaving: false,
+      savingOnCall: false,
       deleteTeam: vi.fn(),
       joinTeam: vi.fn(),
       leaveTeam,
+      updateOnCall: vi.fn(),
       refetch: vi.fn(),
     })
 
@@ -156,5 +168,72 @@ describe('TeamDetailModal', () => {
     })
 
     confirmSpy.mockRestore()
+  })
+
+  it('lets an owner update the current on-call member', async () => {
+    const updateOnCall = vi.fn().mockResolvedValue({ team_id: 'team-1' })
+
+    mockUseTeamDetail.mockReturnValue({
+      team: {
+        team_id: 'team-1',
+        name: 'Payments',
+        slug: 'payments',
+        description: 'Owns payment APIs',
+        is_member: true,
+        membership_role: 'owner',
+        current_on_call_user_id: 'user-1',
+        current_on_call_member: {
+          user_id: 'user-1',
+          display_name: 'Example User',
+          email: 'user@example.com',
+        },
+        member_count: 2,
+        members: [
+          {
+            user_id: 'user-1',
+            display_name: 'Example User',
+            email: 'user@example.com',
+            role: 'owner',
+            state: 'active',
+          },
+          {
+            user_id: 'user-2',
+            display_name: 'Second User',
+            email: 'second@example.com',
+            role: 'member',
+            state: 'active',
+          },
+        ],
+      },
+      loading: false,
+      error: null,
+      joining: false,
+      deleting: false,
+      leaving: false,
+      savingOnCall: false,
+      deleteTeam: vi.fn(),
+      joinTeam: vi.fn(),
+      leaveTeam: vi.fn(),
+      updateOnCall,
+      refetch: vi.fn(),
+    })
+
+    render(
+      <TeamDetailModal
+        teamId="team-1"
+        onClose={vi.fn()}
+        onTeamDeleted={vi.fn()}
+        onTeamLeft={vi.fn()}
+        onTeamUpdated={vi.fn()}
+      />
+    )
+
+    fireEvent.change(screen.getByLabelText(/set current on-call/i), {
+      target: { value: 'user-2' },
+    })
+
+    await waitFor(() => {
+      expect(updateOnCall).toHaveBeenCalledWith('user-2')
+    })
   })
 })

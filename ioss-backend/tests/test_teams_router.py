@@ -1,6 +1,6 @@
 from unittest.mock import Mock
 
-from app.models import CreateTeamRequest, TeamDetail, TeamListResponse
+from app.models import CreateTeamRequest, TeamDetail, TeamListResponse, UpdateTeamOnCallRequest
 from app.routers import teams
 
 
@@ -74,3 +74,26 @@ def test_leave_team_endpoint_delegates_to_service(monkeypatch):
 
     assert result is None
     teams.leave_team.assert_called_once_with("team-1", {"sub": "user-123"})
+
+
+def test_update_team_on_call_endpoint_delegates_to_service(monkeypatch):
+    team_detail = TeamDetail(
+        team_id="team-1",
+        name="Payments",
+        slug="payments",
+        created_by="user-123",
+        current_on_call_user_id="user-456",
+        is_member=True,
+        member_count=2,
+        members=[],
+    )
+    monkeypatch.setattr(teams, "update_team_on_call", Mock(return_value=team_detail))
+
+    result = teams.update_team_on_call_endpoint(
+        "team-1",
+        UpdateTeamOnCallRequest(user_id="user-456"),
+        current_user={"sub": "user-123"},
+    )
+
+    assert result == team_detail
+    teams.update_team_on_call.assert_called_once()

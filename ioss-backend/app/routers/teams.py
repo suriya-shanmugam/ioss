@@ -7,6 +7,7 @@ from app.models import (
     TeamDetail,
     TeamListResponse,
     TeamMemberSummary,
+    UpdateTeamOnCallRequest,
 )
 from app.services.team_service import (
     create_team,
@@ -15,6 +16,7 @@ from app.services.team_service import (
     join_team,
     leave_team,
     list_teams,
+    update_team_on_call,
 )
 
 router = APIRouter(prefix="/teams", tags=["Teams"])
@@ -78,6 +80,20 @@ def delete_team_endpoint(team_id: str, current_user: AuthenticatedUser = Depends
 def leave_team_endpoint(team_id: str, current_user: AuthenticatedUser = Depends(get_current_user)):
     try:
         leave_team(team_id, current_user)
+    except ValueError as exc:
+        if str(exc) == "Team not found":
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.put("/{team_id}/on-call", response_model=TeamDetail)
+def update_team_on_call_endpoint(
+    team_id: str,
+    payload: UpdateTeamOnCallRequest,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    try:
+        return update_team_on_call(team_id, current_user, payload)
     except ValueError as exc:
         if str(exc) == "Team not found":
             raise HTTPException(status_code=404, detail=str(exc)) from exc

@@ -215,4 +215,26 @@ describe('apiService', () => {
       }
     )
   })
+
+  it('updates the team on-call assignment', async () => {
+    fetchAuthSession.mockResolvedValue({ tokens: {} })
+    globalThis.fetch.mockResolvedValue({
+      ok: true,
+      json: vi.fn().mockResolvedValue({ team_id: 'team-1' }),
+    })
+
+    const { default: apiService } = await import('./api')
+    await apiService.updateTeamOnCall('team-1', { user_id: 'user-2' })
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://api.example.test/teams/team-1/on-call',
+      {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ user_id: 'user-2' }),
+      }
+    )
+  })
 })

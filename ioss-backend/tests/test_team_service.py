@@ -2,7 +2,14 @@ from unittest.mock import Mock
 
 import pytest
 
-from app.models import CreateTeamRequest, Team, TeamMembership, TeamRole, UserProfile
+from app.models import (
+    CreateTeamRequest,
+    Team,
+    TeamMembership,
+    TeamRole,
+    UpdateTeamOnCallRequest,
+    UserProfile,
+)
 from app.services import team_service
 
 
@@ -178,6 +185,93 @@ def test_delete_team_removes_team_and_memberships(sample_claims, monkeypatch):
     delete_membership_item.assert_any_call("team-1", "user-123")
     delete_membership_item.assert_any_call("team-1", "user-456")
     delete_team_item.assert_called_once_with("team-1")
+
+
+def test_update_team_on_call_requires_owner(sample_claims, monkeypatch):
+    monkeypatch.setattr(
+        team_service,
+        "get_team_item",
+        Mock(
+            return_value=Team(team_id="team-1", name="Payments", slug="payments", created_by="u1")
+        ),
+    )
+    monkeypatch.setattr(
+        team_service,
+        "get_team_membership_item",
+        Mock(
+            return_value=TeamMembership(team_id="team-1", user_id="user-123", role=TeamRole.MEMBER)
+        ),
+    )
+
+    with pytest.raises(ValueError, match="Only team owners"):
+        team_service.update_team_on_call(
+            "team-1", sample_claims, UpdateTeamOnCallRequest(user_id="user-456")
+        )
+
+
+def test_update_team_on_call_requires_active_team_member(sample_claims, monkeypatch):
+    monkeypatch.setattr(
+        team_service,
+        "get_team_item",
+        Mock(
+            return_value=Team(team_id="team-1", name="Payments", slug="payments", created_by="u1")
+        ),
+    )
+    monkeypatch.setattr(
+        team_service,
+        "get_team_membership_item",
+        Mock(
+            side_effect=[
+                TeamMembership(team_id="team-1", user_id="user-123", role=TeamRole.OWNER),
+                None,
+            ]
+        ),
+    )
+
+    with pytest.raises(ValueError, match="active team member"):
+        team_service.update_team_on_call(
+            "team-1", sample_claims, UpdateTeamOnCallRequest(user_id="user-456")
+        )
+
+
+def test_update_team_on_call_persists_selected_member(sample_claims, monkeypatch):
+    put_team_item = Mock()
+    monkeypatch.setattr(
+        team_service,
+        "get_team_item",
+        Mock(
+            return_value=Team(
+                team_id="team-1",
+                name="Payments",
+                slug="payments",
+                created_by="u1",
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        team_service,
+        "get_team_membership_item",
+        Mock(
+            side_effect=[
+                TeamMembership(team_id="team-1", user_id="user-123", role=TeamRole.OWNER),
+                TeamMembership(team_id="team-1", user_id="user-456", role=TeamRole.MEMBER),
+            ]
+        ),
+    )
+    monkeypatch.setattr(team_service, "put_team_item", put_team_item)
+    monkeypatch.setattr(
+        team_service,
+        "get_team_detail",
+        Mock(return_value=Mock(team_id="team-1", current_on_call_user_id="user-456")),
+    )
+
+    result = team_service.update_team_on_call(
+        "team-1", sample_claims, UpdateTeamOnCallRequest(user_id="user-456")
+    )
+
+    assert result.current_on_call_user_id == "user-456"
+    updated_team = put_team_item.call_args.args[0]
+    assert updated_team.current_on_call_user_id == "user-456"
 
 
 def test_leave_team_rejects_owner(sample_claims, monkeypatch):

@@ -381,6 +381,34 @@ class ApiService {
       throw error
     }
   }
+
+  async updateTeamOnCall(teamId, payload) {
+    try {
+      const headers = await this.createHeaders({
+        'Content-Type': 'application/json',
+      })
+      const response = await fetch(`${API_BASE_URL}/teams/${teamId}/on-call`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify(payload),
+      })
+
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => null)
+        const detail = formatApiErrorDetail(errorBody?.detail)
+        throw new Error(
+          detail
+            ? `API Error: ${response.status} ${detail}`
+            : `API Error: ${response.status} ${response.statusText}`
+        )
+      }
+
+      return await response.json()
+    } catch (error) {
+      console.error('Error updating team on-call:', error)
+      throw error
+    }
+  }
 }
 
 export default new ApiService()

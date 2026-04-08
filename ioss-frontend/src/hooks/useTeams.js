@@ -100,6 +100,7 @@ export const useTeamDetail = (teamId) => {
   const [joining, setJoining] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [leaving, setLeaving] = useState(false)
+  const [savingOnCall, setSavingOnCall] = useState(false)
 
   const fetchTeam = useCallback(async () => {
     if (!teamId) {
@@ -173,6 +174,30 @@ export const useTeamDetail = (teamId) => {
     }
   }, [teamId])
 
+  const updateOnCall = useCallback(
+    async (userId) => {
+      if (!teamId) {
+        return null
+      }
+
+      try {
+        setSavingOnCall(true)
+        setError(null)
+        const data = await apiService.updateTeamOnCall(teamId, {
+          user_id: userId,
+        })
+        setTeam(data)
+        return data
+      } catch (err) {
+        setError(err.message)
+        throw err
+      } finally {
+        setSavingOnCall(false)
+      }
+    },
+    [teamId]
+  )
+
   useEffect(() => {
     fetchTeam()
   }, [fetchTeam])
@@ -184,9 +209,11 @@ export const useTeamDetail = (teamId) => {
     joining,
     deleting,
     leaving,
+    savingOnCall,
     deleteTeam,
     joinTeam,
     leaveTeam,
+    updateOnCall,
     refetch: fetchTeam,
     setTeam,
   }

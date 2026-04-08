@@ -18,9 +18,11 @@ const TeamDetailModal = ({
     joining,
     deleting,
     leaving,
+    savingOnCall,
     deleteTeam,
     joinTeam,
     leaveTeam,
+    updateOnCall,
     refetch,
   } = useTeamDetail(teamId)
 
@@ -55,6 +57,10 @@ const TeamDetailModal = ({
     if (onTeamLeft) {
       await onTeamLeft(team.team_id)
     }
+  }
+
+  const handleOnCallChange = async (event) => {
+    await updateOnCall(event.target.value || null)
   }
 
   if (loading) {
@@ -141,6 +147,45 @@ const TeamDetailModal = ({
           )}
 
           <section className="rounded-2xl border border-slate-200 bg-white p-5">
+            <div className="mb-5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h3 className="text-lg font-semibold text-slate-900">
+                    Current On-Call
+                  </h3>
+                  <p className="mt-1 text-sm text-slate-600">
+                    {team.current_on_call_member
+                      ? team.current_on_call_member.display_name ||
+                        team.current_on_call_member.email ||
+                        team.current_on_call_member.user_id
+                      : 'No on-call member assigned yet.'}
+                  </p>
+                </div>
+                {team.membership_role === 'owner' && (
+                  <label className="block min-w-64">
+                    <span className="mb-2 block text-sm font-medium text-slate-700">
+                      Set current on-call
+                    </span>
+                    <select
+                      aria-label="Set current on-call"
+                      value={team.current_on_call_user_id || ''}
+                      onChange={handleOnCallChange}
+                      disabled={savingOnCall}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition-colors focus:border-blue-500 disabled:cursor-not-allowed disabled:bg-slate-100"
+                    >
+                      <option value="">Unassigned</option>
+                      {team.members.map((member) => (
+                        <option key={member.user_id} value={member.user_id}>
+                          {member.display_name ||
+                            member.email ||
+                            member.user_id}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+            </div>
             <div className="mb-4 flex items-center gap-2">
               <Users size={18} className="text-slate-600" />
               <h3 className="text-lg font-semibold text-slate-900">Members</h3>

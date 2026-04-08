@@ -28,6 +28,7 @@ from app.models.teams import (
     TeamMemberSummary,
     TeamRole,
     TeamSummary,
+    UpdateTeamOnCallRequest,
 )
 from app.models.users import AuthenticatedUser, UpdateUserProfileRequest, UserProfile
 
@@ -61,6 +62,7 @@ __all__ = [
     "TeamMembershipState",
     "TeamRole",
     "TeamSummary",
+    "UpdateTeamOnCallRequest",
     "UpdateUserProfileRequest",
     "UserProfile",
 ]
