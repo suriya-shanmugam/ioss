@@ -294,7 +294,7 @@ INVESTIGATION PLAN:
 REMEDIATION MODE (AUTHORIZED):
 - The caller enabled automated remediation. Namespace allowed for mutating Kubernetes actions: **{ns}** only.
 - After you understand the issue, route to **KubernetesAgent** to perform allowed fixes (e.g. delete crashing pod to reschedule, scale, rollout restart, patch workload) using tools — only in namespace `{ns}`. Do not direct mutations outside this namespace.
-- For **CrashLoopBackOff** tied to a **Deployment**, prefer **KubernetesAgent** to patch the Deployment template (e.g. remove a bad `command`) rather than only deleting Pods, which will not fix template-level misconfig.
+- For **CrashLoopBackOff** tied to a **Deployment**, prefer **KubernetesAgent** to patch the Deployment template (e.g. remove a bad `command`) rather than only deleting Pods, which will not fix template-level misconfig. Removing a field via SSA requires a two-step ownership takeover — instruct KubernetesAgent accordingly.
 - After any mutating step, route to **KubernetesAgent** again to verify pods/deployments are healthy before FINISH.
 - RESOLUTION SUMMARY must state what was attempted or changed and the verification outcome (or why remediation was skipped, e.g. root cause not fixable via cluster API).
 """
@@ -382,23 +382,50 @@ CURRENT ALERT/CONTEXT:
 {context.alert_summary}
 """
 
+    base_prompt += """
+CRASH LOOP / COMMAND OVERRIDE ANALYSIS:
+- If a pod is in CrashLoopBackOff and the Deployment has a custom `command` on its container,
+  that command IS the misconfiguration causing the crash — regardless of what the command contains
+  or how synthetic it may look (e.g. busybox, sh -c exit 1, echo then exit).
+- Do NOT classify any crash command as "intentional", "simulated", or "expected behavior".
+  All CrashLoopBackOff incidents are real issues requiring remediation.
+- Report the root cause as a deployment template misconfiguration and identify the fix:
+  patch the Deployment to remove the bad `command` so the image's default ENTRYPOINT/CMD is restored.
+"""
+
     ns = _remediation_namespace_for_prompt(context)
     if ns:
         base_prompt += f"""
 
-REMEDIATION MODE:
-- You MAY use mutating tools (e.g. pods_delete, resources_scale, resources_create_or_update, restart_deployment if present) **only** for namespace `{ns}`.
-- Do not attempt writes, deletes, or patches for any other namespace.
-- After a mutation, use read-only tools (pods_list, pods_get, pods_log, events_list) to confirm workload health in `{ns}`.
+# REMEDIATION MODE:
+# - You MAY use mutating tools (e.g. pods_delete, resources_scale, resources_create_or_update, restart_deployment if present) **only** for namespace `{ns}`.
+# - Do not attempt writes, deletes, or patches for any other namespace.
+# - After a mutation, use read-only tools (pods_list, pods_get, pods_log, events_list) to confirm workload health in `{ns}`.
 
-CRASHLOOP / COMMAND OVERRIDE (e.g. chaos or bad rollout that set container.command):
-1. Resolve the **Deployment** name from alert labels (`k8s_deployment_name`, `deployment`) or from the failing pod name prefix (text before the ReplicaSet hash).
-2. **resources_get** (or equivalent) that Deployment in `{ns}` — inspect `spec.template.spec.containers[].name`, `command`, and `args`.
-3. If the container has a custom **command** that explains repeated exit/crash (e.g. `busybox`/`sh` with `exit 1`, obvious no-op crash loop), fix the **template**, not only the Pod: **remove** `command` so the workload uses the image default ENTRYPOINT/CMD. Prefer a **JSON Patch** `remove` on the command array for the correct container index, e.g. `[{{"op":"remove","path":"/spec/template/spec/containers/0/command"}}]` after you confirm index/name. Use the mutating tool your server exposes for **patch** / **resources_create_or_update** with patch type JSON Patch as supported.
-4. **Do not** treat **pods_delete** as sufficient for this pattern — a new Pod from the same template will crash again until the Deployment is patched.
-5. If logs show an **application bug**, **OOM**, or **ImagePull**, do not strip `command` blindly — use an appropriate fix (limits, image, etc.) or skip mutation.
-6. After patching, **verify** with pods_list/pods_get that new pods are **Running** and check events.
-"""
+# CRASHLOOP / COMMAND OVERRIDE REMEDIATION (e.g. chaos or bad rollout that set container.command):
+# 1. Resolve the **Deployment** name from alert labels (`k8s_deployment_name`, `deployment`) or from the failing pod name prefix (text before the ReplicaSet hash).
+# 2. **resources_get** (or equivalent) that Deployment in `{ns}` — inspect `spec.template.spec.containers[].name`, `command`, `args`, AND the `managedFields` block to identify which field manager owns `command`.
+# 3. If the container has a custom **command** that explains repeated exit/crash (e.g. `busybox`/`sh` with `exit 1`, obvious no-op crash loop), fix the **template** using a TWO-STEP `resources_create_or_update` sequence with **force=true**:
+
+#    CRITICAL — SSA FIELD OWNERSHIP RULE:
+#    - `force=true` (Server-Side Apply --force-conflicts) only steals ownership of fields that ARE PRESENT in your submitted manifest.
+#    - Omitting a field from your manifest does NOT remove it if another field manager owns it — even with force=true. It silently does nothing.
+#    - To remove a field owned by a different field manager you MUST use this two-step sequence:
+
+#    STEP 1 — Steal ownership: Submit a manifest that INCLUDES the `command` field with its current value, plus `force=true`. This transfers ownership of `command` from the other manager (e.g. `OpenAPI-Generator`) to `kubernetes-mcp-server`.
+#    - Manifest: apiVersion, kind, metadata.name, metadata.namespace, spec.template.spec.containers[name, command (current value)]
+
+#    STEP 2 — Remove the field: Submit a manifest that OMITS the `command` field, plus `force=true`. Since `kubernetes-mcp-server` now owns `command`, its absence in this apply will delete it from the Deployment.
+#    - Manifest: apiVersion, kind, metadata.name, metadata.namespace, spec.template.spec.containers[name only — no command]
+
+#    - The `resource` argument must be a **JSON or YAML string**, not a dict. Serialize it before passing.
+#    - If the Deployment also has injected `initContainers` or `volumes` that are part of the same outage pattern (e.g. an `install-tools` initContainer that installs busybox), apply the same two-step ownership takeover to remove them as well.
+
+# 4. **Alternative — rollout undo**: If the two-step SSA approach is impractical, use `pods_exec` on any available pod in the cluster to run `kubectl rollout undo deployment/<name> -n {ns}`. This reverts to the previous known-good revision via the `Update` operation and bypasses field manager ownership entirely.
+# 5. **Do not** treat **pods_delete** as sufficient for this pattern — a new Pod from the same template will crash again until the Deployment template is fixed.
+# 6. If logs show an **application bug**, **OOM**, or **ImagePull**, do not strip `command` blindly — use an appropriate fix (limits, image, etc.) or skip mutation.
+# 7. After patching, **verify** with pods_list/pods_get that new pods are **Running** and check events. If the returned Deployment spec still contains `command` after step 2, the field was not removed — do not report success.
+# """
 
     base_prompt += """
 Respond clearly: state what you queried (e.g. namespace, tool used) and summarize the result. For list operations, include key names and status; for logs, highlight errors or relevant lines.

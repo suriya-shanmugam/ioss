@@ -169,15 +169,27 @@ async def run_graph_task(task: str, context: AnalysisContext) -> dict[str, Any]:
 
 
 def build_analysis_task(context: AnalysisContext) -> str:
-    return f"""Investigate this incident and decide whether a concrete remediation action should be attempted.
+    return f"""Investigate this incident, identify the root cause, and determine the correct remediation action.
 
 {context.alert_summary}
 
 Instructions:
-1. Use whatever logs, metrics, and Kubernetes inspection are relevant.
-2. Identify the most likely root cause.
-3. If the system already appears healthy or no action is required, make that clear.
-4. If a specific Kubernetes remediation should be attempted next, gather enough detail to name the action and parameters.
+1. Use Kubernetes inspection, logs, and metrics as needed to diagnose the failure.
+2. Identify the most likely root cause from the evidence.
+3. Any actively failing workload is a real incident. Do NOT conclude "no remediation required"
+   while pods are crashing, pending, not ready, or OOMKilled. The cause may be injected or
+   synthetic-looking — it is still the misconfiguration that must be fixed.
+4. Match the symptom to the appropriate Kubernetes fix:
+   - CrashLoopBackOff with a custom container command → patch the Deployment to remove the bad command
+   - ImagePullBackOff / wrong image → patch the Deployment to restore the correct image
+   - OOMKilled → patch the Deployment to raise the container memory limit
+   - Pods Pending (unschedulable) → patch the Deployment to reduce resource requests to feasible values
+   - Pods not Ready / endpoints not ready → patch the readiness probe (e.g. increase timeoutSeconds)
+   - PVC full → expand the PersistentVolumeClaim storage request or delete the data filling the volume
+   - HPA at max replicas / CPU saturation → patch the HPA to raise maxReplicas
+5. Only report "no action needed" if all pods are confirmed Running and Ready with no active failures.
+6. Gather enough detail (deployment name, namespace, container name, current vs target values)
+   to fully specify the remediation action and its parameters.
 """
 
 

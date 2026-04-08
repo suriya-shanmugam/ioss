@@ -6,7 +6,7 @@ import json
 from unittest.mock import patch
 
 from graph_builder import build_graph
-from models import AgentState
+from state import AgentState
 from runner import run_remediation_workflow
 
 

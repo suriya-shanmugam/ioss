@@ -61,6 +61,13 @@ def parse_resource_value(value: Any) -> dict[str, Any] | None:
         return None
     try:
         parsed = json.loads(value)
+        return parsed if isinstance(parsed, dict) else None
     except json.JSONDecodeError:
+        pass
+    try:
+        import yaml
+
+        parsed = yaml.safe_load(value)
+        return parsed if isinstance(parsed, dict) else None
+    except Exception:
         return None
-    return parsed if isinstance(parsed, dict) else None

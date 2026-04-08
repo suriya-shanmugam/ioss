@@ -26,6 +26,21 @@ def _tool_registry_payload(registry: dict) -> dict[str, dict[str, Any]]:
     }
 
 
+_RAW_RESULT_MAX_CHARS = 2000
+
+
+def _truncate_last_execution(last_execution: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not last_execution:
+        return last_execution
+    raw = last_execution.get("raw_result")
+    if raw is None:
+        return last_execution
+    raw_str = json.dumps(raw, default=str) if not isinstance(raw, str) else raw
+    if len(raw_str) > _RAW_RESULT_MAX_CHARS:
+        raw_str = raw_str[:_RAW_RESULT_MAX_CHARS] + "... [truncated]"
+    return {**last_execution, "raw_result": raw_str}
+
+
 def build_planner_user_message(state: dict, ledger_summary: list[dict[str, Any]]) -> str:
     tool_registry = state["tool_registry"]
     payload = {
@@ -46,6 +61,6 @@ def build_planner_user_message(state: dict, ledger_summary: list[dict[str, Any]]
         },
         "remediation_plan": state.get("remediation_plan") or [],
         "execution_ledger_summary": ledger_summary,
-        "last_execution": state.get("last_execution"),
+        "last_execution": _truncate_last_execution(state.get("last_execution")),
     }
     return json.dumps(payload, indent=2, default=str)

@@ -19,13 +19,13 @@ const DiagnosisContext = ({ diagnosisContext }) => {
   return (
     <section className="mb-8">
       <div className="mb-4 flex items-center gap-2">
-        <Stethoscope className="text-rose-700" size={24} />
+        <Stethoscope className="text-blue-700" size={24} />
         <h3 className="text-xl font-bold text-gray-900">Diagnosis Context</h3>
       </div>
 
-      <div className="rounded-xl border-2 border-rose-200 bg-rose-50 p-5">
+      <div className="rounded-xl border-2 border-blue-200 bg-blue-50 p-5">
         <div className="mb-5">
-          <p className="text-sm font-semibold uppercase tracking-wide text-rose-900">
+          <p className="text-sm font-semibold uppercase tracking-wide text-blue-900">
             Incident Summary
           </p>
           <p className="mt-1 text-gray-900">{incident_summary}</p>
@@ -33,7 +33,7 @@ const DiagnosisContext = ({ diagnosisContext }) => {
 
         {scope && (
           <div className="mb-5">
-            <p className="text-sm font-semibold uppercase tracking-wide text-rose-900">
+            <p className="text-sm font-semibold uppercase tracking-wide text-blue-900">
               Scope
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
@@ -59,7 +59,7 @@ const DiagnosisContext = ({ diagnosisContext }) => {
         {hypothesis && (
           <div className="mb-5">
             <div className="mb-2 flex flex-wrap items-center gap-2">
-              <p className="text-sm font-semibold uppercase tracking-wide text-rose-900">
+              <p className="text-sm font-semibold uppercase tracking-wide text-blue-900">
                 Hypothesis
               </p>
               {hypothesis.confidence && (
@@ -79,14 +79,14 @@ const DiagnosisContext = ({ diagnosisContext }) => {
 
         {Array.isArray(evidence) && evidence.length > 0 && (
           <div className="mb-5">
-            <p className="text-sm font-semibold uppercase tracking-wide text-rose-900">
+            <p className="text-sm font-semibold uppercase tracking-wide text-blue-900">
               Evidence
             </p>
             <div className="mt-3 space-y-3">
               {evidence.map((item, index) => (
                 <div
                   key={`${item.source}-${index}`}
-                  className="rounded-lg border border-rose-200 bg-white/80 p-3"
+                  className="rounded-lg border border-blue-200 bg-white/80 p-3"
                 >
                   <div className="mb-1 flex items-center gap-2">
                     <Badge variant="default">{item.source}</Badge>
@@ -100,7 +100,7 @@ const DiagnosisContext = ({ diagnosisContext }) => {
 
         {candidate_targets && (
           <div>
-            <p className="text-sm font-semibold uppercase tracking-wide text-rose-900">
+            <p className="text-sm font-semibold uppercase tracking-wide text-blue-900">
               Candidate Targets
             </p>
             <div className="mt-2 space-y-2 text-sm text-gray-800">

@@ -2,10 +2,11 @@ from __future__ import annotations
 
 """tools.py — Kubernetes remediation tools backed by the real Kubernetes MCP server."""
 
+import json
 from pathlib import Path
 
 from mcp_bridge import call_mcp_tool, discover_mcp_tools, parse_mcp_agent_tool_name
-from models import ToolMeta
+from state import ToolMeta
 
 REPO_ROOT = Path(__file__).parent
 
@@ -43,8 +44,25 @@ def get_effective_criticality(
     return level if level in _VALID_CRITICALITY else "SAFE"
 
 
+def _normalize_params(tool_name: str, params: dict) -> dict:
+    """Coerce params to match what the MCP server actually expects."""
+    parsed = parse_mcp_agent_tool_name(tool_name)
+    if not parsed:
+        return params
+    _, mcp_tool = parsed
+    if mcp_tool == "resources_create_or_update":
+        resource = params.get("resource")
+        if isinstance(resource, dict):
+            params = {**params, "resource": json.dumps(resource)}
+        # Coerce force to bool in case the LLM passes it as a string
+        force = params.get("force")
+        if isinstance(force, str):
+            params = {**params, "force": force.lower() not in ("false", "0", "")}
+    return params
+
+
 def dispatch_tool(tool_name: str, params: dict) -> dict:
     """Execute a remediation tool through the configured Kubernetes MCP server."""
     if not _is_allowed_remediation_tool(tool_name):
         return {"error": f"Unknown or disallowed remediation tool: {tool_name}"}
-    return call_mcp_tool(REPO_ROOT, tool_name, params)
+    return call_mcp_tool(REPO_ROOT, tool_name, _normalize_params(tool_name, params))

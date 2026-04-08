@@ -1,3 +1,4 @@
+import asyncio
 import json
 import socket
 import sys
@@ -84,8 +85,10 @@ Insights JSON:
 ```
 
 Rules:
-- Choose `execute` only when the diagnosis is strong enough to hand off to remediation.
-- Choose `resolve` when the issue appears resolved already or no remediation is needed.
+- Choose `execute` when diagnosis identifies a concrete remediable root cause (e.g. bad container command,
+  wrong image, resource exhaustion). An active CrashLoopBackOff with an identified fix MUST be `execute`.
+- Choose `resolve` ONLY when all workloads are confirmed healthy with no active crash loops or failures.
+  Do NOT choose `resolve` if a CrashLoopBackOff or other pod failure is still active.
 - Choose `escalate` when no safe or concrete automated next action is available.
 - If you choose `execute`, populate diagnosis_context with incident_summary, scope, hypothesis, evidence, and candidate_targets.
 - Keep `summary` concise and operator-facing.
@@ -120,9 +123,8 @@ async def _process_execute(
         raise NonRetryableWorkflowError("execution stage requires diagnosis_context")
 
     typed_diagnosis_context = DiagnosisContextPayload.model_validate(diagnosis_context)
-    execution = _run_remediation_workflow(
-        diagnosis_context=typed_diagnosis_context.model_dump(mode="json", exclude_none=True)
-    )
+    dc = typed_diagnosis_context.model_dump(mode="json", exclude_none=True)
+    execution = await asyncio.to_thread(_run_remediation_workflow, diagnosis_context=dc)
     decision_payload = await _structured_decide(
         ExecuteResultPayload,
         f"""You are evaluating the result of a remediation execution stage driven by the remediation workflow.

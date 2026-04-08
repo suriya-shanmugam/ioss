@@ -18,7 +18,7 @@ def repo_root() -> Path:
 @pytest.fixture(autouse=True)
 def no_mcp_discovery(monkeypatch: pytest.MonkeyPatch) -> None:
     """Avoid contacting the real MCP server during tests."""
-    from models import ToolMeta
+    from state import ToolMeta
 
     registry = {
         "mcp:kubernetes:pods_delete": ToolMeta(
@@ -58,7 +58,7 @@ def sample_alert() -> dict:
 
 @pytest.fixture
 def base_agent_state(sample_alert: dict) -> dict:
-    from models import AgentState
+    from state import AgentState
 
     s: AgentState = {
         "alert": sample_alert,

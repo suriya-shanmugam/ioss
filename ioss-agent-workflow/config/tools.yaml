@@ -14,10 +14,10 @@ tool_registry:
     criticality_note: "Use when diagnosis indicates capacity or replica count is the correct fix"
 
   mcp:kubernetes:resources_create_or_update:
-    description: Apply or patch a workload resource in-cluster
+    description: Apply or patch a workload resource in-cluster using Server-Side Apply. Pass force=true to take ownership of fields managed by other managers (required when removing fields like command).
     base_criticality: HIGH
-    params: ["resource"]
-    criticality_note: "Use for workload template fixes such as removing a bad command override"
+    params: ["resource", "force"]
+    criticality_note: "Use for workload template fixes such as removing a bad command override. Always use force=true when removing fields."
 
   mcp:kubernetes:resources_delete:
     description: Delete a Kubernetes resource from the remediation namespace

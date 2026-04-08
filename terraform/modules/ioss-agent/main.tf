@@ -282,7 +282,7 @@ resource "kubernetes_deployment" "ioss_agent_queue_worker" {
 
           env {
             name  = "SQS_VISIBILITY_TIMEOUT_SECONDS"
-            value = "120"
+            value = "600"
           }
 
           resources {
