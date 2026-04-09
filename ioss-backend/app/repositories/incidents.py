@@ -400,18 +400,23 @@ def acquire_incident_email_notification_lease(
 
 
 def complete_incident_email_notification(
-    incident_id: str, lease_owner: str, recipient_count: int
+    incident_id: str,
+    lease_owner: str,
+    recipient_count: int,
+    recipients: Sequence[str] | None = None,
 ) -> None:
     incidents_table = get_incidents_table()
     processed_at = _now_iso()
     update_expression = """
         SET email_notification_processed_at = :processed_at,
             email_notification_recipient_count = :recipient_count,
+            email_notification_recipients = :recipients,
             updated_at = :timestamp
     """
     expression_attribute_values = {
         ":processed_at": processed_at,
         ":recipient_count": recipient_count,
+        ":recipients": list(recipients or []),
         ":timestamp": processed_at,
         ":lease_owner": lease_owner,
     }

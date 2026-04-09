@@ -33,6 +33,7 @@ def sample_incident():
         "alert_name": "HighCPUUsage",
         "severity": "critical",
         "grafana_metadata": {
+            "alert_key": "rule-123",
             "fingerprint": "abc123",
             "labels": {"alertname": "HighCPUUsage", "severity": "critical"},
             "annotations": {"summary": "CPU usage is high"},

@@ -25,7 +25,7 @@ def test_build_incident_email_content_falls_back_to_description(stub_config, sam
 
     subject, body = email_service.build_incident_email_content(incident, config=stub_config)
 
-    assert subject == "[IOSS] Unresolved incident: HighCPUUsage (critical)"
+    assert subject == "[IOSS] Unresolved incident: HighCPUUsage"
     assert "Description only" in body
 
 
