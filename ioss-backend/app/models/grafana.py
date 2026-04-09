@@ -30,6 +30,7 @@ class GrafanaAlert(BaseModel):
     annotations: GrafanaAnnotation
     startsAt: str
     fingerprint: Optional[str] = None
+    generatorURL: Optional[str] = None
 
 
 class GrafanaWebhook(BaseModel):

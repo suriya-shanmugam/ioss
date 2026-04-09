@@ -70,6 +70,7 @@ def sample_webhook():
                     },
                     "startsAt": "2026-04-02T10:00:00Z",
                     "fingerprint": "abc123",
+                    "generatorURL": "https://example.grafana.net/alerting/grafana/efij9qevoi8lcd/view?orgId=1",
                 }
             ],
         }

@@ -5,6 +5,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import ClientError
@@ -64,6 +65,27 @@ def _parse_iso8601(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
+def extract_alert_key_from_generator_url(generator_url: str | None) -> str | None:
+    if not generator_url:
+        return None
+
+    parsed = urlparse(generator_url)
+    query_params = parse_qs(parsed.query)
+    for key in ("ruleUid", "alertRuleUid", "uid"):
+        values = query_params.get(key)
+        if values and values[0]:
+            return values[0]
+
+    path_segments = [segment for segment in parsed.path.split("/") if segment]
+    for index, segment in enumerate(path_segments):
+        if segment == "grafana" and index + 1 < len(path_segments):
+            candidate = path_segments[index + 1]
+            if candidate not in {"view", "edit"}:
+                return candidate
+
+    return None
+
+
 def create_incident_in_db(webhook: GrafanaWebhook) -> str:
     with tracer.start_as_current_span(
         "create_incident_in_db",
@@ -78,6 +100,7 @@ def create_incident_in_db(webhook: GrafanaWebhook) -> str:
                 raise ValueError("Grafana webhook must include at least one alert")
             main_alert = webhook.alerts[0]
             incident_id = f"inc-{str(uuid.uuid4())[:8]}"
+            alert_key = extract_alert_key_from_generator_url(main_alert.generatorURL)
 
             current_span = trace.get_current_span()
             trace_id = (
@@ -98,7 +121,9 @@ def create_incident_in_db(webhook: GrafanaWebhook) -> str:
                 "severity": main_alert.labels.severity,
                 "trace_id": trace_id,
                 "grafana_metadata": {
+                    "alert_key": alert_key,
                     "fingerprint": main_alert.fingerprint,
+                    "generatorURL": main_alert.generatorURL,
                     "labels": main_alert.labels.model_dump(),
                     "annotations": main_alert.annotations.model_dump(),
                 },
