@@ -45,6 +45,7 @@ const baseIncident = {
   resolution_summary: '',
   diagnosis_context: null,
   steps: [],
+  email_notification_recipients: [],
   grafana_metadata: {
     generatorURL:
       'https://example.grafana.net/alerting/grafana/dfij9qevyhtz4c/view',
@@ -97,5 +98,21 @@ describe('IncidentDetailModal', () => {
     expect(
       screen.queryByRole('link', { name: 'PodImagePullBackOff' })
     ).not.toBeInTheDocument()
+  })
+
+  it('renders notified recipients when present', () => {
+    useIncidentDetail.mockReturnValue({
+      incident: {
+        ...baseIncident,
+        email_notification_recipients: ['oncall@example.com'],
+      },
+      loading: false,
+      error: null,
+    })
+
+    render(<IncidentDetailModal incidentId="inc-42" onClose={vi.fn()} />)
+
+    expect(screen.getByText('Notified:')).toBeInTheDocument()
+    expect(screen.getByText('oncall@example.com')).toBeInTheDocument()
   })
 })
