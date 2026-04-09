@@ -468,11 +468,17 @@ def test_complete_incident_email_notification_adds_sent_at_for_recipients(monkey
     table = Mock()
     monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
 
-    incident_repo.complete_incident_email_notification("inc-123", "owner", 2)
+    incident_repo.complete_incident_email_notification(
+        "inc-123", "owner", 2, ["a@example.com", "b@example.com"]
+    )
 
     kwargs = table.update_item.call_args.kwargs
     assert "email_notification_sent_at" in kwargs["UpdateExpression"]
     assert kwargs["ExpressionAttributeValues"][":recipient_count"] == 2
+    assert kwargs["ExpressionAttributeValues"][":recipients"] == [
+        "a@example.com",
+        "b@example.com",
+    ]
 
 
 def test_release_incident_email_notification_lease_ignores_conditional_failure(monkeypatch):

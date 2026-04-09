@@ -44,6 +44,7 @@ def sample_incident():
         "insights": [],
         "actions": [],
         "resolution_summary": "",
+        "email_notification_recipients": [],
     }
 
 
