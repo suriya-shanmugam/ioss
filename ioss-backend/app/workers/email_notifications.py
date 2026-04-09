@@ -15,12 +15,22 @@ logger = logging.getLogger(__name__)
 def _process_message(message: dict, config=settings) -> None:
     body = json.loads(message["Body"])
     incident_id = body["incident_id"]
+    lease_owner = str(uuid.uuid4())
     logger.info(
-        "Parsed email notification SQS message incident_id=%s receipt_body=%s",
+        "Parsed email notification SQS message incident_id=%s lease_owner=%s receipt_body=%s",
         incident_id,
+        lease_owner,
         message["Body"],
     )
-    process_incident_email_notification(incident_id, lease_owner=str(uuid.uuid4()), config=config)
+    result = process_incident_email_notification(
+        incident_id, lease_owner=lease_owner, config=config
+    )
+    logger.info(
+        "Completed email notification SQS message incident_id=%s lease_owner=%s result=%s",
+        incident_id,
+        lease_owner,
+        result,
+    )
 
 
 def process_available_messages_once(sqs_client, config=settings) -> int:

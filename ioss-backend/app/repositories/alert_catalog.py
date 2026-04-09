@@ -1,4 +1,4 @@
-from boto3.dynamodb.conditions import Attr
+from boto3.dynamodb.conditions import Attr, Key
 
 from app.db.dynamo import get_alert_ownerships_table, get_grafana_alert_catalog_table
 from app.models import AlertOwnership, GrafanaAlertCatalogEntry
@@ -39,7 +39,9 @@ def list_alert_ownerships_for_team(team_id: str) -> list[AlertOwnership]:
 
 
 def list_alert_ownerships_for_alert(alert_key: str) -> list[AlertOwnership]:
-    response = get_alert_ownerships_table().scan(FilterExpression=Attr("alert_key").eq(alert_key))
+    response = get_alert_ownerships_table().query(
+        KeyConditionExpression=Key("alert_key").eq(alert_key)
+    )
     items = response.get("Items", [])
     return [AlertOwnership.model_validate(item) for item in items]
 

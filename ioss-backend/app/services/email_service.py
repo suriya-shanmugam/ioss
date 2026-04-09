@@ -19,6 +19,11 @@ def _get_client_config(config=settings) -> dict:
 
 
 def get_ses_client(config=settings):
+    logger.info(
+        "Creating SES client region=%s has_static_credentials=%s",
+        config.AWS_REGION,
+        bool(config.AWS_ACCESS_KEY_ID and config.AWS_SECRET_ACCESS_KEY),
+    )
     return boto3.client("sesv2", **_get_client_config(config=config))
 
 
@@ -38,7 +43,7 @@ def build_incident_email_content(incident: IncidentDetail, config=settings) -> t
     summary = annotations.get("summary") or annotations.get("description") or "No summary provided."
     incident_url = _incident_url(incident_id, config=config)
 
-    subject = f"[IOSS] Unresolved incident: {alert_name} ({severity})"
+    subject = f"[IOSS] Unresolved incident: {alert_name}"
     body = "\n".join(
         [
             f"Incident {incident_id} has not been resolved automatically.",
@@ -59,11 +64,14 @@ def send_incident_notification_email(
     recipient_email: str, incident: IncidentDetail, config=settings
 ) -> None:
     subject, body = build_incident_email_content(incident, config=config)
+    incident_url = _incident_url(incident.incident_id, config=config)
     logger.info(
-        "Preparing incident notification email recipient=%s incident_id=%s subject=%s body=%s",
+        "Preparing incident notification email recipient=%s incident_id=%s provider=%s subject=%s incident_url=%s body=%s",
         recipient_email,
         incident.incident_id,
+        config.EMAIL_PROVIDER,
         subject,
+        incident_url,
         body,
     )
 
@@ -81,14 +89,35 @@ def send_incident_notification_email(
     if config.AWS_SES_FROM_NAME:
         from_email = f"{config.AWS_SES_FROM_NAME} <{config.AWS_SES_FROM_EMAIL}>"
 
-    get_ses_client(config=config).send_email(
-        FromEmailAddress=from_email,
-        Destination={"ToAddresses": [recipient_email]},
-        Content={
-            "Simple": {
-                "Subject": {"Data": subject},
-                "Body": {"Text": {"Data": body}},
-            }
-        },
+    logger.info(
+        "Sending incident notification via SES recipient=%s incident_id=%s from_email=%s",
+        recipient_email,
+        incident.incident_id,
+        from_email,
     )
-    logger.info("Sent incident notification via SES recipient=%s", recipient_email)
+    try:
+        response = get_ses_client(config=config).send_email(
+            FromEmailAddress=from_email,
+            Destination={"ToAddresses": [recipient_email]},
+            Content={
+                "Simple": {
+                    "Subject": {"Data": subject},
+                    "Body": {"Text": {"Data": body}},
+                }
+            },
+        )
+    except Exception:
+        logger.exception(
+            "Failed incident notification via SES recipient=%s incident_id=%s from_email=%s",
+            recipient_email,
+            incident.incident_id,
+            from_email,
+        )
+        raise
+
+    logger.info(
+        "Sent incident notification via SES recipient=%s incident_id=%s message_id=%s",
+        recipient_email,
+        incident.incident_id,
+        response.get("MessageId", ""),
+    )

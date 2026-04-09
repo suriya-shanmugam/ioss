@@ -583,6 +583,8 @@ resource "aws_iam_role_policy" "worker_notifications_policy" {
           "${aws_dynamodb_table.incident_steps.arn}/index/*",
           aws_dynamodb_table.incident_step_attempts.arn,
           "${aws_dynamodb_table.incident_step_attempts.arn}/index/*",
+          aws_dynamodb_table.alert_ownerships.arn,
+          aws_dynamodb_table.teams.arn,
           aws_dynamodb_table.users.arn,
         ]
       },
