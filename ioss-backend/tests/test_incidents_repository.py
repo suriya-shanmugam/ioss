@@ -40,7 +40,39 @@ def test_create_incident_in_db_writes_expected_item(sample_webhook, monkeypatch)
     assert item["workflow_cycle_count"] == 1
     assert item["last_step_summary"] == ""
     assert item["last_error"] == ""
+    assert item["grafana_metadata"]["alert_key"] == "efij9qevoi8lcd"
+    assert (
+        item["grafana_metadata"]["generatorURL"]
+        == "https://example.grafana.net/alerting/grafana/efij9qevoi8lcd/view?orgId=1"
+    )
     assert item["grafana_metadata"]["labels"]["namespace"] == "payments"
+
+
+def test_extract_alert_key_from_generator_url_supports_path_segment():
+    assert (
+        incident_repo.extract_alert_key_from_generator_url(
+            "https://example.grafana.net/alerting/grafana/efij9qevoi8lcd/view?orgId=1"
+        )
+        == "efij9qevoi8lcd"
+    )
+
+
+def test_extract_alert_key_from_generator_url_supports_query_param():
+    assert (
+        incident_repo.extract_alert_key_from_generator_url(
+            "https://example.grafana.net/alerting/list?ruleUid=efij9qevoi8lcd"
+        )
+        == "efij9qevoi8lcd"
+    )
+
+
+def test_extract_alert_key_from_generator_url_returns_none_when_missing():
+    assert (
+        incident_repo.extract_alert_key_from_generator_url(
+            "https://example.grafana.net/alerting/list"
+        )
+        is None
+    )
 
 
 def test_create_incident_in_db_rejects_empty_alerts(monkeypatch):

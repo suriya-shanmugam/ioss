@@ -67,6 +67,7 @@ const IncidentDetailModal = ({ incidentId, onClose }) => {
     incident_id,
     status,
     severity,
+    alert_name,
     trace_id,
     grafana_metadata,
     insights,
@@ -78,6 +79,7 @@ const IncidentDetailModal = ({ incidentId, onClose }) => {
     updated_at,
   } = incident
   const { annotations, labels } = grafana_metadata
+  const alertUrl = grafana_metadata?.generatorURL
 
   let grafanaBaseUrl = GRAFANA_BASE_URL
   if (annotations?.dashboard) {
@@ -109,6 +111,21 @@ const IncidentDetailModal = ({ incidentId, onClose }) => {
               <div className="flex flex-wrap gap-4 text-sm text-gray-500">
                 <span>
                   ID: <span className="font-mono">{incident_id}</span>
+                </span>
+                <span>
+                  Alert:{' '}
+                  {alertUrl ? (
+                    <a
+                      href={alertUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-blue-600 hover:text-blue-800 hover:underline"
+                    >
+                      {alert_name}
+                    </a>
+                  ) : (
+                    <span className="font-semibold">{alert_name}</span>
+                  )}
                 </span>
                 <span>
                   App: <span className="font-semibold">{labels.app}</span>

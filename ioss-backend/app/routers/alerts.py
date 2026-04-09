@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException
 from ioss_common.workflow import IncidentStatus
 from opentelemetry import trace
@@ -19,6 +21,7 @@ from app.services.notification_queue_service import enqueue_incident_email_notif
 
 router = APIRouter(prefix="/alerts", tags=["Alerts"])
 tracer = trace.get_tracer(__name__)
+logger = logging.getLogger(__name__)
 
 
 @router.get("/catalog", response_model=GrafanaAlertCatalogResponse)
@@ -55,6 +58,7 @@ async def handle_alert(payload: GrafanaWebhook):
             "grafana.alert_count": len(payload.alerts),
         },
     ) as span:
+        logger.info("Received Grafana alert webhook payload=%s", payload.model_dump(mode="json"))
         incident_id = enqueue_incident_for_analysis(payload)
         if incident_id is None:
             span.set_attribute("incident.ignored", True)
