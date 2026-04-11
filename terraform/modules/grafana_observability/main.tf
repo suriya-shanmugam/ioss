@@ -4,7 +4,16 @@ terraform {
       source  = "hashicorp/helm"
       version = "~> 2.11"
     }
+    kubernetes = {
+      source  = "hashicorp/kubernetes"
+      version = "~> 2.23"
+    }
   }
+}
+
+locals {
+  profiles_receiver_name = "grafana-k8s-monitoring-alloy-profiles"
+  profiles_port          = 9999
 }
 
 resource "helm_release" "grafana_k8s_monitoring" {
@@ -207,4 +216,112 @@ resource "helm_release" "grafana_k8s_monitoring" {
       }
     })
   ]
+}
+
+resource "kubernetes_secret" "alloy_profiles_write" {
+  metadata {
+    name      = "${local.profiles_receiver_name}-write"
+    namespace = var.namespace
+  }
+
+  data = {
+    GC_PROFILES_URL      = var.grafana_profiles_url
+    GC_PROFILES_USERNAME = var.grafana_profiles_username
+    GC_PROFILES_PASSWORD = var.grafana_cloud_token
+  }
+
+  type = "Opaque"
+
+  depends_on = [helm_release.grafana_k8s_monitoring]
+}
+
+resource "kubernetes_manifest" "alloy_profiles_receiver" {
+  manifest = {
+    apiVersion = "collectors.grafana.com/v1alpha1"
+    kind       = "Alloy"
+    metadata = {
+      name      = local.profiles_receiver_name
+      namespace = var.namespace
+    }
+    spec = {
+      alloy = {
+        enableHttpServerPort = true
+        stabilityLevel       = "public-preview"
+        extraPorts = [
+          {
+            name       = "pyroscope-http"
+            port       = local.profiles_port
+            targetPort = local.profiles_port
+            protocol   = "TCP"
+          }
+        ]
+        extraEnv = [
+          {
+            name = "GC_PROFILES_URL"
+            valueFrom = {
+              secretKeyRef = {
+                name = kubernetes_secret.alloy_profiles_write.metadata[0].name
+                key  = "GC_PROFILES_URL"
+              }
+            }
+          },
+          {
+            name = "GC_PROFILES_USERNAME"
+            valueFrom = {
+              secretKeyRef = {
+                name = kubernetes_secret.alloy_profiles_write.metadata[0].name
+                key  = "GC_PROFILES_USERNAME"
+              }
+            }
+          },
+          {
+            name = "GC_PROFILES_PASSWORD"
+            valueFrom = {
+              secretKeyRef = {
+                name = kubernetes_secret.alloy_profiles_write.metadata[0].name
+                key  = "GC_PROFILES_PASSWORD"
+              }
+            }
+          }
+        ]
+        configMap = {
+          create  = true
+          content = <<-EOT
+            pyroscope.receive_http "default" {
+              http {
+                listen_address = "0.0.0.0"
+                listen_port    = ${local.profiles_port}
+              }
+
+              forward_to = [pyroscope.write.grafana_cloud.receiver]
+            }
+
+            pyroscope.write "grafana_cloud" {
+              endpoint {
+                url = env("GC_PROFILES_URL")
+
+                basic_auth {
+                  username = env("GC_PROFILES_USERNAME")
+                  password = env("GC_PROFILES_PASSWORD")
+                }
+              }
+
+              external_labels = {
+                "cluster" = "${var.cluster_name}",
+              }
+            }
+          EOT
+        }
+      }
+      controller = {
+        type = "deployment"
+      }
+      service = {
+        enabled = true
+        type    = "ClusterIP"
+      }
+    }
+  }
+
+  depends_on = [helm_release.grafana_k8s_monitoring, kubernetes_secret.alloy_profiles_write]
 }

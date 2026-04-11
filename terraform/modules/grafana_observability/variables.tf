@@ -23,3 +23,5 @@ variable "grafana_tempo_username" { type = string }
 variable "grafana_otlp_url" { type = string }
 variable "grafana_fleet_management_username" { type = string }
 variable "grafana_fleet_management_url" { type = string }
+variable "grafana_profiles_username" { type = string }
+variable "grafana_profiles_url" { type = string }

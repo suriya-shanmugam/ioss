@@ -104,6 +104,8 @@ module "grafana_observability" {
   grafana_loki_url                  = var.grafana_loki_url
   grafana_tempo_username            = var.grafana_tempo_username
   grafana_otlp_url                  = var.grafana_otlp_url
+  grafana_profiles_username         = var.grafana_profiles_username
+  grafana_profiles_url              = var.grafana_profiles_url
   grafana_fleet_management_username = var.grafana_fleet_management_username
   grafana_fleet_management_url      = var.grafana_fleet_management_url
 
@@ -112,7 +114,8 @@ module "grafana_observability" {
   ]
 
   providers = {
-    helm = helm
+    helm       = helm
+    kubernetes = kubernetes
   }
 }
 
@@ -141,6 +144,7 @@ module "ioss" {
   ses_from_email                   = var.ses_from_email
   ses_from_name                    = var.ses_from_name
   otlp_endpoint                    = module.grafana_observability.otlp_http_endpoint
+  pyroscope_endpoint               = module.grafana_observability.pyroscope_endpoint
   grafana_url                      = var.grafana_mcp_url
   grafana_api_key                  = var.grafana_mcp_api_key
 

@@ -118,6 +118,12 @@ variable "otlp_endpoint" {
   default     = ""
 }
 
+variable "pyroscope_endpoint" {
+  description = "Optional in-cluster Pyroscope/Alloy endpoint for continuous profiling."
+  type        = string
+  default     = ""
+}
+
 variable "grafana_url" {
   description = "Grafana base URL used by the frontend and backend alert catalog sync."
   type        = string

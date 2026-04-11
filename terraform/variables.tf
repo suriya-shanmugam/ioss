@@ -74,6 +74,18 @@ variable "grafana_otlp_url" {
   default     = ""
 }
 
+variable "grafana_profiles_username" {
+  description = "Grafana Cloud Profiles username"
+  type        = string
+  default     = ""
+}
+
+variable "grafana_profiles_url" {
+  description = "Grafana Cloud Profiles URL"
+  type        = string
+  default     = ""
+}
+
 variable "grafana_fleet_management_username" {
   description = "Grafana Cloud Fleet Management Username"
   type        = string

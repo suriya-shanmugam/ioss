@@ -971,6 +971,30 @@ resource "kubernetes_deployment" "backend" {
             value = var.otlp_endpoint
           }
           env {
+            name  = "PYROSCOPE_SERVER_ADDRESS"
+            value = var.pyroscope_endpoint
+          }
+          env {
+            name  = "PYROSCOPE_APPLICATION_NAME"
+            value = "ioss-backend"
+          }
+          env {
+            name  = "PYROSCOPE_NAMESPACE"
+            value = var.namespace
+          }
+          env {
+            name  = "PYROSCOPE_CONTAINER_NAME"
+            value = "backend"
+          }
+          env {
+            name = "PYROSCOPE_POD_NAME"
+            value_from {
+              field_ref {
+                field_path = "metadata.name"
+              }
+            }
+          }
+          env {
             name  = "HOST"
             value = "0.0.0.0"
           }
