@@ -77,7 +77,7 @@ const IncidentDetailModal = ({ incidentId, onClose }) => {
     steps,
     created_at,
     updated_at,
-    email_notification_recipients,
+    notification_email_recipients,
   } = incident
   const { annotations, labels } = grafana_metadata
   const alertUrl = grafana_metadata?.generatorURL
@@ -138,12 +138,12 @@ const IncidentDetailModal = ({ incidentId, onClose }) => {
                   Environment:{' '}
                   <span className="font-semibold">{labels.environment}</span>
                 </span>
-                {email_notification_recipients &&
-                  email_notification_recipients.length > 0 && (
+                {notification_email_recipients &&
+                  notification_email_recipients.length > 0 && (
                     <span>
                       Notified:{' '}
                       <span className="font-semibold">
-                        {email_notification_recipients.join(', ')}
+                        {notification_email_recipients.join(', ')}
                       </span>
                     </span>
                   )}

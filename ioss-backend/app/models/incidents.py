@@ -96,4 +96,5 @@ class IncidentDetail(BaseModel):
     diagnosis_context: DiagnosisContextPayload | None = None
     remediation: IncidentRemediation | None = None
     steps: list[IncidentStep] = Field(default_factory=list)
-    email_notification_recipients: list[str] = Field(default_factory=list)
+    notification_email_recipients: list[str] = Field(default_factory=list)
+    notification_slack_channels: list[str] = Field(default_factory=list)

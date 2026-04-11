@@ -62,6 +62,10 @@ def upsert_user_profile(actor: AuthenticatedUser, payload: UpdateUserProfileRequ
     if "phone_number" in provided_fields:
         phone_number = payload.phone_number
 
+    slack_user_id = existing_profile.slack_user_id
+    if "slack_user_id" in provided_fields:
+        slack_user_id = payload.slack_user_id
+
     sms_opt_in = existing_profile.sms_opt_in
     if "sms_opt_in" in provided_fields:
         sms_opt_in = bool(payload.sms_opt_in)
@@ -70,16 +74,24 @@ def upsert_user_profile(actor: AuthenticatedUser, payload: UpdateUserProfileRequ
     if "email_opt_in" in provided_fields:
         email_opt_in = bool(payload.email_opt_in)
 
+    slack_opt_in = existing_profile.slack_opt_in
+    if "slack_opt_in" in provided_fields:
+        slack_opt_in = bool(payload.slack_opt_in)
+
     if sms_opt_in and not phone_number:
         raise ValueError("phone_number is required when sms_opt_in is enabled")
+    if slack_opt_in and not slack_user_id:
+        raise ValueError("slack_user_id is required when slack_opt_in is enabled")
 
     profile = UserProfile(
         user_id=actor.sub,
         email=email,
         display_name=display_name,
         phone_number=phone_number,
+        slack_user_id=slack_user_id,
         sms_opt_in=sms_opt_in,
         email_opt_in=email_opt_in,
+        slack_opt_in=slack_opt_in,
         created_at=existing_profile.created_at or timestamp,
         updated_at=timestamp,
     )

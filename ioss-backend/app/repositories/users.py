@@ -17,8 +17,10 @@ def build_default_user_profile(actor: AuthenticatedUser) -> UserProfile:
         email=actor.email or "",
         display_name=actor.name or "",
         phone_number=None,
+        slack_user_id=None,
         sms_opt_in=False,
         email_opt_in=False,
+        slack_opt_in=False,
         created_at=now,
         updated_at=now,
     )

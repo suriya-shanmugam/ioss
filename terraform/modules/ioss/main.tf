@@ -404,17 +404,17 @@ resource "aws_dynamodb_table" "incident_step_attempts" {
   }
 }
 
-resource "aws_sqs_queue" "email_notifications_dlq" {
-  name = "${local.resource_name_prefix}-email-notifications-dlq"
+resource "aws_sqs_queue" "incident_notifications_dlq" {
+  name = "${local.resource_name_prefix}-incident-notifications-dlq"
 }
 
-resource "aws_sqs_queue" "email_notifications" {
-  name                       = "${local.resource_name_prefix}-email-notifications"
+resource "aws_sqs_queue" "incident_notifications" {
+  name                       = "${local.resource_name_prefix}-incident-notifications"
   visibility_timeout_seconds = 120
   message_retention_seconds  = 1209600
 
   redrive_policy = jsonencode({
-    deadLetterTargetArn = aws_sqs_queue.email_notifications_dlq.arn
+    deadLetterTargetArn = aws_sqs_queue.incident_notifications_dlq.arn
     maxReceiveCount     = 5
   })
 }
@@ -500,7 +500,7 @@ resource "aws_iam_role_policy" "backend_dynamo_policy" {
           "sqs:SendMessage",
         ]
         Resource = [
-          aws_sqs_queue.email_notifications.arn,
+          aws_sqs_queue.incident_notifications.arn,
           aws_sqs_queue.agent_work.arn,
         ]
       }
@@ -509,7 +509,7 @@ resource "aws_iam_role_policy" "backend_dynamo_policy" {
 }
 
 resource "aws_iam_role" "worker_notifications_role" {
-  name = "backend-email-worker-role"
+  name = "backend-notification-worker-role"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -519,7 +519,7 @@ resource "aws_iam_role" "worker_notifications_role" {
       Principal = { Federated = var.oidc_provider_arn }
       Condition = {
         StringEquals = {
-          "${replace(var.oidc_provider_url, "https://", "")}:sub" : "system:serviceaccount:${var.namespace}:backend-email-worker-service-account"
+          "${replace(var.oidc_provider_url, "https://", "")}:sub" : "system:serviceaccount:${var.namespace}:backend-notification-worker-service-account"
         }
       }
     }]
@@ -563,7 +563,7 @@ resource "aws_iam_role" "worker_agent_scheduler_role" {
 }
 
 resource "aws_iam_role_policy" "worker_notifications_policy" {
-  name = "backend-email-worker-access"
+  name = "backend-notification-worker-access"
   role = aws_iam_role.worker_notifications_role.id
 
   policy = jsonencode({
@@ -597,7 +597,7 @@ resource "aws_iam_role_policy" "worker_notifications_policy" {
           "sqs:GetQueueAttributes"
         ]
         Resource = [
-          aws_sqs_queue.email_notifications.arn,
+          aws_sqs_queue.incident_notifications.arn,
         ]
       },
       {
@@ -816,9 +816,9 @@ resource "kubernetes_service_account" "backend" {
   }
 }
 
-resource "kubernetes_service_account" "backend_email_worker" {
+resource "kubernetes_service_account" "backend_notification_worker" {
   metadata {
-    name      = "backend-email-worker-service-account"
+    name      = "backend-notification-worker-service-account"
     namespace = var.namespace
     annotations = {
       "eks.amazonaws.com/role-arn" = aws_iam_role.worker_notifications_role.arn
@@ -1035,12 +1035,20 @@ resource "kubernetes_deployment" "backend" {
             value = tostring(var.email_notifications_enabled)
           }
           env {
-            name  = "EMAIL_NOTIFICATION_DELAY_SECONDS"
-            value = tostring(var.email_notification_delay_seconds)
+            name  = "SLACK_NOTIFICATIONS_ENABLED"
+            value = tostring(var.slack_notifications_enabled)
           }
           env {
-            name  = "SQS_EMAIL_QUEUE_URL"
-            value = aws_sqs_queue.email_notifications.id
+            name  = "SLACK_BOT_TOKEN"
+            value = var.slack_bot_token
+          }
+          env {
+            name  = "NOTIFICATION_DELAY_SECONDS"
+            value = tostring(var.notification_delay_seconds)
+          }
+          env {
+            name  = "SQS_NOTIFICATION_QUEUE_URL"
+            value = aws_sqs_queue.incident_notifications.id
           }
           env {
             name  = "SQS_AGENT_WORK_QUEUE_URL"
@@ -1057,30 +1065,30 @@ resource "kubernetes_deployment" "backend" {
   depends_on = [docker_registry_image.backend_push]
 }
 
-resource "kubernetes_deployment" "backend_email_worker" {
+resource "kubernetes_deployment" "backend_notification_worker" {
   metadata {
-    name      = "backend-email-worker"
+    name      = "backend-notification-worker"
     namespace = var.namespace
   }
   spec {
     replicas = 1
     selector {
       match_labels = {
-        app = "backend-email-worker"
+        app = "backend-notification-worker"
       }
     }
     template {
       metadata {
         labels = {
-          app = "backend-email-worker"
+          app = "backend-notification-worker"
         }
       }
       spec {
-        service_account_name = kubernetes_service_account.backend_email_worker.metadata[0].name
+        service_account_name = kubernetes_service_account.backend_notification_worker.metadata[0].name
         container {
-          name    = "backend-email-worker"
+          name    = "backend-notification-worker"
           image   = local.backend_image
-          command = ["python", "-m", "app.workers.email_notifications"]
+          command = ["python", "-m", "app.workers.incident_notifications"]
           env {
             name  = "DYNAMODB_TABLE_NAME"
             value = aws_dynamodb_table.incidents.name
@@ -1102,6 +1110,14 @@ resource "kubernetes_deployment" "backend_email_worker" {
             value = tostring(var.email_notifications_enabled)
           }
           env {
+            name  = "SLACK_NOTIFICATIONS_ENABLED"
+            value = tostring(var.slack_notifications_enabled)
+          }
+          env {
+            name  = "SLACK_BOT_TOKEN"
+            value = var.slack_bot_token
+          }
+          env {
             name  = "EMAIL_PROVIDER"
             value = var.email_provider
           }
@@ -1118,8 +1134,8 @@ resource "kubernetes_deployment" "backend_email_worker" {
             value = var.ses_from_name
           }
           env {
-            name  = "SQS_EMAIL_QUEUE_URL"
-            value = aws_sqs_queue.email_notifications.id
+            name  = "SQS_NOTIFICATION_QUEUE_URL"
+            value = aws_sqs_queue.incident_notifications.id
           }
           env {
             name  = "SQS_WAIT_TIME_SECONDS"
@@ -1130,8 +1146,8 @@ resource "kubernetes_deployment" "backend_email_worker" {
             value = "120"
           }
           env {
-            name  = "EMAIL_NOTIFICATION_LEASE_SECONDS"
-            value = "180"
+            name  = "NOTIFICATION_LEASE_SECONDS"
+            value = tostring(var.notification_lease_seconds)
           }
         }
       }

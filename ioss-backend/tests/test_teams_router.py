@@ -6,6 +6,7 @@ from app.models import (
     TeamAlertOwnershipResponse,
     TeamDetail,
     TeamListResponse,
+    UpdateTeamNotificationsRequest,
     UpdateTeamOnCallRequest,
 )
 from app.routers import teams
@@ -104,6 +105,29 @@ def test_update_team_on_call_endpoint_delegates_to_service(monkeypatch):
 
     assert result == team_detail
     teams.update_team_on_call.assert_called_once()
+
+
+def test_update_team_notifications_endpoint_delegates_to_service(monkeypatch):
+    team_detail = TeamDetail(
+        team_id="team-1",
+        name="Payments",
+        slug="payments",
+        created_by="user-123",
+        slack_channel_id="C123456",
+        is_member=True,
+        member_count=2,
+        members=[],
+    )
+    monkeypatch.setattr(teams, "update_team_notifications", Mock(return_value=team_detail))
+
+    result = teams.update_team_notifications_endpoint(
+        "team-1",
+        UpdateTeamNotificationsRequest(slack_channel_id="C123456"),
+        current_user={"sub": "user-123"},
+    )
+
+    assert result == team_detail
+    teams.update_team_notifications.assert_called_once()
 
 
 def test_get_team_alerts_endpoint_delegates_to_service(monkeypatch):

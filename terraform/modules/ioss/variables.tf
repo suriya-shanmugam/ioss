@@ -88,16 +88,34 @@ variable "email_notifications_enabled" {
   default     = false
 }
 
+variable "slack_notifications_enabled" {
+  description = "Enable Slack notifications for unresolved incidents."
+  type        = bool
+  default     = false
+}
+
+variable "slack_bot_token" {
+  description = "Slack bot token used for incident notifications."
+  type        = string
+  sensitive   = true
+}
+
 variable "email_provider" {
   description = "Email delivery provider for backend notifications."
   type        = string
   default     = "log"
 }
 
-variable "email_notification_delay_seconds" {
+variable "notification_delay_seconds" {
   description = "Delay before unresolved incident notifications are processed."
   type        = number
   default     = 60
+}
+
+variable "notification_lease_seconds" {
+  description = "Lease duration for incident notification processing."
+  type        = number
+  default     = 180
 }
 
 variable "ses_from_email" {

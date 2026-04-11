@@ -17,7 +17,7 @@ from app.services.alert_catalog_service import (
     list_unowned_alerts,
     sync_grafana_alert_catalog,
 )
-from app.services.notification_queue_service import enqueue_incident_email_notification
+from app.services.notification_queue_service import enqueue_incident_notification
 
 router = APIRouter(prefix="/alerts", tags=["Alerts"])
 tracer = trace.get_tracer(__name__)
@@ -67,7 +67,7 @@ async def handle_alert(payload: GrafanaWebhook):
                 "status": "ignored",
             }
         span.set_attribute("incident.id", incident_id)
-        enqueue_incident_email_notification(incident_id)
+        enqueue_incident_notification(incident_id)
 
         return {
             "message": "Alert received",

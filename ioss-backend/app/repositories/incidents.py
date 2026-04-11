@@ -364,7 +364,7 @@ def update_incident_status(
         raise
 
 
-def acquire_incident_email_notification_lease(
+def acquire_incident_notification_lease(
     incident_id: str, lease_owner: str, lease_seconds: int
 ) -> bool:
     try:
@@ -372,16 +372,16 @@ def acquire_incident_email_notification_lease(
         incidents_table.update_item(
             Key={"incident_id": incident_id},
             UpdateExpression="""
-                SET email_notification_lease_owner = :lease_owner,
-                    email_notification_lease_expires_at = :lease_expires_at,
+                SET notification_lease_owner = :lease_owner,
+                    notification_lease_expires_at = :lease_expires_at,
                     updated_at = :timestamp
             """,
             ConditionExpression="""
                 attribute_exists(incident_id)
-                AND attribute_not_exists(email_notification_processed_at)
+                AND attribute_not_exists(notification_processed_at)
                 AND (
-                    attribute_not_exists(email_notification_lease_owner)
-                    OR email_notification_lease_expires_at < :now
+                    attribute_not_exists(notification_lease_owner)
+                    OR notification_lease_expires_at < :now
                 )
             """,
             ExpressionAttributeValues={
@@ -399,51 +399,56 @@ def acquire_incident_email_notification_lease(
         raise
 
 
-def complete_incident_email_notification(
+def complete_incident_notification(
     incident_id: str,
     lease_owner: str,
-    recipient_count: int,
-    recipients: Sequence[str] | None = None,
+    email_recipients: Sequence[str] | None = None,
+    slack_channels: Sequence[str] | None = None,
 ) -> None:
     incidents_table = get_incidents_table()
     processed_at = _now_iso()
+    email_recipient_list = list(email_recipients or [])
+    slack_channel_list = list(slack_channels or [])
+    recipient_count = len(email_recipient_list) + len(slack_channel_list)
     update_expression = """
-        SET email_notification_processed_at = :processed_at,
-            email_notification_recipient_count = :recipient_count,
-            email_notification_recipients = :recipients,
+        SET notification_processed_at = :processed_at,
+            notification_recipient_count = :recipient_count,
+            notification_email_recipients = :email_recipients,
+            notification_slack_channels = :slack_channels,
             updated_at = :timestamp
     """
     expression_attribute_values = {
         ":processed_at": processed_at,
         ":recipient_count": recipient_count,
-        ":recipients": list(recipients or []),
+        ":email_recipients": email_recipient_list,
+        ":slack_channels": slack_channel_list,
         ":timestamp": processed_at,
         ":lease_owner": lease_owner,
     }
 
     if recipient_count > 0:
-        update_expression += ", email_notification_sent_at = :sent_at"
+        update_expression += ", notification_sent_at = :sent_at"
         expression_attribute_values[":sent_at"] = processed_at
 
     incidents_table.update_item(
         Key={"incident_id": incident_id},
         UpdateExpression=update_expression
-        + " REMOVE email_notification_lease_owner, email_notification_lease_expires_at",
+        + " REMOVE notification_lease_owner, notification_lease_expires_at",
         ConditionExpression="""
-            email_notification_lease_owner = :lease_owner
-            AND attribute_not_exists(email_notification_processed_at)
+            notification_lease_owner = :lease_owner
+            AND attribute_not_exists(notification_processed_at)
         """,
         ExpressionAttributeValues=expression_attribute_values,
     )
 
 
-def release_incident_email_notification_lease(incident_id: str, lease_owner: str) -> None:
+def release_incident_notification_lease(incident_id: str, lease_owner: str) -> None:
     try:
         incidents_table = get_incidents_table()
         incidents_table.update_item(
             Key={"incident_id": incident_id},
-            UpdateExpression="REMOVE email_notification_lease_owner, email_notification_lease_expires_at",
-            ConditionExpression="email_notification_lease_owner = :lease_owner",
+            UpdateExpression="REMOVE notification_lease_owner, notification_lease_expires_at",
+            ConditionExpression="notification_lease_owner = :lease_owner",
             ExpressionAttributeValues={":lease_owner": lease_owner},
         )
     except ClientError as exc:

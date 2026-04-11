@@ -107,6 +107,7 @@ export const useTeamDetail = (teamId) => {
   const [deleting, setDeleting] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const [savingOnCall, setSavingOnCall] = useState(false)
+  const [savingNotifications, setSavingNotifications] = useState(false)
   const [loadingAlerts, setLoadingAlerts] = useState(true)
   const [syncingAlerts, setSyncingAlerts] = useState(false)
   const [claimingAlertKey, setClaimingAlertKey] = useState('')
@@ -232,6 +233,28 @@ export const useTeamDetail = (teamId) => {
     [teamId]
   )
 
+  const updateNotifications = useCallback(
+    async (payload) => {
+      if (!teamId) {
+        return null
+      }
+
+      try {
+        setSavingNotifications(true)
+        setError(null)
+        const data = await apiService.updateTeamNotifications(teamId, payload)
+        setTeam(data)
+        return data
+      } catch (err) {
+        setError(err.message)
+        throw err
+      } finally {
+        setSavingNotifications(false)
+      }
+    },
+    [teamId]
+  )
+
   const syncAlertCatalog = useCallback(async () => {
     try {
       setSyncingAlerts(true)
@@ -317,6 +340,7 @@ export const useTeamDetail = (teamId) => {
     deleting,
     leaving,
     savingOnCall,
+    savingNotifications,
     syncingAlerts,
     claimingAlertKey,
     unclaimingAlertKey,
@@ -324,6 +348,7 @@ export const useTeamDetail = (teamId) => {
     joinTeam,
     leaveTeam,
     updateOnCall,
+    updateNotifications,
     syncAlertCatalog,
     claimAlert,
     unclaimAlert,

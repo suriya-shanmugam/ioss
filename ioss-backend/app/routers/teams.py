@@ -8,6 +8,7 @@ from app.models import (
     TeamDetail,
     TeamListResponse,
     TeamMemberSummary,
+    UpdateTeamNotificationsRequest,
     UpdateTeamOnCallRequest,
 )
 from app.services.alert_catalog_service import (
@@ -22,6 +23,7 @@ from app.services.team_service import (
     join_team,
     leave_team,
     list_teams,
+    update_team_notifications,
     update_team_on_call,
 )
 
@@ -108,6 +110,20 @@ def update_team_on_call_endpoint(
 ):
     try:
         return update_team_on_call(team_id, current_user, payload)
+    except ValueError as exc:
+        if str(exc) == "Team not found":
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.put("/{team_id}/notifications", response_model=TeamDetail)
+def update_team_notifications_endpoint(
+    team_id: str,
+    payload: UpdateTeamNotificationsRequest,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    try:
+        return update_team_notifications(team_id, current_user, payload)
     except ValueError as exc:
         if str(exc) == "Team not found":
             raise HTTPException(status_code=404, detail=str(exc)) from exc

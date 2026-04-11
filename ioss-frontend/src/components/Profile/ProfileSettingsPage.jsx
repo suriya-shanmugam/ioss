@@ -17,14 +17,18 @@ const ProfileSettingsPage = () => {
     reloadProfile,
   } = useProfile()
   const [phoneNumberDraft, setPhoneNumberDraft] = useState(null)
+  const [slackUserIdDraft, setSlackUserIdDraft] = useState(null)
   const [smsOptInDraft, setSmsOptInDraft] = useState(null)
   const [emailOptInDraft, setEmailOptInDraft] = useState(null)
+  const [slackOptInDraft, setSlackOptInDraft] = useState(null)
   const displayName =
     profile?.display_name || user?.name || user?.username || ''
   const email = profile?.email || user?.email || ''
   const phoneNumber = phoneNumberDraft ?? profile?.phone_number ?? ''
+  const slackUserId = slackUserIdDraft ?? profile?.slack_user_id ?? ''
   const smsOptIn = smsOptInDraft ?? profile?.sms_opt_in ?? false
   const emailOptIn = emailOptInDraft ?? profile?.email_opt_in ?? false
+  const slackOptIn = slackOptInDraft ?? profile?.slack_opt_in ?? false
 
   const handleSubmit = async (event) => {
     event.preventDefault()
@@ -32,12 +36,16 @@ const ProfileSettingsPage = () => {
       email,
       display_name: displayName,
       phone_number: phoneNumber,
+      slack_user_id: slackUserId,
       sms_opt_in: smsOptIn,
       email_opt_in: emailOptIn,
+      slack_opt_in: slackOptIn,
     })
     setPhoneNumberDraft(null)
+    setSlackUserIdDraft(null)
     setSmsOptInDraft(null)
     setEmailOptInDraft(null)
+    setSlackOptInDraft(null)
   }
 
   return (
@@ -117,6 +125,24 @@ const ProfileSettingsPage = () => {
                     </p>
                   </label>
 
+                  <label className="block">
+                    <span className="mb-2 block text-sm font-medium text-slate-700">
+                      Slack User ID
+                    </span>
+                    <input
+                      type="text"
+                      value={slackUserId}
+                      onChange={(event) =>
+                        setSlackUserIdDraft(event.target.value)
+                      }
+                      placeholder="U0123456789"
+                      className="w-full rounded-xl border border-slate-300 px-4 py-3 text-slate-900 outline-none transition-colors focus:border-blue-500"
+                    />
+                    <p className="mt-2 text-sm text-slate-500">
+                      Used to mention you in team Slack incident messages.
+                    </p>
+                  </label>
+
                   <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-4">
                     <input
                       type="checkbox"
@@ -132,6 +158,26 @@ const ProfileSettingsPage = () => {
                       </p>
                       <p className="text-sm text-slate-500">
                         Send unresolved incident alerts to this account email.
+                      </p>
+                    </div>
+                  </label>
+
+                  <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-4">
+                    <input
+                      type="checkbox"
+                      checked={slackOptIn}
+                      onChange={(event) =>
+                        setSlackOptInDraft(event.target.checked)
+                      }
+                      className="mt-1 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <div>
+                      <p className="text-sm font-medium text-slate-900">
+                        Enable Slack mentions
+                      </p>
+                      <p className="text-sm text-slate-500">
+                        Mention this Slack user ID when you are the current
+                        on-call assignee.
                       </p>
                     </div>
                   </label>

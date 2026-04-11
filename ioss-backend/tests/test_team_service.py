@@ -7,6 +7,7 @@ from app.models import (
     Team,
     TeamMembership,
     TeamRole,
+    UpdateTeamNotificationsRequest,
     UpdateTeamOnCallRequest,
     UserProfile,
 )
@@ -93,6 +94,7 @@ def test_get_team_detail_includes_member_profiles(sample_claims, monkeypatch):
                 name="Payments",
                 slug="payments",
                 description="Core APIs",
+                slack_channel_id="C123456",
                 created_by="user-123",
             )
         ),
@@ -128,6 +130,7 @@ def test_get_team_detail_includes_member_profiles(sample_claims, monkeypatch):
     assert result.member_count == 2
     assert result.members[0].display_name == "Example User"
     assert result.members[1].email == "member@example.com"
+    assert result.slack_channel_id == "C123456"
 
 
 def test_delete_team_requires_owner(sample_claims, monkeypatch):
@@ -272,6 +275,65 @@ def test_update_team_on_call_persists_selected_member(sample_claims, monkeypatch
     assert result.current_on_call_user_id == "user-456"
     updated_team = put_team_item.call_args.args[0]
     assert updated_team.current_on_call_user_id == "user-456"
+
+
+def test_update_team_notifications_requires_owner(sample_claims, monkeypatch):
+    monkeypatch.setattr(
+        team_service,
+        "get_team_item",
+        Mock(
+            return_value=Team(team_id="team-1", name="Payments", slug="payments", created_by="u1")
+        ),
+    )
+    monkeypatch.setattr(
+        team_service,
+        "get_team_membership_item",
+        Mock(
+            return_value=TeamMembership(team_id="team-1", user_id="user-123", role=TeamRole.MEMBER)
+        ),
+    )
+
+    with pytest.raises(ValueError, match="Only team owners can update notifications"):
+        team_service.update_team_notifications(
+            "team-1", sample_claims, UpdateTeamNotificationsRequest(slack_channel_id="C123456")
+        )
+
+
+def test_update_team_notifications_persists_slack_channel(sample_claims, monkeypatch):
+    put_team_item = Mock()
+    monkeypatch.setattr(
+        team_service,
+        "get_team_item",
+        Mock(
+            return_value=Team(
+                team_id="team-1",
+                name="Payments",
+                slug="payments",
+                created_by="u1",
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        team_service,
+        "get_team_membership_item",
+        Mock(
+            return_value=TeamMembership(team_id="team-1", user_id="user-123", role=TeamRole.OWNER)
+        ),
+    )
+    monkeypatch.setattr(team_service, "put_team_item", put_team_item)
+    monkeypatch.setattr(
+        team_service,
+        "get_team_detail",
+        Mock(return_value=Mock(team_id="team-1", slack_channel_id="C123456")),
+    )
+
+    result = team_service.update_team_notifications(
+        "team-1", sample_claims, UpdateTeamNotificationsRequest(slack_channel_id="C123456")
+    )
+
+    assert result.slack_channel_id == "C123456"
+    updated_team = put_team_item.call_args.args[0]
+    assert updated_team.slack_channel_id == "C123456"
 
 
 def test_leave_team_rejects_owner(sample_claims, monkeypatch):

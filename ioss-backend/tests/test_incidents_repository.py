@@ -449,9 +449,7 @@ def test_get_incident_detail_surfaces_diagnosis_context_from_steps(monkeypatch):
     assert detail.diagnosis_context.scope.workload_name == "api"
 
 
-def test_acquire_incident_email_notification_lease_returns_false_on_conditional_failure(
-    monkeypatch,
-):
+def test_acquire_incident_notification_lease_returns_false_on_conditional_failure(monkeypatch):
     table = Mock()
     table.update_item.side_effect = ClientError(
         {"Error": {"Code": "ConditionalCheckFailedException", "Message": "condition failed"}},
@@ -459,29 +457,25 @@ def test_acquire_incident_email_notification_lease_returns_false_on_conditional_
     )
     monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
 
-    result = incident_repo.acquire_incident_email_notification_lease("inc-123", "owner", 30)
+    result = incident_repo.acquire_incident_notification_lease("inc-123", "owner", 30)
 
     assert result is False
 
 
-def test_complete_incident_email_notification_adds_sent_at_for_recipients(monkeypatch):
+def test_complete_incident_notification_adds_sent_at_for_recipients(monkeypatch):
     table = Mock()
     monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
 
-    incident_repo.complete_incident_email_notification(
-        "inc-123", "owner", 2, ["a@example.com", "b@example.com"]
-    )
+    incident_repo.complete_incident_notification("inc-123", "owner", ["a@example.com"], ["C123"])
 
     kwargs = table.update_item.call_args.kwargs
-    assert "email_notification_sent_at" in kwargs["UpdateExpression"]
+    assert "notification_sent_at" in kwargs["UpdateExpression"]
     assert kwargs["ExpressionAttributeValues"][":recipient_count"] == 2
-    assert kwargs["ExpressionAttributeValues"][":recipients"] == [
-        "a@example.com",
-        "b@example.com",
-    ]
+    assert kwargs["ExpressionAttributeValues"][":email_recipients"] == ["a@example.com"]
+    assert kwargs["ExpressionAttributeValues"][":slack_channels"] == ["C123"]
 
 
-def test_release_incident_email_notification_lease_ignores_conditional_failure(monkeypatch):
+def test_release_incident_notification_lease_ignores_conditional_failure(monkeypatch):
     table = Mock()
     table.update_item.side_effect = ClientError(
         {"Error": {"Code": "ConditionalCheckFailedException", "Message": "condition failed"}},
@@ -489,4 +483,4 @@ def test_release_incident_email_notification_lease_ignores_conditional_failure(m
     )
     monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
 
-    incident_repo.release_incident_email_notification_lease("inc-123", "owner")
+    incident_repo.release_incident_notification_lease("inc-123", "owner")

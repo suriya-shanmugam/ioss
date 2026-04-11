@@ -14,6 +14,7 @@ const TeamDetailModal = ({
   const [selectedOwnedAlertKey, setSelectedOwnedAlertKey] = useState('')
   const [selectedUnownedAlertKey, setSelectedUnownedAlertKey] = useState('')
   const [selectedMissingAlertKey, setSelectedMissingAlertKey] = useState('')
+  const [slackChannelDraft, setSlackChannelDraft] = useState(null)
   const {
     team,
     teamAlerts,
@@ -25,6 +26,7 @@ const TeamDetailModal = ({
     deleting,
     leaving,
     savingOnCall,
+    savingNotifications,
     syncingAlerts,
     claimingAlertKey,
     unclaimingAlertKey,
@@ -32,6 +34,7 @@ const TeamDetailModal = ({
     joinTeam,
     leaveTeam,
     updateOnCall,
+    updateNotifications,
     syncAlertCatalog,
     claimAlert,
     unclaimAlert,
@@ -73,6 +76,20 @@ const TeamDetailModal = ({
 
   const handleOnCallChange = async (event) => {
     await updateOnCall(event.target.value || null)
+  }
+
+  const handleSaveNotifications = async (event) => {
+    event.preventDefault()
+    const updatedTeam = await updateNotifications({
+      slack_channel_id: (
+        slackChannelDraft ??
+        team?.slack_channel_id ??
+        ''
+      ).trim(),
+    })
+    if (updatedTeam) {
+      setSlackChannelDraft(null)
+    }
   }
 
   const handleSyncAlerts = async () => {
@@ -201,6 +218,8 @@ const TeamDetailModal = ({
     return null
   }
 
+  const slackChannelId = slackChannelDraft ?? team.slack_channel_id ?? ''
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
       <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-slate-50 shadow-2xl">
@@ -293,6 +312,61 @@ const TeamDetailModal = ({
                   </label>
                 )}
               </div>
+            </div>
+
+            <div className="mb-5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-4">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+                <div className="flex-1">
+                  <h3 className="text-lg font-semibold text-slate-900">
+                    Team Slack Notifications
+                  </h3>
+                  <p className="mt-1 text-sm text-slate-600">
+                    Post incident notifications to a Slack channel for this
+                    team. The current on-call user will be mentioned when they
+                    have Slack mentions enabled in their profile.
+                  </p>
+                </div>
+                {team.membership_role === 'owner' && (
+                  <form
+                    onSubmit={handleSaveNotifications}
+                    className="w-full max-w-md space-y-3"
+                  >
+                    <label className="block">
+                      <span className="mb-2 block text-sm font-medium text-slate-700">
+                        Slack channel ID
+                      </span>
+                      <input
+                        type="text"
+                        value={slackChannelId}
+                        onChange={(event) =>
+                          setSlackChannelDraft(event.target.value)
+                        }
+                        placeholder="C0123456789"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition-colors focus:border-blue-500"
+                      />
+                    </label>
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-sm text-slate-500">
+                        Leave blank to disable Slack posts for this team.
+                      </p>
+                      <button
+                        type="submit"
+                        disabled={savingNotifications}
+                        className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
+                      >
+                        {savingNotifications ? 'Saving...' : 'Save Slack'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+              {team.membership_role !== 'owner' && (
+                <p className="mt-4 text-sm text-slate-600">
+                  {team.slack_channel_id
+                    ? `Slack channel configured: ${team.slack_channel_id}`
+                    : 'No Slack channel configured for this team.'}
+                </p>
+              )}
             </div>
             <div className="mb-4 flex items-center gap-2">
               <Users size={18} className="text-slate-600" />
