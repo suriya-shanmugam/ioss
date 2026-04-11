@@ -44,7 +44,8 @@ def sample_incident():
         "insights": [],
         "actions": [],
         "resolution_summary": "",
-        "email_notification_recipients": [],
+        "notification_email_recipients": [],
+        "notification_slack_channels": [],
     }
 
 
@@ -90,9 +91,12 @@ def stub_config():
         AWS_SES_FROM_EMAIL="alerts@example.com",
         AWS_SES_FROM_NAME="IOSS Alerts",
         EMAIL_NOTIFICATIONS_ENABLED=True,
-        EMAIL_NOTIFICATION_DELAY_SECONDS=60,
-        EMAIL_NOTIFICATION_LEASE_SECONDS=180,
-        SQS_EMAIL_QUEUE_URL="https://sqs.example.com/queue",
+        SLACK_NOTIFICATIONS_ENABLED=False,
+        SLACK_BOT_TOKEN="xoxb-test-token",
+        SLACK_API_BASE_URL="https://slack.com/api",
+        NOTIFICATION_DELAY_SECONDS=60,
+        NOTIFICATION_LEASE_SECONDS=180,
+        SQS_NOTIFICATION_QUEUE_URL="https://sqs.example.com/queue",
         SQS_AGENT_WORK_QUEUE_URL="https://sqs.example.com/agent-work",
         SQS_AGENT_RESULTS_QUEUE_URL="https://sqs.example.com/agent-results",
         SQS_WAIT_TIME_SECONDS=20,

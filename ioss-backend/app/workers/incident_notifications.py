@@ -7,7 +7,7 @@ from ioss_common.sqs import get_sqs_client
 
 from app.config import settings
 from app.logging_setup import configure_logging
-from app.services.notification_service import process_incident_email_notification
+from app.services.notification_service import process_incident_notification
 
 logger = logging.getLogger(__name__)
 
@@ -17,16 +17,14 @@ def _process_message(message: dict, config=settings) -> None:
     incident_id = body["incident_id"]
     lease_owner = str(uuid.uuid4())
     logger.info(
-        "Parsed email notification SQS message incident_id=%s lease_owner=%s receipt_body=%s",
+        "Parsed incident notification SQS message incident_id=%s lease_owner=%s receipt_body=%s",
         incident_id,
         lease_owner,
         message["Body"],
     )
-    result = process_incident_email_notification(
-        incident_id, lease_owner=lease_owner, config=config
-    )
+    result = process_incident_notification(incident_id, lease_owner=lease_owner, config=config)
     logger.info(
-        "Completed email notification SQS message incident_id=%s lease_owner=%s result=%s",
+        "Completed incident notification SQS message incident_id=%s lease_owner=%s result=%s",
         incident_id,
         lease_owner,
         result,
@@ -35,7 +33,7 @@ def _process_message(message: dict, config=settings) -> None:
 
 def process_available_messages_once(sqs_client, config=settings) -> int:
     response = sqs_client.receive_message(
-        QueueUrl=config.SQS_EMAIL_QUEUE_URL,
+        QueueUrl=config.SQS_NOTIFICATION_QUEUE_URL,
         MaxNumberOfMessages=1,
         WaitTimeSeconds=config.SQS_WAIT_TIME_SECONDS,
         VisibilityTimeout=config.SQS_VISIBILITY_TIMEOUT_SECONDS,
@@ -44,27 +42,27 @@ def process_available_messages_once(sqs_client, config=settings) -> int:
 
     for message in messages:
         logger.info(
-            "Received email notification SQS message receipt_handle=%s body=%s",
+            "Received incident notification SQS message receipt_handle=%s body=%s",
             message["ReceiptHandle"],
             message["Body"],
         )
         try:
             _process_message(message, config=config)
             logger.info(
-                "Processed email notification SQS message receipt_handle=%s",
+                "Processed incident notification SQS message receipt_handle=%s",
                 message["ReceiptHandle"],
             )
             sqs_client.delete_message(
-                QueueUrl=config.SQS_EMAIL_QUEUE_URL,
+                QueueUrl=config.SQS_NOTIFICATION_QUEUE_URL,
                 ReceiptHandle=message["ReceiptHandle"],
             )
             logger.info(
-                "Deleted email notification SQS message receipt_handle=%s",
+                "Deleted incident notification SQS message receipt_handle=%s",
                 message["ReceiptHandle"],
             )
         except Exception as exc:
             logger.exception(
-                "Failed to process email notification receipt_handle=%s body=%s error=%s",
+                "Failed to process incident notification receipt_handle=%s body=%s error=%s",
                 message["ReceiptHandle"],
                 message["Body"],
                 exc,
@@ -75,19 +73,19 @@ def process_available_messages_once(sqs_client, config=settings) -> int:
 
 def run_worker() -> None:
     configure_logging()
-    if not settings.SQS_EMAIL_QUEUE_URL:
+    if not settings.SQS_NOTIFICATION_QUEUE_URL:
         raise RuntimeError(
-            "SQS_EMAIL_QUEUE_URL must be configured for the email notification worker"
+            "SQS_NOTIFICATION_QUEUE_URL must be configured for the incident notification worker"
         )
 
     sqs_client = get_sqs_client(config=settings)
-    logger.info("Starting email notification SQS poll loop")
+    logger.info("Starting incident notification SQS poll loop")
 
     while True:
         try:
             process_available_messages_once(sqs_client, config=settings)
         except Exception as exc:
-            logger.exception("Email notification poll loop error: %s", exc)
+            logger.exception("Incident notification poll loop error: %s", exc)
             time.sleep(5)
 
 

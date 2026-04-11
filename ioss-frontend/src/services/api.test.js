@@ -238,6 +238,30 @@ describe('apiService', () => {
     )
   })
 
+  it('updates the team notification settings', async () => {
+    fetchAuthSession.mockResolvedValue({ tokens: {} })
+    globalThis.fetch.mockResolvedValue({
+      ok: true,
+      json: vi.fn().mockResolvedValue({ team_id: 'team-1' }),
+    })
+
+    const { default: apiService } = await import('./api')
+    await apiService.updateTeamNotifications('team-1', {
+      slack_channel_id: 'C1234567890',
+    })
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://api.example.test/teams/team-1/notifications',
+      {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ slack_channel_id: 'C1234567890' }),
+      }
+    )
+  })
+
   it('fetches team alert ownership', async () => {
     fetchAuthSession.mockResolvedValue({ tokens: {} })
     globalThis.fetch.mockResolvedValue({

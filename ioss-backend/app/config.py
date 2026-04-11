@@ -7,6 +7,8 @@ from typing import List
 class Settings:
     """Application settings loaded from environment variables."""
 
+    SLACK_API_BASE_URL: str = "https://slack.com/api"
+
     # AWS / DynamoDB Settings
     AWS_REGION: str = os.getenv("AWS_REGION", "us-east-1")
     DYNAMODB_TABLE_NAME: str = os.getenv("DYNAMODB_TABLE_NAME", "Incidents")
@@ -50,14 +52,18 @@ class Settings:
     EMAIL_NOTIFICATIONS_ENABLED: bool = (
         os.getenv("EMAIL_NOTIFICATIONS_ENABLED", "false").lower() == "true"
     )
+    SLACK_NOTIFICATIONS_ENABLED: bool = (
+        os.getenv("SLACK_NOTIFICATIONS_ENABLED", "false").lower() == "true"
+    )
     EMAIL_PROVIDER: str = os.getenv("EMAIL_PROVIDER", "log")
-    EMAIL_NOTIFICATION_DELAY_SECONDS: int = int(os.getenv("EMAIL_NOTIFICATION_DELAY_SECONDS", "60"))
+    SLACK_BOT_TOKEN: str = os.getenv("SLACK_BOT_TOKEN", "")
+    NOTIFICATION_DELAY_SECONDS: int = int(os.getenv("NOTIFICATION_DELAY_SECONDS", "60"))
     FRONTEND_BASE_URL: str = os.getenv("FRONTEND_BASE_URL", "")
     AWS_SES_FROM_EMAIL: str = os.getenv("AWS_SES_FROM_EMAIL", "")
     AWS_SES_FROM_NAME: str = os.getenv("AWS_SES_FROM_NAME", "")
 
     # SQS Settings
-    SQS_EMAIL_QUEUE_URL: str = os.getenv("SQS_EMAIL_QUEUE_URL", "")
+    SQS_NOTIFICATION_QUEUE_URL: str = os.getenv("SQS_NOTIFICATION_QUEUE_URL", "")
     SQS_AGENT_WORK_QUEUE_URL: str = os.getenv("SQS_AGENT_WORK_QUEUE_URL", "")
     SQS_AGENT_RESULTS_QUEUE_URL: str = os.getenv("SQS_AGENT_RESULTS_QUEUE_URL", "")
     SQS_WAIT_TIME_SECONDS: int = int(os.getenv("SQS_WAIT_TIME_SECONDS", "20"))
@@ -65,13 +71,11 @@ class Settings:
     AGENT_SCHEDULER_POLL_SECONDS: int = int(os.getenv("AGENT_SCHEDULER_POLL_SECONDS", "30"))
     AGENT_STEP_LEASE_SECONDS: int = int(os.getenv("AGENT_STEP_LEASE_SECONDS", "180"))
     AGENT_STEP_RETRY_DELAY_SECONDS: int = int(os.getenv("AGENT_STEP_RETRY_DELAY_SECONDS", "60"))
-    EMAIL_NOTIFICATION_LEASE_SECONDS: int = int(
-        os.getenv("EMAIL_NOTIFICATION_LEASE_SECONDS", "180")
-    )
+    NOTIFICATION_LEASE_SECONDS: int = int(os.getenv("NOTIFICATION_LEASE_SECONDS", "180"))
 
-    def email_notification_lease_expires_at(self) -> str:
+    def notification_lease_expires_at(self) -> str:
         return (
-            (datetime.now(timezone.utc) + timedelta(seconds=self.EMAIL_NOTIFICATION_LEASE_SECONDS))
+            (datetime.now(timezone.utc) + timedelta(seconds=self.NOTIFICATION_LEASE_SECONDS))
             .isoformat()
             .replace("+00:00", "Z")
         )

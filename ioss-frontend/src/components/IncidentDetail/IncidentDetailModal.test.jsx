@@ -45,7 +45,7 @@ const baseIncident = {
   resolution_summary: '',
   diagnosis_context: null,
   steps: [],
-  email_notification_recipients: [],
+  notification_email_recipients: [],
   grafana_metadata: {
     generatorURL:
       'https://example.grafana.net/alerting/grafana/dfij9qevyhtz4c/view',
@@ -104,7 +104,7 @@ describe('IncidentDetailModal', () => {
     useIncidentDetail.mockReturnValue({
       incident: {
         ...baseIncident,
-        email_notification_recipients: ['oncall@example.com'],
+        notification_email_recipients: ['oncall@example.com'],
       },
       loading: false,
       error: null,

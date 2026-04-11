@@ -24,6 +24,18 @@ def test_update_user_profile_allows_partial_sms_opt_in_request():
     assert payload.phone_number is None
 
 
+def test_update_user_profile_requires_slack_user_id_when_opted_in():
+    with pytest.raises(ValidationError):
+        UpdateUserProfileRequest(slack_opt_in=True)
+
+
+def test_update_user_profile_allows_partial_slack_opt_in_request_with_user_id():
+    payload = UpdateUserProfileRequest(slack_opt_in=True, slack_user_id="U123456")
+
+    assert payload.slack_opt_in is True
+    assert payload.slack_user_id == "U123456"
+
+
 def test_grafana_webhook_requires_at_least_one_alert():
     with pytest.raises(ValidationError):
         GrafanaWebhook.model_validate(

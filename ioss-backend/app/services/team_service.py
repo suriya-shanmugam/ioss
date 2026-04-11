@@ -13,6 +13,7 @@ from app.models import (
     TeamMemberSummary,
     TeamRole,
     TeamSummary,
+    UpdateTeamNotificationsRequest,
     UpdateTeamOnCallRequest,
 )
 from app.repositories.teams import (
@@ -168,6 +169,7 @@ def get_team_detail(team_id: str, actor: AuthenticatedUser) -> TeamDetail:
         name=team.name,
         slug=team.slug,
         description=team.description,
+        slack_channel_id=team.slack_channel_id,
         created_by=team.created_by,
         current_on_call_user_id=team.current_on_call_user_id,
         current_on_call_member=current_on_call_member,
@@ -203,6 +205,28 @@ def update_team_on_call(
     updated_team = team.model_copy(
         update={
             "current_on_call_user_id": next_on_call_user_id,
+            "updated_at": _now_iso(),
+        }
+    )
+    put_team_item(updated_team)
+    return get_team_detail(team_id, actor)
+
+
+def update_team_notifications(
+    team_id: str, actor: AuthenticatedUser, payload: UpdateTeamNotificationsRequest
+) -> TeamDetail:
+    user_id = _require_user_id(actor)
+    team = get_team_item(team_id)
+    if not team:
+        raise ValueError("Team not found")
+
+    membership = get_team_membership_item(team_id, user_id)
+    if not membership or membership.role is not TeamRole.OWNER:
+        raise ValueError("Only team owners can update notifications")
+
+    updated_team = team.model_copy(
+        update={
+            "slack_channel_id": payload.slack_channel_id,
             "updated_at": _now_iso(),
         }
     )

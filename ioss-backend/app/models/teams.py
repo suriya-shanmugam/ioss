@@ -17,6 +17,7 @@ class Team(BaseModel):
     name: str
     slug: str
     description: str = ""
+    slack_channel_id: str | None = None
     created_by: str
     current_on_call_user_id: str | None = None
     created_at: str | None = None
@@ -80,6 +81,7 @@ class TeamDetail(BaseModel):
     name: str
     slug: str
     description: str = ""
+    slack_channel_id: str | None = None
     created_by: str
     created_at: str | None = None
     updated_at: str | None = None
@@ -96,3 +98,9 @@ class UpdateTeamOnCallRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     user_id: str | None = None
+
+
+class UpdateTeamNotificationsRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    slack_channel_id: str | None = None
