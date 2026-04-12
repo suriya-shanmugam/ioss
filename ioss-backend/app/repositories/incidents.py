@@ -13,6 +13,9 @@ from ioss_common.workflow import IncidentStatus
 from opentelemetry import trace
 
 from app.db.dynamo import get_incidents_table
+from app.events.builders import build_incident_event
+from app.events.models import IncidentEventType
+from app.events.publisher import publish_event
 from app.models import (
     ActionItem,
     GrafanaWebhook,
@@ -140,6 +143,13 @@ def create_incident_in_db(webhook: GrafanaWebhook) -> str:
             logger.info(
                 "Created incident incident_id=%s status=%s", incident_id, IncidentStatus.NEW.value
             )
+            try:
+                publish_event(build_incident_event(IncidentEventType.INCIDENT_CREATED, incident_id))
+            except Exception:
+                logger.exception(
+                    "Failed to publish incident created event incident_id=%s",
+                    incident_id,
+                )
             return incident_id
         except Exception as exc:
             logger.exception("Failed to create incident error=%s", exc)
@@ -258,6 +268,7 @@ def update_incident_analysis(
 ) -> None:
     try:
         incidents_table = get_incidents_table()
+        timestamp = _now_iso()
         response = incidents_table.update_item(
             Key={"incident_id": incident_id},
             UpdateExpression="""
@@ -273,7 +284,7 @@ def update_incident_analysis(
                 ":summary": summary,
                 ":new_insights": _serialize_insights(new_insights),
                 ":new_actions": _serialize_actions(new_actions),
-                ":timestamp": _now_iso(),
+                ":timestamp": timestamp,
                 ":empty_list": [],
             },
             ReturnValues="UPDATED_NEW",
@@ -283,6 +294,13 @@ def update_incident_analysis(
             incident_id,
             final_status,
         )
+        try:
+            publish_event(build_incident_event(IncidentEventType.INCIDENT_UPDATED, incident_id))
+        except Exception:
+            logger.exception(
+                "Failed to publish incident updated event after analysis incident_id=%s",
+                incident_id,
+            )
         return response
     except Exception as exc:
         logger.exception(
@@ -315,9 +333,10 @@ def update_incident_status(
 ) -> None:
     try:
         incidents_table = get_incidents_table()
+        timestamp = _now_iso()
 
         updates: list[str] = ["updated_at = :timestamp"]
-        values: dict[str, object] = {":timestamp": _now_iso()}
+        values: dict[str, object] = {":timestamp": timestamp}
         names: dict[str, str] = {}
 
         if status is not None:
@@ -356,7 +375,15 @@ def update_incident_status(
         if names:
             kwargs["ExpressionAttributeNames"] = names
 
-        return incidents_table.update_item(**kwargs)
+        response = incidents_table.update_item(**kwargs)
+        try:
+            publish_event(build_incident_event(IncidentEventType.INCIDENT_UPDATED, incident_id))
+        except Exception:
+            logger.exception(
+                "Failed to publish incident updated event incident_id=%s",
+                incident_id,
+            )
+        return response
     except Exception as exc:
         logger.exception(
             "Failed to update incident status incident_id=%s error=%s", incident_id, exc

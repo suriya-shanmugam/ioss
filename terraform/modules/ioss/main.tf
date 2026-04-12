@@ -16,6 +16,7 @@ locals {
   backend_image        = "${aws_ecr_repository.backend.repository_url}@${docker_registry_image.backend_push.sha256_digest}"
   frontend_image       = "${aws_ecr_repository.frontend.repository_url}@${docker_registry_image.frontend_push.sha256_digest}"
   resource_name_prefix = replace(var.ioss_hostname, ".", "-")
+  redis_url            = "redis://redis-service.${var.namespace}.svc.cluster.local:6379/0"
 }
 
 resource "aws_acm_certificate" "ioss" {
@@ -884,6 +885,83 @@ resource "docker_registry_image" "frontend_push" {
   }
 }
 
+resource "kubernetes_service" "redis" {
+  metadata {
+    name      = "redis-service"
+    namespace = var.namespace
+  }
+
+  spec {
+    selector = {
+      app = "redis"
+    }
+
+    port {
+      protocol    = "TCP"
+      port        = 6379
+      target_port = 6379
+    }
+
+    type = "ClusterIP"
+  }
+}
+
+resource "kubernetes_deployment" "redis" {
+  metadata {
+    name      = "redis"
+    namespace = var.namespace
+  }
+
+  spec {
+    replicas = 1
+
+    selector {
+      match_labels = {
+        app = "redis"
+      }
+    }
+
+    template {
+      metadata {
+        labels = {
+          app = "redis"
+        }
+      }
+
+      spec {
+        container {
+          name  = "redis"
+          image = "redis:7.2-alpine"
+
+          args = [
+            "redis-server",
+            "--save",
+            "",
+            "--appendonly",
+            "no",
+          ]
+
+          port {
+            container_port = 6379
+          }
+
+          resources {
+            requests = {
+              cpu    = "100m"
+              memory = "128Mi"
+            }
+
+            limits = {
+              cpu    = "250m"
+              memory = "256Mi"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 # Backend Service
 resource "kubernetes_service" "backend" {
   metadata {
@@ -1058,11 +1136,31 @@ resource "kubernetes_deployment" "backend" {
             name  = "SQS_AGENT_RESULTS_QUEUE_URL"
             value = aws_sqs_queue.agent_results.id
           }
+          env {
+            name  = "REDIS_URL"
+            value = local.redis_url
+          }
+          env {
+            name  = "REDIS_STREAM_INCIDENT_EVENTS"
+            value = "incident-events"
+          }
+          env {
+            name  = "REDIS_STREAM_MAXLEN"
+            value = "10000"
+          }
+          env {
+            name  = "REDIS_PUBLISH_EVENTS_ENABLED"
+            value = "true"
+          }
         }
       }
     }
   }
-  depends_on = [docker_registry_image.backend_push]
+  depends_on = [
+    docker_registry_image.backend_push,
+    kubernetes_deployment.redis,
+    kubernetes_service.redis,
+  ]
 }
 
 resource "kubernetes_deployment" "backend_notification_worker" {
@@ -1279,11 +1377,31 @@ resource "kubernetes_deployment" "backend_agent_scheduler_worker" {
             name  = "AGENT_STEP_LEASE_SECONDS"
             value = "180"
           }
+          env {
+            name  = "REDIS_URL"
+            value = local.redis_url
+          }
+          env {
+            name  = "REDIS_STREAM_INCIDENT_EVENTS"
+            value = "incident-events"
+          }
+          env {
+            name  = "REDIS_STREAM_MAXLEN"
+            value = "10000"
+          }
+          env {
+            name  = "REDIS_PUBLISH_EVENTS_ENABLED"
+            value = "true"
+          }
         }
       }
     }
   }
-  depends_on = [docker_registry_image.backend_push]
+  depends_on = [
+    docker_registry_image.backend_push,
+    kubernetes_deployment.redis,
+    kubernetes_service.redis,
+  ]
 }
 
 # Frontend Service

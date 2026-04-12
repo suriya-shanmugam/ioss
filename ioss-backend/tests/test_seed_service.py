@@ -8,9 +8,11 @@ def test_seed_incidents_creates_five_incidents_with_steps_and_attempts(monkeypat
     put_incidents = Mock()
     put_steps = Mock()
     put_attempts = Mock()
+    publish_event = Mock()
     monkeypatch.setattr(seed_service, "put_incident_items", put_incidents)
     monkeypatch.setattr(seed_service, "put_incident_step_items", put_steps)
     monkeypatch.setattr(seed_service, "put_incident_step_attempt_items", put_attempts)
+    monkeypatch.setattr(seed_service, "publish_event", publish_event)
 
     result = seed_service.seed_incidents()
 
@@ -19,6 +21,8 @@ def test_seed_incidents_creates_five_incidents_with_steps_and_attempts(monkeypat
     assert put_incidents.call_count == 5
     assert put_steps.call_count == 5
     assert put_attempts.call_count == 5
+    publish_event.assert_called_once()
+    assert publish_event.call_args.args[0].event_type == "incidents.seeded"
 
 
 def test_seed_incidents_only_creates_attempts_for_runnable_step_kinds(monkeypatch):
@@ -79,6 +83,7 @@ def test_clear_incident_data_deletes_incidents_steps_and_attempts(monkeypatch):
     delete_incidents = Mock()
     delete_steps = Mock()
     delete_attempts = Mock()
+    publish_event = Mock()
     monkeypatch.setattr(
         seed_service,
         "scan_all_incidents",
@@ -97,6 +102,7 @@ def test_clear_incident_data_deletes_incidents_steps_and_attempts(monkeypatch):
     monkeypatch.setattr(seed_service, "delete_incidents", delete_incidents)
     monkeypatch.setattr(seed_service, "delete_incident_steps", delete_steps)
     monkeypatch.setattr(seed_service, "delete_incident_step_attempts", delete_attempts)
+    monkeypatch.setattr(seed_service, "publish_event", publish_event)
 
     result = seed_service.clear_incident_data()
 
@@ -108,3 +114,5 @@ def test_clear_incident_data_deletes_incidents_steps_and_attempts(monkeypatch):
     delete_incidents.assert_called_once_with([{"incident_id": "inc-1"}, {"incident_id": "inc-2"}])
     delete_steps.assert_called_once_with([{"step_id": "step-1"}])
     delete_attempts.assert_called_once_with([{"step_id": "step-1", "attempt": 1}])
+    publish_event.assert_called_once()
+    assert publish_event.call_args.args[0].event_type == "incidents.cleared"
