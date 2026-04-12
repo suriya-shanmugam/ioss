@@ -42,3 +42,12 @@ all = "error"
 
 [tool.ty.terminal]
 output-format = "concise"
+
+[tool.coverage.run]
+branch = true
+source = ["ioss-backend/app"]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+omit = ["*/__init__.py"]
