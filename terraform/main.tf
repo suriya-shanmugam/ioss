@@ -35,7 +35,9 @@ terraform {
 }
 
 locals {
-  ioss_hostname = "${var.cloudflare_ioss_subdomain}.${var.cloudflare_zone_name}"
+  ioss_hostname     = "${var.cloudflare_ioss_subdomain}.${var.cloudflare_zone_name}"
+  grafana_namespace = "grafana"
+  mcp_namespace     = "mcp"
 }
 
 # -----------------------------------------------------------------------------
@@ -95,7 +97,7 @@ module "grafana_observability" {
   source = "./modules/grafana_observability"
 
   cluster_name = module.eks.cluster_name
-  namespace    = "default"
+  namespace    = local.grafana_namespace
 
   grafana_cloud_token               = var.grafana_cloud_token
   grafana_prometheus_username       = var.grafana_prometheus_username
@@ -162,7 +164,7 @@ module "ioss" {
 module "grafana_alerts" {
   source = "./modules/grafana-alerts"
 
-  namespace   = "default"
+  namespace   = local.grafana_namespace
   webhook_url = module.ioss.webhook_url
 
   depends_on = [
@@ -182,7 +184,7 @@ module "grafana_mcp" {
   source = "./modules/grafana-mcp"
 
   # Pass inputs from root variables
-  namespace           = "default"
+  namespace           = local.mcp_namespace
   grafana_mcp_api_key = var.grafana_mcp_api_key
   grafana_mcp_url     = var.grafana_mcp_url
 
@@ -217,7 +219,7 @@ module "online_boutique" {
 module "kubernetes_mcp" {
   source = "./modules/kubernetes-mcp"
 
-  namespace             = "default"
+  namespace             = local.mcp_namespace
   read_only             = false
   disable_destructive   = false
   toolsets              = ["core", "config"]
@@ -263,7 +265,7 @@ module "ioss_agent" {
   google_api_key            = var.google_api_key
   loki_datasource_uid       = var.loki_datasource_uid
   prometheus_datasource_uid = var.prometheus_datasource_uid
-  otlp_endpoint             = "http://grafana-k8s-monitoring-alloy-receiver.default.svc.cluster.local:4318/v1/traces"
+  otlp_endpoint             = module.grafana_observability.otlp_http_endpoint
 
   depends_on = [
     module.ioss,
