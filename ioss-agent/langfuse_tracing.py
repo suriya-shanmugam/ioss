@@ -1,6 +1,7 @@
 import logging
 import os
 from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 try:
@@ -15,6 +16,10 @@ logger = logging.getLogger(__name__)
 
 _configured = False
 _enabled = False
+_trace_override: ContextVar[tuple[str | None, str | None]] = ContextVar(
+    "langfuse_trace_override",
+    default=(None, None),
+)
 
 
 def _env_enabled() -> bool:
@@ -70,6 +75,10 @@ def get_langfuse_client():
 
 
 def current_trace_details() -> tuple[str | None, str | None]:
+    override_trace_id, override_trace_url = _trace_override.get()
+    if override_trace_id or override_trace_url:
+        return override_trace_id, override_trace_url
+
     client = get_langfuse_client()
     if client is None:
         return None, None
@@ -79,6 +88,19 @@ def current_trace_details() -> tuple[str | None, str | None]:
         return trace_id, trace_url
     except Exception:
         logger.exception("Failed to resolve current Langfuse trace details.")
+        return None, None
+
+
+def create_trace_details(*, seed: str | None = None) -> tuple[str | None, str | None]:
+    client = get_langfuse_client()
+    if client is None:
+        return None, None
+    try:
+        trace_id = client.create_trace_id(seed=seed)
+        trace_url = client.get_trace_url(trace_id=trace_id)
+        return trace_id, trace_url
+    except Exception:
+        logger.exception("Failed to create Langfuse trace details.")
         return None, None
 
 
@@ -100,6 +122,8 @@ def start_observation(
     as_type: str = "span",
     input_payload: Any | None = None,
     metadata: dict[str, Any] | None = None,
+    trace_id: str | None = None,
+    trace_url: str | None = None,
 ):
     client = get_langfuse_client()
     if client is None:
@@ -111,10 +135,41 @@ def start_observation(
         kwargs["input"] = input_payload
     if metadata:
         kwargs["metadata"] = metadata
+    if trace_id:
+        kwargs["trace_context"] = {"trace_id": trace_id}
 
+    observation = None
     try:
-        with client.start_as_current_observation(**kwargs) as observation:
-            yield observation
+        observation_cm = client.start_as_current_observation(**kwargs)
+        observation = observation_cm.__enter__()
     except Exception:
         logger.exception("Langfuse observation failed for %s", name)
         yield None
+        return
+
+    override_token = None
+    if trace_id:
+        resolved_trace_url = trace_url
+        if resolved_trace_url is None:
+            try:
+                resolved_trace_url = client.get_trace_url(trace_id=trace_id)
+            except Exception:
+                logger.exception("Failed to resolve Langfuse trace URL for %s", name)
+        override_token = _trace_override.set((trace_id, resolved_trace_url))
+
+    try:
+        yield observation
+    except Exception as exc:
+        try:
+            observation_cm.__exit__(type(exc), exc, exc.__traceback__)
+        except Exception:
+            logger.exception("Langfuse observation cleanup failed for %s", name)
+        raise
+    else:
+        try:
+            observation_cm.__exit__(None, None, None)
+        except Exception:
+            logger.exception("Langfuse observation cleanup failed for %s", name)
+    finally:
+        if override_token is not None:
+            _trace_override.reset(override_token)

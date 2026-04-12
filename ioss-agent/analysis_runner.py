@@ -21,6 +21,15 @@ from models import AnalysisContext
 _mcp_tools = None
 
 
+def _trace_alert_name(context: AnalysisContext) -> str | None:
+    return (
+        context.extracted_labels.get("alertname")
+        or context.extracted_labels.get("summary")
+        or context.raw_alert.get("alertname")
+        or ((context.raw_alert.get("_first_alert") or {}).get("labels") or {}).get("alertname")
+    )
+
+
 async def get_mcp_tools():
     global _mcp_tools
     if _mcp_tools is None:
@@ -94,10 +103,11 @@ async def run_graph_task(task: str, context: AnalysisContext) -> dict[str, Any]:
 
     graph_callbacks = build_langchain_callbacks()
     graph_config = {"callbacks": graph_callbacks, "run_name": "ioss.agent.graph.run"}
+    alert_name = _trace_alert_name(context)
     with start_observation(
         "ioss.agent.graph.run",
-        input_payload={"task": task, "alert_name": context.alert_name},
-        metadata={"alert_name": context.alert_name},
+        input_payload={"task": task, "alert_name": alert_name},
+        metadata={"alert_name": alert_name} if alert_name else None,
     ):
         async for output in static_graph.astream(inputs, config=graph_config):
             for node_name, value in output.items():

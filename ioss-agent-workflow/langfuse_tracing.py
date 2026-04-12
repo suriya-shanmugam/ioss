@@ -55,9 +55,25 @@ def start_observation(
     if metadata:
         kwargs["metadata"] = metadata
 
+    observation = None
     try:
-        with client.start_as_current_observation(**kwargs) as observation:
-            yield observation
+        observation_cm = client.start_as_current_observation(**kwargs)
+        observation = observation_cm.__enter__()
     except Exception:
         logger.exception("Langfuse remediation observation failed for %s", name)
         yield None
+        return
+
+    try:
+        yield observation
+    except Exception as exc:
+        try:
+            observation_cm.__exit__(type(exc), exc, exc.__traceback__)
+        except Exception:
+            logger.exception("Langfuse remediation cleanup failed for %s", name)
+        raise
+    else:
+        try:
+            observation_cm.__exit__(None, None, None)
+        except Exception:
+            logger.exception("Langfuse remediation cleanup failed for %s", name)
