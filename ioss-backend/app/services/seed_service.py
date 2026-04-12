@@ -1,3 +1,4 @@
+import logging
 import random
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -5,6 +6,9 @@ from typing import Any
 
 from ioss_common.workflow import IncidentStatus
 
+from app.events.builders import build_incident_event
+from app.events.models import IncidentEventType
+from app.events.publisher import publish_event
 from app.models import IncidentStepActorType, IncidentStepKind, IncidentStepState
 from app.repositories.incident_step_attempts import (
     delete_incident_step_attempts,
@@ -33,6 +37,7 @@ SEVERITIES = ["critical", "warning", "info"]
 APPS = ["payments", "checkout", "inventory", "frontend", "worker"]
 TEAMS = ["platform", "payments", "storefront", "sre"]
 NAMESPACES = ["payments", "checkout", "default", "storefront"]
+logger = logging.getLogger(__name__)
 
 
 def _now() -> datetime:
@@ -394,6 +399,11 @@ def clear_incident_data() -> dict[str, int]:
     delete_incident_steps(steps)
     delete_incident_step_attempts(attempts)
 
+    try:
+        publish_event(build_incident_event(IncidentEventType.INCIDENTS_CLEARED, ""))
+    except Exception:
+        logger.exception("Failed to publish incidents cleared event")
+
     return {
         "deleted_incidents": len(incidents),
         "deleted_steps": len(steps),
@@ -413,5 +423,10 @@ def seed_incidents(count: int = 5) -> dict[str, Any]:
         put_incident_step_items(steps)
         put_incident_step_attempt_items(attempts)
         created_ids.append(incident["incident_id"])
+
+    try:
+        publish_event(build_incident_event(IncidentEventType.INCIDENTS_SEEDED, ""))
+    except Exception:
+        logger.exception("Failed to publish incidents seeded event")
 
     return {"created_count": count, "incident_ids": created_ids}

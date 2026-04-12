@@ -73,6 +73,17 @@ class Settings:
     AGENT_STEP_RETRY_DELAY_SECONDS: int = int(os.getenv("AGENT_STEP_RETRY_DELAY_SECONDS", "60"))
     NOTIFICATION_LEASE_SECONDS: int = int(os.getenv("NOTIFICATION_LEASE_SECONDS", "180"))
 
+    # Redis event stream settings
+    REDIS_URL: str = os.getenv("REDIS_URL", "")
+    REDIS_STREAM_INCIDENT_EVENTS: str = os.getenv("REDIS_STREAM_INCIDENT_EVENTS", "incident-events")
+    REDIS_STREAM_MAXLEN: int = int(os.getenv("REDIS_STREAM_MAXLEN", "10000"))
+    REDIS_PUBLISH_EVENTS_ENABLED: bool = (
+        os.getenv("REDIS_PUBLISH_EVENTS_ENABLED", "false").lower() == "true"
+    )
+    SSE_HEARTBEAT_SECONDS: int = int(os.getenv("SSE_HEARTBEAT_SECONDS", "15"))
+    SSE_CLIENT_QUEUE_SIZE: int = int(os.getenv("SSE_CLIENT_QUEUE_SIZE", "100"))
+    SSE_REPLAY_MAX_EVENTS: int = int(os.getenv("SSE_REPLAY_MAX_EVENTS", "500"))
+
     def notification_lease_expires_at(self) -> str:
         return (
             (datetime.now(timezone.utc) + timedelta(seconds=self.NOTIFICATION_LEASE_SECONDS))

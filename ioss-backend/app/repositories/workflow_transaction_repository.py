@@ -16,6 +16,9 @@ from pydantic import BaseModel
 
 from app.config import settings
 from app.db.dynamo import get_dynamodb_client
+from app.events.builders import build_incident_event
+from app.events.models import IncidentEventType
+from app.events.publisher import publish_event
 from app.models import (
     IncidentStep,
     IncidentStepActorType,
@@ -278,6 +281,16 @@ def _transact_write_items(transact_items: list[dict[str, Any]]) -> bool:
         raise
 
 
+def _publish_incident_updated_event(incident_id: str) -> None:
+    try:
+        publish_event(build_incident_event(IncidentEventType.INCIDENT_UPDATED, incident_id))
+    except Exception:
+        logger.exception(
+            "Failed to publish workflow incident updated event incident_id=%s",
+            incident_id,
+        )
+
+
 def _build_incident_update_transaction(
     *,
     incident_id: str,
@@ -437,7 +450,10 @@ def mark_step_and_attempt_dispatched(
         claimed_until=claimed_until,
         expected_states=expected_states,
     )
-    return _transact_write_items(transact_items)
+    updated = _transact_write_items(transact_items)
+    if updated:
+        _publish_incident_updated_event(incident_id)
+    return updated
 
 
 def _build_mark_step_and_attempt_completed_transact_items(
@@ -490,7 +506,9 @@ def _build_mark_step_and_attempt_completed_transact_items(
         "dispatch_id": "dispatch.id",
     },
 )
-def mark_step_and_attempt_in_progress(step_id: str, *, attempt: int, dispatch_id: str) -> bool:
+def mark_step_and_attempt_in_progress(
+    step_id: str, *, incident_id: str, attempt: int, dispatch_id: str
+) -> bool:
     now = _now_iso()
     condition = (
         Attr("attempt").eq(attempt)
@@ -521,7 +539,10 @@ def mark_step_and_attempt_in_progress(step_id: str, *, attempt: int, dispatch_id
             condition_expression=Attr("dispatch_id").eq(dispatch_id),
         ),
     ]
-    return _transact_write_items(transact_items)
+    updated = _transact_write_items(transact_items)
+    if updated:
+        _publish_incident_updated_event(incident_id)
+    return updated
 
 
 def _build_mark_step_and_attempt_retry_scheduled_transact_items(
@@ -650,7 +671,10 @@ def complete_step_and_update_incident(
             condition_expression=Attr("status").eq(current_status.value),
         )
     )
-    return _transact_write_items(transact_items)
+    updated = _transact_write_items(transact_items)
+    if updated:
+        _publish_incident_updated_event(incident_id)
+    return updated
 
 
 def complete_step_and_create_history_step(
@@ -697,6 +721,7 @@ def complete_step_and_create_history_step(
     )
     if not _transact_write_items(transact_items):
         return None
+    _publish_incident_updated_event(incident_id)
     return HistoryStepTransitionResult(step_id=history_step_item["step_id"])
 
 
@@ -768,6 +793,7 @@ def complete_step_and_queue_followup(
     )
     if not _transact_write_items(transact_items):
         return None
+    _publish_incident_updated_event(incident_id)
     return QueuedStepTransitionResult(step_id=next_step_id, dispatch_id=next_dispatch_id)
 
 
@@ -795,7 +821,7 @@ def schedule_step_retry_and_record_incident(
     result_status: str,
     incident_updates: IncidentWorkflowUpdate,
 ) -> bool:
-    return _transact_write_items(
+    updated = _transact_write_items(
         _build_mark_step_and_attempt_retry_scheduled_transact_items(
             step_id,
             attempt=attempt,
@@ -813,6 +839,9 @@ def schedule_step_retry_and_record_incident(
             )
         ]
     )
+    if updated:
+        _publish_incident_updated_event(incident_id)
+    return updated
 
 
 @traced(
@@ -836,7 +865,7 @@ def fail_step_and_transition_incident(
     result_status: str,
     incident_updates: IncidentWorkflowUpdate,
 ) -> bool:
-    return _transact_write_items(
+    updated = _transact_write_items(
         _build_mark_step_and_attempt_failed_transact_items(
             step_id,
             attempt=attempt,
@@ -852,6 +881,9 @@ def fail_step_and_transition_incident(
             )
         ]
     )
+    if updated:
+        _publish_incident_updated_event(incident_id)
+    return updated
 
 
 def approve_remediation_and_start_execution(
@@ -917,6 +949,7 @@ def approve_remediation_and_start_execution(
         ]
     ):
         return None
+    _publish_incident_updated_event(incident_id)
     return QueuedStepTransitionResult(step_id=execution_step_id, dispatch_id=execution_dispatch_id)
 
 
@@ -960,7 +993,7 @@ def reject_remediation_and_escalate(
         & Attr("remediation.plan_step_id").eq(plan_step_id)
         & Attr("remediation.status").eq("proposed")
     )
-    return _transact_write_items(
+    updated = _transact_write_items(
         [
             _build_incident_step_put_transaction(
                 approval_step_item,
@@ -977,3 +1010,6 @@ def reject_remediation_and_escalate(
             ),
         ]
     )
+    if updated:
+        _publish_incident_updated_event(incident_id)
+    return updated

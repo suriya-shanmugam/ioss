@@ -26,8 +26,10 @@ def test_decode_token_returns_none_for_invalid_value():
 
 def test_create_incident_in_db_writes_expected_item(sample_webhook, monkeypatch):
     table = Mock()
+    publish_event = Mock()
     monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
     monkeypatch.setattr(incident_repo.uuid, "uuid4", Mock(return_value="abcd1234efgh5678"))
+    monkeypatch.setattr(incident_repo, "publish_event", publish_event)
 
     incident_id = incident_repo.create_incident_in_db(sample_webhook)
 
@@ -46,6 +48,10 @@ def test_create_incident_in_db_writes_expected_item(sample_webhook, monkeypatch)
         == "https://example.grafana.net/alerting/grafana/efij9qevoi8lcd/view?orgId=1"
     )
     assert item["grafana_metadata"]["labels"]["namespace"] == "payments"
+    publish_event.assert_called_once()
+    published_event = publish_event.call_args.args[0]
+    assert published_event.event_type == "incident.created"
+    assert published_event.incident_id == incident_id
 
 
 def test_extract_alert_key_from_generator_url_supports_path_segment():
@@ -77,7 +83,9 @@ def test_extract_alert_key_from_generator_url_returns_none_when_missing():
 
 def test_create_incident_in_db_rejects_empty_alerts(monkeypatch):
     table = Mock()
+    publish_event = Mock()
     monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
+    monkeypatch.setattr(incident_repo, "publish_event", publish_event)
     webhook = incident_repo.GrafanaWebhook.model_construct(
         receiver="grafana",
         status="firing",
@@ -89,6 +97,20 @@ def test_create_incident_in_db_rejects_empty_alerts(monkeypatch):
         incident_repo.create_incident_in_db(webhook)
 
     table.put_item.assert_not_called()
+    publish_event.assert_not_called()
+
+
+def test_create_incident_in_db_does_not_publish_when_write_fails(sample_webhook, monkeypatch):
+    table = Mock()
+    table.put_item.side_effect = RuntimeError("boom")
+    publish_event = Mock()
+    monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
+    monkeypatch.setattr(incident_repo, "publish_event", publish_event)
+
+    with pytest.raises(RuntimeError, match="boom"):
+        incident_repo.create_incident_in_db(sample_webhook)
+
+    publish_event.assert_not_called()
 
 
 def test_find_active_incident_by_fingerprint_returns_newest_active_match(monkeypatch):
@@ -158,7 +180,9 @@ def test_find_active_incident_by_fingerprint_returns_none_outside_freshness_boun
 
 def test_update_incident_analysis_updates_expected_fields(monkeypatch):
     table = Mock()
+    publish_event = Mock()
     monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
+    monkeypatch.setattr(incident_repo, "publish_event", publish_event)
 
     incident_repo.update_incident_analysis(
         incident_id="inc-123",
@@ -173,6 +197,28 @@ def test_update_incident_analysis_updates_expected_fields(monkeypatch):
     assert kwargs["Key"] == {"incident_id": "inc-123"}
     assert kwargs["ExpressionAttributeValues"][":status"] == IncidentStatus.RESOLVED.value
     assert kwargs["ExpressionAttributeValues"][":summary"] == "summary"
+    publish_event.assert_called_once()
+    published_event = publish_event.call_args.args[0]
+    assert published_event.event_type == "incident.updated"
+    assert published_event.incident_id == "inc-123"
+
+
+def test_update_incident_status_publishes_incident_updated_event(monkeypatch):
+    table = Mock()
+    publish_event = Mock()
+    monkeypatch.setattr(incident_repo, "get_incidents_table", Mock(return_value=table))
+    monkeypatch.setattr(incident_repo, "publish_event", publish_event)
+
+    incident_repo.update_incident_status(
+        "inc-123",
+        status=IncidentStatus.ANALYZING,
+    )
+
+    table.update_item.assert_called_once()
+    publish_event.assert_called_once()
+    published_event = publish_event.call_args.args[0]
+    assert published_event.event_type == "incident.updated"
+    assert published_event.incident_id == "inc-123"
 
 
 def test_list_incidents_uses_scan_without_status(monkeypatch):

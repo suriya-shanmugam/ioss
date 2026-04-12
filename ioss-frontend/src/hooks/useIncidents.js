@@ -9,7 +9,11 @@ const sortIncidentsByMostRecent = (items) =>
     return rightTimestamp - leftTimestamp
   })
 
-export const useIncidents = (statusFilter = 'all', limit = 10) => {
+export const useIncidents = (
+  statusFilter = 'all',
+  limit = 10,
+  refreshKey = 0
+) => {
   const [incidents, setIncidents] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -61,7 +65,7 @@ export const useIncidents = (statusFilter = 'all', limit = 10) => {
 
   useEffect(() => {
     fetchIncidents()
-  }, [fetchIncidents])
+  }, [fetchIncidents, refreshKey])
 
   return {
     incidents,
@@ -74,7 +78,7 @@ export const useIncidents = (statusFilter = 'all', limit = 10) => {
 }
 
 // This hook fetches detailed incident data
-export const useIncidentDetail = (incidentId) => {
+export const useIncidentDetail = (incidentId, refreshKey = 0) => {
   const [incident, setIncident] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -101,7 +105,7 @@ export const useIncidentDetail = (incidentId) => {
 
   useEffect(() => {
     fetchIncident()
-  }, [fetchIncident])
+  }, [fetchIncident, refreshKey])
 
   return { incident, loading, error, refetch: fetchIncident, setIncident }
 }

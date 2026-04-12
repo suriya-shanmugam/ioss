@@ -21,8 +21,8 @@ import { GRAFANA_BASE_URL } from '../../config/runtimeConfig'
 const formatPayload = (payload) => JSON.stringify(payload, null, 2)
 const formatLabel = (value) => value.replaceAll('_', ' ')
 
-const IncidentDetailModal = ({ incidentId, onClose }) => {
-  const { incident, loading, error } = useIncidentDetail(incidentId)
+const IncidentDetailModal = ({ incidentId, onClose, refreshKey = 0 }) => {
+  const { incident, loading, error } = useIncidentDetail(incidentId, refreshKey)
   const [stepsExpanded, setStepsExpanded] = useState(false)
   const [expandedAttempts, setExpandedAttempts] = useState({})
 

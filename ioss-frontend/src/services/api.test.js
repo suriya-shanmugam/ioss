@@ -352,4 +352,59 @@ describe('apiService', () => {
       }
     )
   })
+
+  it('streams incident events with auth and last-event-id headers', async () => {
+    fetchAuthSession.mockResolvedValue({
+      tokens: {
+        idToken: {
+          toString: () => 'id-token-123',
+        },
+      },
+    })
+    const reader = {
+      read: vi
+        .fn()
+        .mockResolvedValueOnce({
+          done: false,
+          value: new TextEncoder().encode(
+            'id: 1744400000000-0\nevent: incident.updated\ndata: {"incident_id":"inc-123"}\n\n'
+          ),
+        })
+        .mockResolvedValueOnce({ done: true, value: undefined }),
+      releaseLock: vi.fn(),
+    }
+    globalThis.fetch.mockResolvedValue({
+      ok: true,
+      body: {
+        getReader: vi.fn().mockReturnValue(reader),
+      },
+    })
+
+    const { default: apiService } = await import('./api')
+    const onEvent = vi.fn()
+
+    await apiService.streamIncidentEvents({
+      lastEventId: '1744399999999-0',
+      onEvent,
+    })
+
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      'https://api.example.test/incidents/events',
+      {
+        method: 'GET',
+        headers: {
+          Accept: 'text/event-stream',
+          Authorization: 'Bearer id-token-123',
+          'Last-Event-ID': '1744399999999-0',
+        },
+        signal: undefined,
+      }
+    )
+    expect(onEvent).toHaveBeenCalledWith({
+      type: 'incident.updated',
+      id: '1744400000000-0',
+      data: { incident_id: 'inc-123' },
+    })
+    expect(reader.releaseLock).toHaveBeenCalledOnce()
+  })
 })
