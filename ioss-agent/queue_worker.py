@@ -5,6 +5,7 @@ import bootstrap  # noqa: F401
 from config import get_config
 from ioss_common.sqs import get_sqs_client
 from ioss_common.workflow import AgentWorkMessage
+from langfuse_tracing import current_trace_details, start_observation
 from logger import setup_logging, worker_logger
 from opentelemetry import trace
 from opentelemetry.propagate import extract, inject
@@ -80,6 +81,18 @@ def _delete_work_message(sqs_client, config, message: dict) -> None:
     )
 
 
+def _attach_trace_metadata(result):
+    trace_id, trace_url = current_trace_details()
+    if not trace_id and not trace_url:
+        return result
+    return result.model_copy(
+        update={
+            "langfuse_trace_id": trace_id,
+            "langfuse_trace_url": trace_url,
+        }
+    )
+
+
 def process_available_messages_once(sqs_client, config) -> int:
     response = sqs_client.receive_message(
         QueueUrl=config.sqs_agent_work_queue_url,
@@ -108,26 +121,69 @@ def process_available_messages_once(sqs_client, config) -> int:
             try:
                 work_message = AgentWorkMessage.model_validate_json(message["Body"])
                 _log_work_message_parsed(work_message)
-                worker_logger.info(
-                    "Processing agent work message incident_id=%s step_id=%s status=%s attempt=%s "
-                    "dispatch_id=%s",
-                    work_message.incident_id,
-                    work_message.step_id,
-                    work_message.status.value,
-                    work_message.attempt,
-                    work_message.dispatch_id,
-                )
-                result = asyncio.run(process_work_message(work_message))
-                worker_logger.info(
-                    "Processed agent work message incident_id=%s step_id=%s status=%s attempt=%s "
-                    "dispatch_id=%s result_status=%s",
-                    result.incident_id,
-                    result.step_id,
-                    result.status.value,
-                    result.attempt,
-                    result.dispatch_id,
-                    result.result_status.value,
-                )
+                with start_observation(
+                    "ioss.agent.attempt",
+                    as_type="agent",
+                    input_payload=work_message.model_dump(mode="json", exclude_none=True),
+                    metadata={
+                        "incident_id": work_message.incident_id,
+                        "step_id": work_message.step_id,
+                        "attempt": work_message.attempt,
+                        "dispatch_id": work_message.dispatch_id,
+                        "status": work_message.status.value,
+                        "retry": work_message.attempt > 1,
+                    },
+                ):
+                    try:
+                        worker_logger.info(
+                            "Processing agent work message incident_id=%s step_id=%s status=%s attempt=%s "
+                            "dispatch_id=%s",
+                            work_message.incident_id,
+                            work_message.step_id,
+                            work_message.status.value,
+                            work_message.attempt,
+                            work_message.dispatch_id,
+                        )
+                        result = asyncio.run(process_work_message(work_message))
+                        result = _attach_trace_metadata(result)
+                        worker_logger.info(
+                            "Processed agent work message incident_id=%s step_id=%s status=%s attempt=%s "
+                            "dispatch_id=%s result_status=%s",
+                            result.incident_id,
+                            result.step_id,
+                            result.status.value,
+                            result.attempt,
+                            result.dispatch_id,
+                            result.result_status.value,
+                        )
+                    except Exception as exc:
+                        worker_logger.exception(
+                            "Queue worker failed after parsing work message incident_id=%s step_id=%s "
+                            "status=%s attempt=%s dispatch_id=%s",
+                            work_message.incident_id,
+                            work_message.step_id,
+                            work_message.status.value,
+                            work_message.attempt,
+                            work_message.dispatch_id,
+                        )
+                        result = build_failed_result(
+                            work_message,
+                            worker_id="queue-worker",
+                            started_at=None,
+                            exc=exc,
+                        )
+                        result = _attach_trace_metadata(result)
+                        worker_logger.info(
+                            "Built fallback failed agent result incident_id=%s step_id=%s status=%s "
+                            "attempt=%s dispatch_id=%s retryable=%s error_message=%s",
+                            result.incident_id,
+                            result.step_id,
+                            result.status.value,
+                            result.attempt,
+                            result.dispatch_id,
+                            bool(result.error_payload and result.error_payload.retryable),
+                            result.error_payload.message if result.error_payload else "",
+                        )
             except Exception as exc:
                 if work_message is None:
                     worker_logger.exception(
@@ -137,30 +193,14 @@ def process_available_messages_once(sqs_client, config) -> int:
                     )
                 else:
                     worker_logger.exception(
-                        "Queue worker failed after parsing work message incident_id=%s step_id=%s "
-                        "status=%s attempt=%s dispatch_id=%s",
+                        "Unexpected queue worker error after parsing incident_id=%s step_id=%s status=%s "
+                        "attempt=%s dispatch_id=%s error=%s",
                         work_message.incident_id,
                         work_message.step_id,
                         work_message.status.value,
                         work_message.attempt,
                         work_message.dispatch_id,
-                    )
-                    result = build_failed_result(
-                        work_message,
-                        worker_id="queue-worker",
-                        started_at=None,
-                        exc=exc,
-                    )
-                    worker_logger.info(
-                        "Built fallback failed agent result incident_id=%s step_id=%s status=%s "
-                        "attempt=%s dispatch_id=%s retryable=%s error_message=%s",
-                        result.incident_id,
-                        result.step_id,
-                        result.status.value,
-                        result.attempt,
-                        result.dispatch_id,
-                        bool(result.error_payload and result.error_payload.retryable),
-                        result.error_payload.message if result.error_payload else "",
+                        exc,
                     )
 
             try:

@@ -136,6 +136,10 @@ locals {
     KUBERNETES_MCP_URL        = var.kubernetes_mcp_url
     LOKI_DATASOURCE_UID       = var.loki_datasource_uid
     PROMETHEUS_DATASOURCE_UID = var.prometheus_datasource_uid
+    LANGFUSE_PUBLIC_KEY       = var.langfuse_public_key
+    LANGFUSE_SECRET_KEY       = var.langfuse_secret_key
+    LANGFUSE_BASE_URL         = var.langfuse_base_url
+    LANGFUSE_PROJECT_ID       = var.langfuse_project_id
   }
 }
 
@@ -251,6 +255,46 @@ resource "kubernetes_deployment" "ioss_agent_queue_worker" {
               secret_key_ref {
                 name = kubernetes_secret.ioss_agent.metadata[0].name
                 key  = "KUBERNETES_MCP_URL"
+              }
+            }
+          }
+
+          env {
+            name = "LANGFUSE_PUBLIC_KEY"
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret.ioss_agent.metadata[0].name
+                key  = "LANGFUSE_PUBLIC_KEY"
+              }
+            }
+          }
+
+          env {
+            name = "LANGFUSE_SECRET_KEY"
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret.ioss_agent.metadata[0].name
+                key  = "LANGFUSE_SECRET_KEY"
+              }
+            }
+          }
+
+          env {
+            name = "LANGFUSE_BASE_URL"
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret.ioss_agent.metadata[0].name
+                key  = "LANGFUSE_BASE_URL"
+              }
+            }
+          }
+
+          env {
+            name = "LANGFUSE_PROJECT_ID"
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret.ioss_agent.metadata[0].name
+                key  = "LANGFUSE_PROJECT_ID"
               }
             }
           }

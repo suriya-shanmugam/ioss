@@ -390,6 +390,14 @@ const IncidentDetailModal = ({ incidentId, onClose, refreshKey = 0 }) => {
                                         {attempt.dispatch_id}
                                       </span>
                                     </span>
+                                    {attempt.langfuse_trace_id && (
+                                      <span>
+                                        Langfuse ID:{' '}
+                                        <span className="font-mono text-xs">
+                                          {attempt.langfuse_trace_id}
+                                        </span>
+                                      </span>
+                                    )}
                                     <span>
                                       Created: {formatDate(attempt.created_at)}
                                     </span>
@@ -409,6 +417,19 @@ const IncidentDetailModal = ({ incidentId, onClose, refreshKey = 0 }) => {
                                       <span>
                                         Lease Until:{' '}
                                         {formatDate(attempt.claimed_until)}
+                                      </span>
+                                    )}
+                                    {attempt.langfuse_trace_url && (
+                                      <span>
+                                        Langfuse Trace:{' '}
+                                        <a
+                                          href={attempt.langfuse_trace_url}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="font-semibold text-blue-600 hover:text-blue-800 hover:underline"
+                                        >
+                                          Open trace
+                                        </a>
                                       </span>
                                     )}
                                   </div>

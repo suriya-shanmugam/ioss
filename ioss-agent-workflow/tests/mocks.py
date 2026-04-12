@@ -12,8 +12,9 @@ class FakeLLM:
         self._queue = list(responses)
         self.invoke_count = 0
 
-    def invoke(self, _prompt: str) -> SimpleNamespace:
+    def invoke(self, _prompt: str, config=None) -> SimpleNamespace:
         self.invoke_count += 1
+        _ = config
         if not self._queue:
             raise RuntimeError(f"FakeLLM: no more responses (call {self.invoke_count})")
         return SimpleNamespace(content=self._queue.pop(0))

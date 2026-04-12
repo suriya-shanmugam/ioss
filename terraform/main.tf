@@ -266,6 +266,10 @@ module "ioss_agent" {
   loki_datasource_uid       = var.loki_datasource_uid
   prometheus_datasource_uid = var.prometheus_datasource_uid
   otlp_endpoint             = module.grafana_observability.otlp_http_endpoint
+  langfuse_public_key       = var.langfuse_public_key
+  langfuse_secret_key       = var.langfuse_secret_key
+  langfuse_base_url         = var.langfuse_base_url
+  langfuse_project_id       = var.langfuse_project_id
 
   depends_on = [
     module.ioss,

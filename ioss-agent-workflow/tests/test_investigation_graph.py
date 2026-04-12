@@ -49,9 +49,10 @@ def test_graph_one_invocation_then_complete(base_agent_state: AgentState):
         def __init__(self, responses: list[str]):
             self._q = list(responses)
 
-        def invoke(self, _prompt):
+        def invoke(self, _prompt, config=None):
             from types import SimpleNamespace
 
+            _ = config
             return SimpleNamespace(content=self._q.pop(0))
 
     with (
@@ -91,9 +92,10 @@ def test_route_stops_when_no_next_invocation(base_agent_state: AgentState):
         def __init__(self, responses: list[str]):
             self._q = list(responses)
 
-        def invoke(self, _prompt):
+        def invoke(self, _prompt, config=None):
             from types import SimpleNamespace
 
+            _ = config
             return SimpleNamespace(content=self._q.pop(0))
 
     with patch("graph_investigation.nodes.make_llm", return_value=SeqLLM([stuck, report])):
@@ -138,9 +140,10 @@ def test_graph_blocks_out_of_scope_invocation(base_agent_state: AgentState):
         def __init__(self, responses: list[str]):
             self._q = list(responses)
 
-        def invoke(self, _prompt):
+        def invoke(self, _prompt, config=None):
             from types import SimpleNamespace
 
+            _ = config
             return SimpleNamespace(content=self._q.pop(0))
 
     with patch("graph_investigation.nodes.make_llm", return_value=SeqLLM([opening, follow_up, report])):
@@ -155,7 +158,8 @@ def test_graph_blocks_out_of_scope_invocation(base_agent_state: AgentState):
 
 def test_runner_does_not_count_blocked_actions(base_agent_state: AgentState):
     class FakeGraph:
-        def invoke(self, _state):
+        def invoke(self, _state, config=None):
+            _ = config
             return {
                 "final_report": "Blocked.",
                 "execution_ledger": {

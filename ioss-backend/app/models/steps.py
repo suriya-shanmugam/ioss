@@ -128,6 +128,8 @@ class IncidentStepAttempt(BaseModel):
     result_payload: StepResultPayload | None = None
     error_payload: AgentResultErrorPayload | None = None
     worker_id: str | None = None
+    langfuse_trace_id: str | None = None
+    langfuse_trace_url: str | None = None
     claimed_until: str | None = None
     started_at: str | None = None
     finished_at: str | None = None

@@ -4,6 +4,7 @@ from typing import Any
 
 from execution_policy import build_execution_policy
 from graph_builder import build_graph
+from langfuse_tracing import build_langchain_callbacks, start_observation
 from state import AgentState
 
 
@@ -29,27 +30,36 @@ def run_remediation_workflow(
     alert: dict[str, Any] | None = None,
     remediation_max_steps: int = 20,
 ) -> dict[str, Any]:
-    graph = build_graph()
-    execution_policy = build_execution_policy(diagnosis_context).to_prompt_dict()
-    initial_state: AgentState = {
-        "alert": alert or _alert_from_diagnosis_context(diagnosis_context),
-        "diagnosis_context": diagnosis_context,
-        "execution_policy": execution_policy,
-        "config_context": "",
-        "runbook_context": "",
-        "platform_context": "",
-        "tool_registry": {},
-        "remediation_plan": [],
-        "execution_ledger": {},
-        "next_action": None,
-        "execution_complete": False,
-        "last_execution": None,
-        "remediation_step_count": 0,
-        "remediation_max_steps": remediation_max_steps,
-        "session_stuck_reason": "",
-        "final_report": "",
-    }
-    final_state = graph.invoke(initial_state)
+    with start_observation(
+        "ioss.remediation.workflow",
+        metadata={"namespace": (diagnosis_context.get("scope") or {}).get("namespace")},
+        input_payload=diagnosis_context,
+    ):
+        graph = build_graph()
+        execution_policy = build_execution_policy(diagnosis_context).to_prompt_dict()
+        initial_state: AgentState = {
+            "alert": alert or _alert_from_diagnosis_context(diagnosis_context),
+            "diagnosis_context": diagnosis_context,
+            "execution_policy": execution_policy,
+            "config_context": "",
+            "runbook_context": "",
+            "platform_context": "",
+            "tool_registry": {},
+            "remediation_plan": [],
+            "execution_ledger": {},
+            "next_action": None,
+            "execution_complete": False,
+            "last_execution": None,
+            "remediation_step_count": 0,
+            "remediation_max_steps": remediation_max_steps,
+            "session_stuck_reason": "",
+            "final_report": "",
+        }
+        invoke_config = {
+            "callbacks": build_langchain_callbacks(),
+            "run_name": "ioss.remediation.workflow",
+        }
+        final_state = graph.invoke(initial_state, config=invoke_config)
     entries = (final_state.get("execution_ledger") or {}).get("entries") or []
     successful_entries = [
         entry

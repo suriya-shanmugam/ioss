@@ -75,6 +75,18 @@ def _serialize_payload(value: Any) -> Any:
     return value
 
 
+def _trace_update_fields(
+    langfuse_trace_id: str | None,
+    langfuse_trace_url: str | None,
+) -> dict[str, Any]:
+    fields: dict[str, Any] = {}
+    if langfuse_trace_id is not None:
+        fields["langfuse_trace_id"] = langfuse_trace_id
+    if langfuse_trace_url is not None:
+        fields["langfuse_trace_url"] = langfuse_trace_url
+    return fields
+
+
 def _build_history_step_item(
     incident_id: str,
     *,
@@ -463,6 +475,8 @@ def _build_mark_step_and_attempt_completed_transact_items(
     dispatch_id: str,
     result_payload: Any | None,
     result_status: str,
+    langfuse_trace_id: str | None = None,
+    langfuse_trace_url: str | None = None,
 ) -> list[dict[str, Any]]:
     now = _now_iso()
     condition = (
@@ -491,6 +505,7 @@ def _build_mark_step_and_attempt_completed_transact_items(
                 "result_status": result_status,
                 "result_payload": result_payload,
                 "finished_at": now,
+                **_trace_update_fields(langfuse_trace_id, langfuse_trace_url),
             },
             remove_fields=["claimed_until"],
             condition_expression=Attr("dispatch_id").eq(dispatch_id),
@@ -507,7 +522,13 @@ def _build_mark_step_and_attempt_completed_transact_items(
     },
 )
 def mark_step_and_attempt_in_progress(
-    step_id: str, *, incident_id: str, attempt: int, dispatch_id: str
+    step_id: str,
+    *,
+    incident_id: str,
+    attempt: int,
+    dispatch_id: str,
+    langfuse_trace_id: str | None = None,
+    langfuse_trace_url: str | None = None,
 ) -> bool:
     now = _now_iso()
     condition = (
@@ -535,6 +556,7 @@ def mark_step_and_attempt_in_progress(
                 "updated_at": now,
                 "step_state": IncidentStepState.IN_PROGRESS.value,
                 "started_at": now,
+                **_trace_update_fields(langfuse_trace_id, langfuse_trace_url),
             },
             condition_expression=Attr("dispatch_id").eq(dispatch_id),
         ),
@@ -554,6 +576,8 @@ def _build_mark_step_and_attempt_retry_scheduled_transact_items(
     next_run_at: str,
     error_payload: Any | None,
     result_status: str,
+    langfuse_trace_id: str | None = None,
+    langfuse_trace_url: str | None = None,
 ) -> list[dict[str, Any]]:
     now = _now_iso()
     condition = (
@@ -585,6 +609,7 @@ def _build_mark_step_and_attempt_retry_scheduled_transact_items(
                 "result_status": result_status,
                 "error_payload": error_payload,
                 "finished_at": now,
+                **_trace_update_fields(langfuse_trace_id, langfuse_trace_url),
             },
             remove_fields=["claimed_until"],
             condition_expression=Attr("dispatch_id").eq(dispatch_id),
@@ -600,6 +625,8 @@ def _build_mark_step_and_attempt_failed_transact_items(
     dispatch_id: str,
     error_payload: Any | None,
     result_status: str,
+    langfuse_trace_id: str | None = None,
+    langfuse_trace_url: str | None = None,
 ) -> list[dict[str, Any]]:
     now = _now_iso()
     condition = (
@@ -628,6 +655,7 @@ def _build_mark_step_and_attempt_failed_transact_items(
                 "result_status": result_status,
                 "error_payload": error_payload,
                 "finished_at": now,
+                **_trace_update_fields(langfuse_trace_id, langfuse_trace_url),
             },
             remove_fields=["claimed_until"],
             condition_expression=Attr("dispatch_id").eq(dispatch_id),
@@ -655,6 +683,8 @@ def complete_step_and_update_incident(
     dispatch_id: str,
     result_payload: Any | None,
     result_status: str,
+    langfuse_trace_id: str | None = None,
+    langfuse_trace_url: str | None = None,
     incident_updates: IncidentWorkflowUpdate,
 ) -> bool:
     transact_items = _build_mark_step_and_attempt_completed_transact_items(
@@ -663,6 +693,8 @@ def complete_step_and_update_incident(
         dispatch_id=dispatch_id,
         result_payload=result_payload,
         result_status=result_status,
+        langfuse_trace_id=langfuse_trace_id,
+        langfuse_trace_url=langfuse_trace_url,
     )
     transact_items.append(
         _build_incident_update_transaction(
@@ -686,6 +718,8 @@ def complete_step_and_create_history_step(
     dispatch_id: str,
     result_payload: Any | None,
     result_status: str,
+    langfuse_trace_id: str | None = None,
+    langfuse_trace_url: str | None = None,
     history_step_kind: IncidentStepKind,
     history_actor_type: IncidentStepActorType,
     history_payload: dict[str, Any],
@@ -705,6 +739,8 @@ def complete_step_and_create_history_step(
         dispatch_id=dispatch_id,
         result_payload=result_payload,
         result_status=result_status,
+        langfuse_trace_id=langfuse_trace_id,
+        langfuse_trace_url=langfuse_trace_url,
     )
     transact_items.append(
         _build_incident_step_put_transaction(
@@ -750,6 +786,8 @@ def complete_step_and_queue_followup(
     dispatch_id: str,
     result_payload: Any | None,
     result_status: str,
+    langfuse_trace_id: str | None = None,
+    langfuse_trace_url: str | None = None,
     next_status: IncidentStatus,
     next_input_payload: StepInputPayload | dict[str, Any],
     incident_updates: IncidentWorkflowUpdate,
@@ -773,6 +811,8 @@ def complete_step_and_queue_followup(
         dispatch_id=dispatch_id,
         result_payload=result_payload,
         result_status=result_status,
+        langfuse_trace_id=langfuse_trace_id,
+        langfuse_trace_url=langfuse_trace_url,
     )
     transact_items.extend(
         [
@@ -819,6 +859,8 @@ def schedule_step_retry_and_record_incident(
     next_run_at: str,
     error_payload: Any | None,
     result_status: str,
+    langfuse_trace_id: str | None = None,
+    langfuse_trace_url: str | None = None,
     incident_updates: IncidentWorkflowUpdate,
 ) -> bool:
     updated = _transact_write_items(
@@ -830,6 +872,8 @@ def schedule_step_retry_and_record_incident(
             next_run_at=next_run_at,
             error_payload=error_payload,
             result_status=result_status,
+            langfuse_trace_id=langfuse_trace_id,
+            langfuse_trace_url=langfuse_trace_url,
         )
         + [
             _build_incident_update_transaction(
@@ -863,6 +907,8 @@ def fail_step_and_transition_incident(
     dispatch_id: str,
     error_payload: Any | None,
     result_status: str,
+    langfuse_trace_id: str | None = None,
+    langfuse_trace_url: str | None = None,
     incident_updates: IncidentWorkflowUpdate,
 ) -> bool:
     updated = _transact_write_items(
@@ -872,6 +918,8 @@ def fail_step_and_transition_incident(
             dispatch_id=dispatch_id,
             error_payload=error_payload,
             result_status=result_status,
+            langfuse_trace_id=langfuse_trace_id,
+            langfuse_trace_url=langfuse_trace_url,
         )
         + [
             _build_incident_update_transaction(

@@ -52,6 +52,10 @@ class AppConfig:
     sqs_agent_results_queue_url: Optional[str]
     sqs_wait_time_seconds: int
     sqs_visibility_timeout_seconds: int
+    langfuse_public_key: Optional[str]
+    langfuse_secret_key: Optional[str]
+    langfuse_base_url: Optional[str]
+    langfuse_project_id: Optional[str]
 
 
 def load_config() -> AppConfig:
@@ -115,6 +119,10 @@ def load_config() -> AppConfig:
         sqs_agent_results_queue_url=os.getenv("SQS_AGENT_RESULTS_QUEUE_URL") or None,
         sqs_wait_time_seconds=int(os.getenv("SQS_WAIT_TIME_SECONDS", "20")),
         sqs_visibility_timeout_seconds=int(os.getenv("SQS_VISIBILITY_TIMEOUT_SECONDS", "120")),
+        langfuse_public_key=os.getenv("LANGFUSE_PUBLIC_KEY") or None,
+        langfuse_secret_key=os.getenv("LANGFUSE_SECRET_KEY") or None,
+        langfuse_base_url=os.getenv("LANGFUSE_BASE_URL") or None,
+        langfuse_project_id=os.getenv("LANGFUSE_PROJECT_ID") or None,
     )
 
 

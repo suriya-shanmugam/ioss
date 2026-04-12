@@ -11,6 +11,7 @@ from state import AgentState
 from graph_investigation.executor import execute_next_invocation
 from graph_investigation.prompt_build import build_planner_user_message
 from graph_investigation.reporting import build_final_report_prompt
+from langfuse_tracing import build_langchain_callbacks, start_observation
 
 
 def _llm_text(response: object) -> str:
@@ -30,25 +31,33 @@ def _result_error_message(result: object) -> str | None:
 
 
 def run_planner(state: AgentState) -> AgentState:
-    state["session_stuck_reason"] = state.get("session_stuck_reason") or ""
-    ledger = ExecutionLedger.from_dict(state.get("execution_ledger"))
+    with start_observation(
+        "ioss.remediation.run_planner",
+        metadata={"remediation_step_count": int(state.get("remediation_step_count") or 0)},
+    ):
+        state["session_stuck_reason"] = state.get("session_stuck_reason") or ""
+        ledger = ExecutionLedger.from_dict(state.get("execution_ledger"))
 
-    system = build_planner_system(
-        has_last_execution=state.get("last_execution") is not None,
-        ledger_entry_count=len(ledger.entries),
-    )
-    user_msg = build_planner_user_message(state, ledger.summary_for_llm())
-    prompt = system.strip() + "\n\nContext (JSON):\n" + user_msg
+        system = build_planner_system(
+            has_last_execution=state.get("last_execution") is not None,
+            ledger_entry_count=len(ledger.entries),
+        )
+        user_msg = build_planner_user_message(state, ledger.summary_for_llm())
+        prompt = system.strip() + "\n\nContext (JSON):\n" + user_msg
 
-    print("\n[remediation planner] LLM turn...")
-    raw = _llm_text(make_llm().invoke(prompt))
+        print("\n[remediation planner] LLM turn...")
+        invoke_config = {
+            "callbacks": build_langchain_callbacks(),
+            "run_name": "ioss.remediation.run_planner",
+        }
+        raw = _llm_text(make_llm().invoke(prompt, config=invoke_config))
 
-    try:
-        parsed = parse_planner_turn(raw)
-    except ValueError as e:
-        state["session_stuck_reason"] = f"Planner parse error: {e}"
-        state["execution_ledger"] = ledger.to_dict()
-        return state
+        try:
+            parsed = parse_planner_turn(raw)
+        except ValueError as e:
+            state["session_stuck_reason"] = f"Planner parse error: {e}"
+            state["execution_ledger"] = ledger.to_dict()
+            return state
 
     if state.get("last_execution"):
         uid = state["last_execution"]["unique_id"]
@@ -103,14 +112,19 @@ def execute_invocation(state: AgentState) -> AgentState:
 
     print(f"\n[remediation execute] {uid[:8]}… {tool}")
 
-    result, args_used = execute_next_invocation(
-        unique_id=uid,
-        tool=tool,
-        args=args,
-        registry=state["tool_registry"],
-        ledger=ledger,
-        state=state,
-    )
+    with start_observation(
+        "ioss.remediation.execute_invocation",
+        metadata={"tool": tool, "unique_id": uid},
+        input_payload={"tool": tool, "args": args},
+    ):
+        result, args_used = execute_next_invocation(
+            unique_id=uid,
+            tool=tool,
+            args=args,
+            registry=state["tool_registry"],
+            ledger=ledger,
+            state=state,
+        )
 
     entry = LedgerEntry(unique_id=uid, tool=tool, args=args_used, result=result)
     ledger.append(entry)
@@ -135,9 +149,14 @@ def execute_invocation(state: AgentState) -> AgentState:
 
 
 def synthesize_report(state: AgentState) -> AgentState:
-    print("\n[remediation reporter] Generating incident report...")
-    prompt = build_final_report_prompt(state)
-    state["final_report"] = _llm_text(make_llm().invoke(prompt))
+    with start_observation("ioss.remediation.synthesize_report"):
+        print("\n[remediation reporter] Generating incident report...")
+        prompt = build_final_report_prompt(state)
+        invoke_config = {
+            "callbacks": build_langchain_callbacks(),
+            "run_name": "ioss.remediation.synthesize_report",
+        }
+        state["final_report"] = _llm_text(make_llm().invoke(prompt, config=invoke_config))
     return state
 
 

@@ -186,6 +186,8 @@ def _handle_failed_agent_result(
     dispatch_id: str,
     error_payload: dict[str, Any] | None,
     result_status: AgentResultStatus,
+    langfuse_trace_id: str | None,
+    langfuse_trace_url: str | None,
 ) -> AgentResultProcessingResult:
     retryable = bool(error_payload and error_payload.get("retryable"))
     error_message = (error_payload or {}).get("message", "Agent step failed")
@@ -201,6 +203,8 @@ def _handle_failed_agent_result(
             next_run_at=_retry_time(settings.AGENT_STEP_RETRY_DELAY_SECONDS),
             error_payload=error_payload,
             result_status=result_status.value,
+            langfuse_trace_id=langfuse_trace_id,
+            langfuse_trace_url=langfuse_trace_url,
             incident_updates=_incident_update_values(
                 last_error=error_message,
             ),
@@ -217,6 +221,8 @@ def _handle_failed_agent_result(
         dispatch_id=dispatch_id,
         error_payload=error_payload,
         result_status=result_status.value,
+        langfuse_trace_id=langfuse_trace_id,
+        langfuse_trace_url=langfuse_trace_url,
         incident_updates=_incident_update_values(
             status=transition_incident(current_status, IncidentLifecycleEvent.AGENT_STEP_FAILED),
             last_error=error_message,
@@ -235,6 +241,8 @@ def _handle_analyzing_result(
     dispatch_id: str,
     result_payload: dict[str, Any] | None,
     result_status: AgentResultStatus,
+    langfuse_trace_id: str | None,
+    langfuse_trace_url: str | None,
     message: AnalyzeAgentResultMessage,
 ) -> AgentResultProcessingResult:
     with tracer.start_as_current_span(
@@ -270,6 +278,8 @@ def _handle_analyzing_result(
                 dispatch_id=dispatch_id,
                 result_payload=result_payload,
                 result_status=result_status.value,
+                langfuse_trace_id=langfuse_trace_id,
+                langfuse_trace_url=langfuse_trace_url,
                 next_status=next_status,
                 next_input_payload=next_input,
                 incident_updates=_incident_update_values(
@@ -301,6 +311,8 @@ def _handle_analyzing_result(
             dispatch_id=dispatch_id,
             result_payload=result_payload,
             result_status=result_status.value,
+            langfuse_trace_id=langfuse_trace_id,
+            langfuse_trace_url=langfuse_trace_url,
             incident_updates=_incident_update_values(
                 status=next_status,
                 last_step_summary=summary,
@@ -321,6 +333,8 @@ def _handle_executing_result(
     dispatch_id: str,
     result_payload: dict[str, Any] | None,
     result_status: AgentResultStatus,
+    langfuse_trace_id: str | None,
+    langfuse_trace_url: str | None,
     message: ExecuteAgentResultMessage,
 ) -> AgentResultProcessingResult:
     with tracer.start_as_current_span(
@@ -349,6 +363,8 @@ def _handle_executing_result(
                 dispatch_id=dispatch_id,
                 result_payload=result_payload,
                 result_status=result_status.value,
+                langfuse_trace_id=langfuse_trace_id,
+                langfuse_trace_url=langfuse_trace_url,
                 incident_updates=_incident_update_values(
                     status=next_status,
                     last_step_summary=summary,
@@ -371,6 +387,8 @@ def _handle_executing_result(
             dispatch_id=dispatch_id,
             result_payload=result_payload,
             result_status=result_status.value,
+            langfuse_trace_id=langfuse_trace_id,
+            langfuse_trace_url=langfuse_trace_url,
             next_status=next_status,
             next_input_payload=next_input,
             incident_updates=_incident_update_values(
@@ -404,6 +422,8 @@ def _handle_verifying_result(
     dispatch_id: str,
     result_payload: dict[str, Any] | None,
     result_status: AgentResultStatus,
+    langfuse_trace_id: str | None,
+    langfuse_trace_url: str | None,
     message: VerifyAgentResultMessage,
 ) -> AgentResultProcessingResult:
     with tracer.start_as_current_span(
@@ -436,6 +456,8 @@ def _handle_verifying_result(
                 dispatch_id=dispatch_id,
                 result_payload=result_payload,
                 result_status=result_status.value,
+                langfuse_trace_id=langfuse_trace_id,
+                langfuse_trace_url=langfuse_trace_url,
                 incident_updates=_incident_update_values(
                     status=verify_transition.next_status,
                     last_step_summary=summary,
@@ -459,6 +481,8 @@ def _handle_verifying_result(
                     dispatch_id=dispatch_id,
                     result_payload=result_payload,
                     result_status=result_status.value,
+                    langfuse_trace_id=langfuse_trace_id,
+                    langfuse_trace_url=langfuse_trace_url,
                     incident_updates=_incident_update_values(
                         status=verify_transition.next_status,
                         workflow_cycle_count=next_cycle_count,
@@ -490,6 +514,8 @@ def _handle_verifying_result(
                 dispatch_id=dispatch_id,
                 result_payload=result_payload,
                 result_status=result_status.value,
+                langfuse_trace_id=langfuse_trace_id,
+                langfuse_trace_url=langfuse_trace_url,
                 next_status=verify_transition.next_status,
                 next_input_payload=next_input,
                 incident_updates=_incident_update_values(
@@ -522,6 +548,8 @@ def _handle_verifying_result(
             dispatch_id=dispatch_id,
             result_payload=result_payload,
             result_status=result_status.value,
+            langfuse_trace_id=langfuse_trace_id,
+            langfuse_trace_url=langfuse_trace_url,
             incident_updates=_incident_update_values(
                 status=verify_transition.next_status,
                 last_step_summary=summary,
@@ -640,6 +668,8 @@ def process_agent_result_message_with_details(
     status = message.status.value
     attempt = message.attempt
     dispatch_id = message.dispatch_id
+    langfuse_trace_id = message.langfuse_trace_id
+    langfuse_trace_url = message.langfuse_trace_url
     result_status = message.result_status
     message_result_payload = getattr(message, "result_payload", None)
     result_payload = (
@@ -809,6 +839,8 @@ def process_agent_result_message_with_details(
             incident_id=incident_id,
             attempt=attempt,
             dispatch_id=dispatch_id,
+            langfuse_trace_id=langfuse_trace_id,
+            langfuse_trace_url=langfuse_trace_url,
         ):
             span.set_attribute(
                 "agent.result.outcome", AgentResultProcessingOutcome.STALE_DUPLICATE.value
@@ -834,6 +866,8 @@ def process_agent_result_message_with_details(
                 dispatch_id=dispatch_id,
                 error_payload=error_payload,
                 result_status=result_status,
+                langfuse_trace_id=langfuse_trace_id,
+                langfuse_trace_url=langfuse_trace_url,
             )
         elif current_status is IncidentStatus.ANALYZING:
             if not isinstance(message, AnalyzeAgentResultMessage):
@@ -846,6 +880,8 @@ def process_agent_result_message_with_details(
                 dispatch_id=dispatch_id,
                 result_payload=result_payload,
                 result_status=result_status,
+                langfuse_trace_id=langfuse_trace_id,
+                langfuse_trace_url=langfuse_trace_url,
                 message=message,
             )
         elif current_status is IncidentStatus.EXECUTING:
@@ -859,6 +895,8 @@ def process_agent_result_message_with_details(
                 dispatch_id=dispatch_id,
                 result_payload=result_payload,
                 result_status=result_status,
+                langfuse_trace_id=langfuse_trace_id,
+                langfuse_trace_url=langfuse_trace_url,
                 message=message,
             )
         elif current_status is IncidentStatus.VERIFYING:
@@ -872,6 +910,8 @@ def process_agent_result_message_with_details(
                 dispatch_id=dispatch_id,
                 result_payload=result_payload,
                 result_status=result_status,
+                langfuse_trace_id=langfuse_trace_id,
+                langfuse_trace_url=langfuse_trace_url,
                 message=message,
             )
         else:
