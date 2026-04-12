@@ -26,3 +26,14 @@ def read_events(
         for _stream_name, stream_entries in entries
         for stream_id, fields in stream_entries
     ]
+
+
+def get_earliest_stream_id(config=settings) -> str | None:
+    client = get_redis_client()
+    entries = cast(
+        list[tuple[str, dict[str, str]]],
+        client.xrange(config.REDIS_STREAM_INCIDENT_EVENTS, min="-", max="+", count=1),
+    )
+    if not entries:
+        return None
+    return entries[0][0]

@@ -1,8 +1,11 @@
+import logging
 from typing import cast
 
 from app.config import settings
 from app.events.models import IncidentEvent
 from app.events.redis_client import get_redis_client
+
+logger = logging.getLogger(__name__)
 
 
 def publish_event(event: IncidentEvent, config=settings) -> str | None:
@@ -10,7 +13,7 @@ def publish_event(event: IncidentEvent, config=settings) -> str | None:
         return None
 
     client = get_redis_client()
-    return cast(
+    stream_id = cast(
         str,
         client.xadd(
             config.REDIS_STREAM_INCIDENT_EVENTS,
@@ -24,3 +27,11 @@ def publish_event(event: IncidentEvent, config=settings) -> str | None:
             approximate=True,
         ),
     )
+    logger.info(
+        "Published incident event stream=%s stream_id=%s event_type=%s incident_id=%s",
+        config.REDIS_STREAM_INCIDENT_EVENTS,
+        stream_id,
+        event.event_type.value,
+        event.incident_id,
+    )
+    return stream_id

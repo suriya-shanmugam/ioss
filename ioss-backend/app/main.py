@@ -1,16 +1,57 @@
+from contextlib import asynccontextmanager
+
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
+from app.events.dispatcher import IncidentEventDispatcher
 from app.logging_setup import configure_logging
 from app.profiling import setup_profiling
 from app.routers import alerts, incidents, seed, teams, users
 from app.tracing import setup_tracing
+from app.workers.incident_event_logger import log_stream_event
 
 configure_logging()
 
-app = FastAPI(title="Incident Manager Modular API", root_path=settings.ROOT_PATH)
+
+def start_incident_event_dispatcher() -> None:
+    if not settings.REDIS_URL:
+        return
+
+    dispatcher = IncidentEventDispatcher(config=settings)
+    logging_listener_id = dispatcher.add_listener(log_stream_event)
+    dispatcher.start()
+    app.state.incident_event_dispatcher = dispatcher
+    app.state.incident_event_logging_listener_id = logging_listener_id
+
+
+def stop_incident_event_dispatcher() -> None:
+    dispatcher = getattr(app.state, "incident_event_dispatcher", None)
+    logging_listener_id = getattr(app.state, "incident_event_logging_listener_id", None)
+
+    if dispatcher is None:
+        return
+
+    if logging_listener_id is not None:
+        dispatcher.remove_listener(logging_listener_id)
+    dispatcher.stop()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    start_incident_event_dispatcher()
+    try:
+        yield
+    finally:
+        stop_incident_event_dispatcher()
+
+
+app = FastAPI(
+    title="Incident Manager Modular API",
+    root_path=settings.ROOT_PATH,
+    lifespan=lifespan,
+)
 setup_tracing(app)
 setup_profiling()
 

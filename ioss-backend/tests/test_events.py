@@ -76,7 +76,7 @@ def test_read_events_parses_stream_entries(monkeypatch):
 
     client.xread.assert_called_once_with(
         {"incident-events": "1744399999999-0"},
-        block_ms=0,
+        block=0,
         count=100,
     )
     assert len(events) == 1
