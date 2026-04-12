@@ -137,6 +137,37 @@ describe('useIncidents', () => {
 
     errorSpy.mockRestore()
   })
+
+  it('refetches incidents when the refresh key changes', async () => {
+    apiService.getAlerts
+      .mockResolvedValueOnce({
+        items: [{ incident_id: 'inc-1', status: 'resolved' }],
+        next_token: null,
+      })
+      .mockResolvedValueOnce({
+        items: [{ incident_id: 'inc-2', status: 'resolved' }],
+        next_token: null,
+      })
+
+    const { result, rerender } = renderHook(
+      ({ refreshKey }) => useIncidents('resolved', 10, refreshKey),
+      {
+        initialProps: { refreshKey: 0 },
+      }
+    )
+
+    await waitFor(() => {
+      expect(result.current.incidents[0].incident_id).toBe('inc-1')
+    })
+
+    rerender({ refreshKey: 1 })
+
+    await waitFor(() => {
+      expect(result.current.incidents[0].incident_id).toBe('inc-2')
+    })
+
+    expect(apiService.getAlerts).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('useIncidentDetail', () => {
@@ -200,5 +231,36 @@ describe('useIncidentDetail', () => {
       incident_id: 'inc-42',
       status: 'executing',
     })
+  })
+
+  it('refetches incident detail when the refresh key changes', async () => {
+    apiService.getIncidentById
+      .mockResolvedValueOnce({
+        incident_id: 'inc-42',
+        status: 'executing',
+      })
+      .mockResolvedValueOnce({
+        incident_id: 'inc-42',
+        status: 'resolved',
+      })
+
+    const { result, rerender } = renderHook(
+      ({ refreshKey }) => useIncidentDetail('inc-42', refreshKey),
+      {
+        initialProps: { refreshKey: 0 },
+      }
+    )
+
+    await waitFor(() => {
+      expect(result.current.incident.status).toBe('executing')
+    })
+
+    rerender({ refreshKey: 1 })
+
+    await waitFor(() => {
+      expect(result.current.incident.status).toBe('resolved')
+    })
+
+    expect(apiService.getIncidentById).toHaveBeenCalledTimes(2)
   })
 })

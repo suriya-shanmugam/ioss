@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useAuth } from './auth/useAuth'
 import AuthGate from './components/Auth/AuthGate'
 import Header from './components/Layout/Header'
@@ -10,6 +10,7 @@ import ErrorMessage from './components/UI/ErrorMessage'
 import ProfileSettingsPage from './components/Profile/ProfileSettingsPage'
 import TeamsPage from './components/Team/TeamsPage'
 import { useIncidents } from './hooks/useIncidents'
+import { useIncidentEventStream } from './hooks/useIncidentEventStream'
 import apiService from './services/api'
 
 const INCIDENTS_PATH = '/incidents'
@@ -71,10 +72,15 @@ const navigateTo = (pathname, { replace = false } = {}) => {
   window.history[method]({}, '', pathname)
 }
 
-function IncidentDashboard({ route, onNavigate }) {
+function IncidentDashboard({
+  route,
+  onNavigate,
+  incidentListRefreshKey,
+  incidentDetailRefreshKey,
+}) {
   const [statusFilter, setStatusFilter] = useState('all')
   const { incidents, loading, error, hasMore, loadMore, refetch } =
-    useIncidents(statusFilter)
+    useIncidents(statusFilter, 10, incidentListRefreshKey)
 
   const handleFilterChange = (newFilter) => {
     setStatusFilter(newFilter)
@@ -139,6 +145,7 @@ function IncidentDashboard({ route, onNavigate }) {
       {route.view === 'incidents' && route.incidentId && (
         <IncidentDetailModal
           incidentId={route.incidentId}
+          refreshKey={incidentDetailRefreshKey}
           onClose={() => onNavigate(INCIDENTS_PATH)}
         />
       )}
@@ -151,6 +158,10 @@ function App() {
   const [route, setRoute] = useState(() =>
     getRouteFromPath(window.location.pathname)
   )
+  const [incidentListRefreshKey, setIncidentListRefreshKey] = useState(0)
+  const [incidentDetailRefreshKey, setIncidentDetailRefreshKey] = useState(0)
+  const listRefreshTimeoutRef = useRef(null)
+  const detailRefreshTimeoutRef = useRef(null)
 
   useEffect(() => {
     const syncRoute = () => {
@@ -189,6 +200,70 @@ function App() {
     }
   }, [isAuthenticated])
 
+  useEffect(() => {
+    return () => {
+      if (listRefreshTimeoutRef.current !== null) {
+        window.clearTimeout(listRefreshTimeoutRef.current)
+      }
+      if (detailRefreshTimeoutRef.current !== null) {
+        window.clearTimeout(detailRefreshTimeoutRef.current)
+      }
+    }
+  }, [])
+
+  const scheduleListRefresh = () => {
+    if (listRefreshTimeoutRef.current !== null) {
+      return
+    }
+
+    listRefreshTimeoutRef.current = window.setTimeout(() => {
+      listRefreshTimeoutRef.current = null
+      setIncidentListRefreshKey((current) => current + 1)
+    }, 250)
+  }
+
+  const scheduleIncidentDetailRefresh = () => {
+    if (detailRefreshTimeoutRef.current !== null) {
+      return
+    }
+
+    detailRefreshTimeoutRef.current = window.setTimeout(() => {
+      detailRefreshTimeoutRef.current = null
+      setIncidentDetailRefreshKey((current) => current + 1)
+    }, 250)
+  }
+
+  useIncidentEventStream({
+    enabled: isAuthenticated,
+    onIncidentEvent: async (event) => {
+      const incidentId = event.data?.incident_id || ''
+      if (
+        event.type === 'incident.created' ||
+        event.type === 'incident.updated' ||
+        event.type === 'incidents.seeded' ||
+        event.type === 'incidents.cleared'
+      ) {
+        scheduleListRefresh()
+      }
+
+      if (
+        route.view === 'incidents' &&
+        route.incidentId &&
+        (incidentId === route.incidentId ||
+          event.type === 'incidents.seeded' ||
+          event.type === 'incidents.cleared')
+      ) {
+        scheduleIncidentDetailRefresh()
+      }
+    },
+    onResetRequired: async () => {
+      scheduleListRefresh()
+      if (route.view === 'incidents' && route.incidentId) {
+        scheduleIncidentDetailRefresh()
+      }
+    },
+  })
+
   const handleNavigate = (target) => {
     const pathname = target === 'settings' ? SETTINGS_PATH : target
     navigateTo(pathname)
@@ -206,7 +281,14 @@ function App() {
     )
   }
 
-  return <IncidentDashboard route={route} onNavigate={handleNavigate} />
+  return (
+    <IncidentDashboard
+      route={route}
+      onNavigate={handleNavigate}
+      incidentListRefreshKey={incidentListRefreshKey}
+      incidentDetailRefreshKey={incidentDetailRefreshKey}
+    />
+  )
 }
 
 export default App

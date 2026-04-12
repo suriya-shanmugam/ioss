@@ -1,6 +1,8 @@
 import { fetchAuthSession } from 'aws-amplify/auth'
 import { API_BASE_URL } from '../config/runtimeConfig'
 
+const INCIDENT_EVENT_STREAM_PATH = `${API_BASE_URL}/incidents/events`
+
 const formatApiErrorDetail = (detail) => {
   if (!detail) {
     return null
@@ -33,6 +35,44 @@ const formatApiErrorDetail = (detail) => {
   return null
 }
 
+const parseEventBlock = (block) => {
+  const event = { event: 'message', data: '', id: null }
+
+  for (const line of block.split('\n')) {
+    if (!line || line.startsWith(':')) {
+      continue
+    }
+
+    const separatorIndex = line.indexOf(':')
+    const field =
+      separatorIndex === -1 ? line : line.slice(0, separatorIndex).trim()
+    const rawValue =
+      separatorIndex === -1 ? '' : line.slice(separatorIndex + 1).trimStart()
+
+    if (field === 'event') {
+      event.event = rawValue
+    } else if (field === 'data') {
+      event.data = event.data ? `${event.data}\n${rawValue}` : rawValue
+    } else if (field === 'id') {
+      event.id = rawValue
+    }
+  }
+
+  return event
+}
+
+const parseEventData = (data) => {
+  if (!data) {
+    return null
+  }
+
+  try {
+    return JSON.parse(data)
+  } catch {
+    return data
+  }
+}
+
 class ApiService {
   async createHeaders(extraHeaders = {}) {
     const headers = { ...extraHeaders }
@@ -51,6 +91,74 @@ class ApiService {
     }
 
     return headers
+  }
+
+  async streamIncidentEvents({ signal, lastEventId = null, onEvent } = {}) {
+    const headers = await this.createHeaders({
+      Accept: 'text/event-stream',
+    })
+
+    if (lastEventId) {
+      headers['Last-Event-ID'] = lastEventId
+    }
+
+    const response = await fetch(INCIDENT_EVENT_STREAM_PATH, {
+      method: 'GET',
+      headers,
+      signal,
+    })
+
+    if (!response.ok) {
+      throw new Error(`API Error: ${response.status} ${response.statusText}`)
+    }
+
+    if (!response.body) {
+      throw new Error('Incident event stream did not provide a response body')
+    }
+
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) {
+          break
+        }
+
+        buffer += decoder.decode(value, { stream: true })
+        const parts = buffer.split('\n\n')
+        buffer = parts.pop() || ''
+
+        for (const part of parts) {
+          const parsed = parseEventBlock(part)
+          if (!parsed.data && !parsed.id) {
+            continue
+          }
+
+          await onEvent?.({
+            type: parsed.event,
+            id: parsed.id,
+            data: parseEventData(parsed.data),
+          })
+        }
+      }
+
+      buffer += decoder.decode()
+      if (buffer.trim()) {
+        const parsed = parseEventBlock(buffer)
+        if (parsed.data || parsed.id) {
+          await onEvent?.({
+            type: parsed.event,
+            id: parsed.id,
+            data: parseEventData(parsed.data),
+          })
+        }
+      }
+    } finally {
+      reader.releaseLock()
+    }
   }
 
   /**
