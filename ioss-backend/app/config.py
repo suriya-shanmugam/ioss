@@ -80,6 +80,9 @@ class Settings:
     REDIS_PUBLISH_EVENTS_ENABLED: bool = (
         os.getenv("REDIS_PUBLISH_EVENTS_ENABLED", "false").lower() == "true"
     )
+    SSE_HEARTBEAT_SECONDS: int = int(os.getenv("SSE_HEARTBEAT_SECONDS", "15"))
+    SSE_CLIENT_QUEUE_SIZE: int = int(os.getenv("SSE_CLIENT_QUEUE_SIZE", "100"))
+    SSE_REPLAY_MAX_EVENTS: int = int(os.getenv("SSE_REPLAY_MAX_EVENTS", "500"))
 
     def notification_lease_expires_at(self) -> str:
         return (

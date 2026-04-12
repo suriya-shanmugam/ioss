@@ -804,7 +804,12 @@ def process_agent_result_message_with_details(
                 f"step_state={step.state.value}",
             )
 
-        if not mark_step_and_attempt_in_progress(step_id, attempt=attempt, dispatch_id=dispatch_id):
+        if not mark_step_and_attempt_in_progress(
+            step_id,
+            incident_id=incident_id,
+            attempt=attempt,
+            dispatch_id=dispatch_id,
+        ):
             span.set_attribute(
                 "agent.result.outcome", AgentResultProcessingOutcome.STALE_DUPLICATE.value
             )

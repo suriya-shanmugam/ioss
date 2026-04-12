@@ -21,9 +21,11 @@ def _step() -> IncidentStep:
 
 def test_mark_step_and_attempt_dispatched_writes_transaction(monkeypatch):
     transact = Mock(return_value=True)
+    publish_event = Mock()
     monkeypatch.setattr(workflow_transaction_repository, "_transact_write_items", transact)
     monkeypatch.setattr(workflow_transaction_repository, "_now_iso", Mock(return_value="now"))
     monkeypatch.setattr(workflow_transaction_repository, "inject", Mock())
+    monkeypatch.setattr(workflow_transaction_repository, "publish_event", publish_event)
 
     updated = workflow_transaction_repository.mark_step_and_attempt_dispatched(
         _step(),
@@ -47,6 +49,9 @@ def test_mark_step_and_attempt_dispatched_writes_transaction(monkeypatch):
     assert items[1]["Put"]["TableName"] == "IncidentStepAttempts"
     put_item = items[1]["Put"]["Item"]
     assert "trace_context" in put_item
+    publish_event.assert_called_once()
+    assert publish_event.call_args.args[0].event_type == "incident.updated"
+    assert publish_event.call_args.args[0].incident_id == "inc-123"
 
 
 def test_build_mark_step_and_attempt_completed_transact_items(monkeypatch):
@@ -67,8 +72,10 @@ def test_build_mark_step_and_attempt_completed_transact_items(monkeypatch):
 
 def test_complete_step_and_queue_followup_writes_transaction(monkeypatch):
     transact = Mock(return_value=True)
+    publish_event = Mock()
     monkeypatch.setattr(workflow_transaction_repository, "_transact_write_items", transact)
     monkeypatch.setattr(workflow_transaction_repository, "_now_iso", Mock(return_value="now"))
+    monkeypatch.setattr(workflow_transaction_repository, "publish_event", publish_event)
 
     result = workflow_transaction_repository.complete_step_and_queue_followup(
         incident_id="inc-123",
@@ -97,11 +104,15 @@ def test_complete_step_and_queue_followup_writes_transaction(monkeypatch):
     assert items[2]["Put"]["TableName"] == "IncidentSteps"
     assert items[3]["Put"]["TableName"] == "IncidentStepAttempts"
     assert items[4]["Update"]["TableName"] == "Incidents"
+    publish_event.assert_called_once()
+    assert publish_event.call_args.args[0].incident_id == "inc-123"
 
 
 def test_approve_remediation_and_start_execution_writes_transaction(monkeypatch):
     transact = Mock(return_value=True)
+    publish_event = Mock()
     monkeypatch.setattr(workflow_transaction_repository, "_transact_write_items", transact)
+    monkeypatch.setattr(workflow_transaction_repository, "publish_event", publish_event)
 
     updated = workflow_transaction_repository.approve_remediation_and_start_execution(
         incident_id="inc-123",
@@ -125,6 +136,28 @@ def test_approve_remediation_and_start_execution_writes_transaction(monkeypatch)
     assert items[1]["Put"]["TableName"] == "IncidentSteps"
     assert items[2]["Put"]["TableName"] == "IncidentStepAttempts"
     assert items[3]["Update"]["TableName"] == "Incidents"
+    publish_event.assert_called_once()
+    assert publish_event.call_args.args[0].incident_id == "inc-123"
+
+
+def test_mark_step_and_attempt_in_progress_publishes_incident_updated_event(monkeypatch):
+    transact = Mock(return_value=True)
+    publish_event = Mock()
+    monkeypatch.setattr(workflow_transaction_repository, "_transact_write_items", transact)
+    monkeypatch.setattr(workflow_transaction_repository, "_now_iso", Mock(return_value="now"))
+    monkeypatch.setattr(workflow_transaction_repository, "publish_event", publish_event)
+
+    updated = workflow_transaction_repository.mark_step_and_attempt_in_progress(
+        "step-123",
+        incident_id="inc-123",
+        attempt=1,
+        dispatch_id="dispatch-123",
+    )
+
+    assert updated is True
+    publish_event.assert_called_once()
+    assert publish_event.call_args.args[0].event_type == "incident.updated"
+    assert publish_event.call_args.args[0].incident_id == "inc-123"
 
 
 def test_transact_write_items_returns_false_for_conditional_cancellation(monkeypatch):

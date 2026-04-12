@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.events.dispatcher import IncidentEventDispatcher
+from app.events.sse_manager import SSEConnectionManager
 from app.logging_setup import configure_logging
 from app.profiling import setup_profiling
 from app.routers import alerts, incidents, seed, teams, users
@@ -20,21 +21,28 @@ def start_incident_event_dispatcher() -> None:
         return
 
     dispatcher = IncidentEventDispatcher(config=settings)
+    sse_manager = SSEConnectionManager(config=settings)
     logging_listener_id = dispatcher.add_listener(log_stream_event)
+    sse_listener_id = dispatcher.add_listener(sse_manager.broadcast_stream_event)
     dispatcher.start()
     app.state.incident_event_dispatcher = dispatcher
+    app.state.incident_event_sse_manager = sse_manager
     app.state.incident_event_logging_listener_id = logging_listener_id
+    app.state.incident_event_sse_listener_id = sse_listener_id
 
 
 def stop_incident_event_dispatcher() -> None:
     dispatcher = getattr(app.state, "incident_event_dispatcher", None)
     logging_listener_id = getattr(app.state, "incident_event_logging_listener_id", None)
+    sse_listener_id = getattr(app.state, "incident_event_sse_listener_id", None)
 
     if dispatcher is None:
         return
 
     if logging_listener_id is not None:
         dispatcher.remove_listener(logging_listener_id)
+    if sse_listener_id is not None:
+        dispatcher.remove_listener(sse_listener_id)
     dispatcher.stop()
 
 

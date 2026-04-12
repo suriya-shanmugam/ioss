@@ -1314,11 +1314,31 @@ resource "kubernetes_deployment" "backend_agent_results_worker" {
             name  = "SQS_VISIBILITY_TIMEOUT_SECONDS"
             value = "120"
           }
+          env {
+            name  = "REDIS_URL"
+            value = local.redis_url
+          }
+          env {
+            name  = "REDIS_STREAM_INCIDENT_EVENTS"
+            value = "incident-events"
+          }
+          env {
+            name  = "REDIS_STREAM_MAXLEN"
+            value = "10000"
+          }
+          env {
+            name  = "REDIS_PUBLISH_EVENTS_ENABLED"
+            value = "true"
+          }
         }
       }
     }
   }
-  depends_on = [docker_registry_image.backend_push]
+  depends_on = [
+    docker_registry_image.backend_push,
+    kubernetes_deployment.redis,
+    kubernetes_service.redis,
+  ]
 }
 
 resource "kubernetes_deployment" "backend_agent_scheduler_worker" {

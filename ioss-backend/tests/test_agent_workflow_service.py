@@ -244,7 +244,12 @@ def test_process_agent_result_message_moves_analyzing_to_executing(monkeypatch):
     )
 
     assert outcome.outcome == agent_workflow_service.AgentResultProcessingOutcome.APPLIED
-    mark_in_progress.assert_called_once_with("step-123", attempt=1, dispatch_id="dispatch-123")
+    mark_in_progress.assert_called_once_with(
+        "step-123",
+        incident_id="inc-123",
+        attempt=1,
+        dispatch_id="dispatch-123",
+    )
     assert complete_and_queue.call_args.kwargs["current_status"] is IncidentStatus.ANALYZING
     assert complete_and_queue.call_args.kwargs["next_status"] is IncidentStatus.EXECUTING
     assert (
@@ -357,7 +362,12 @@ def test_process_agent_result_message_marks_failed_on_non_retryable_error(monkey
     )
 
     assert outcome.outcome == agent_workflow_service.AgentResultProcessingOutcome.APPLIED
-    mark_in_progress.assert_called_once_with("step-123", attempt=1, dispatch_id="dispatch-123")
+    mark_in_progress.assert_called_once_with(
+        "step-123",
+        incident_id="inc-123",
+        attempt=1,
+        dispatch_id="dispatch-123",
+    )
     transition.assert_called_once()
 
 
@@ -451,7 +461,12 @@ def test_process_agent_result_message_retryable_failure_schedules_retry(monkeypa
     )
 
     assert outcome.outcome == agent_workflow_service.AgentResultProcessingOutcome.APPLIED
-    mark_in_progress.assert_called_once_with("step-123", attempt=1, dispatch_id="dispatch-123")
+    mark_in_progress.assert_called_once_with(
+        "step-123",
+        incident_id="inc-123",
+        attempt=1,
+        dispatch_id="dispatch-123",
+    )
     transition.assert_called_once()
 
 
@@ -497,7 +512,12 @@ def test_process_agent_result_message_moves_executing_to_verifying(monkeypatch):
     )
 
     assert outcome.outcome == agent_workflow_service.AgentResultProcessingOutcome.APPLIED
-    mark_in_progress.assert_called_once_with("step-123", attempt=1, dispatch_id="dispatch-123")
+    mark_in_progress.assert_called_once_with(
+        "step-123",
+        incident_id="inc-123",
+        attempt=1,
+        dispatch_id="dispatch-123",
+    )
     assert complete_and_queue.call_args.kwargs["next_status"] is IncidentStatus.VERIFYING
     enqueue_step.assert_called_once()
 

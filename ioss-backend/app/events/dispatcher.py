@@ -14,6 +14,21 @@ DEFAULT_BATCH_SIZE = 100
 EventListener = Callable[[StreamEvent], None]
 
 
+def compare_stream_ids(left: str, right: str) -> int:
+    left_ms, left_seq = _parse_stream_id(left)
+    right_ms, right_seq = _parse_stream_id(right)
+    if left_ms != right_ms:
+        return -1 if left_ms < right_ms else 1
+    if left_seq != right_seq:
+        return -1 if left_seq < right_seq else 1
+    return 0
+
+
+def _parse_stream_id(stream_id: str) -> tuple[int, int]:
+    milliseconds, sequence = stream_id.split("-", maxsplit=1)
+    return int(milliseconds), int(sequence)
+
+
 class IncidentEventDispatcher:
     def __init__(
         self,
