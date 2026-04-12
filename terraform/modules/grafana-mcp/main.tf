@@ -8,12 +8,13 @@ terraform {
 }
 
 resource "helm_release" "grafana_mcp" {
-  name       = "my-release"
-  repository = "https://grafana.github.io/helm-charts"
-  chart      = "grafana-mcp"
-  namespace  = var.namespace
-  atomic     = true
-  timeout    = 300
+  name             = "my-release"
+  repository       = "https://grafana.github.io/helm-charts"
+  chart            = "grafana-mcp"
+  namespace        = var.namespace
+  create_namespace = true
+  atomic           = true
+  timeout          = 300
 
   set {
     name  = "grafana.apiKey"
@@ -24,4 +25,3 @@ resource "helm_release" "grafana_mcp" {
     value = var.grafana_mcp_url
   }
 }
-

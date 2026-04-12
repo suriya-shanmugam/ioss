@@ -16,6 +16,7 @@ resource "helm_release" "kubernetes_mcp" {
   repository          = "oci://ghcr.io/containers/charts"
   chart               = "kubernetes-mcp-server"
   namespace           = var.namespace
+  create_namespace    = true
   atomic              = true
   timeout             = 300
   repository_username = var.ghcr_username != "" ? var.ghcr_username : null

@@ -17,6 +17,12 @@ locals {
   profiles_port                 = 9999
 }
 
+resource "kubernetes_namespace_v1" "grafana_observability" {
+  metadata {
+    name = var.namespace
+  }
+}
+
 resource "helm_release" "grafana_k8s_monitoring" {
   name             = "grafana-k8s-monitoring"
   repository       = "https://grafana.github.io/helm-charts"
@@ -296,6 +302,8 @@ resource "helm_release" "grafana_k8s_monitoring" {
       }
     })
   ]
+
+  depends_on = [kubernetes_namespace_v1.grafana_observability]
 }
 
 resource "kubernetes_secret" "alloy_profiles_write" {
@@ -311,4 +319,6 @@ resource "kubernetes_secret" "alloy_profiles_write" {
   }
 
   type = "Opaque"
+
+  depends_on = [kubernetes_namespace_v1.grafana_observability]
 }
