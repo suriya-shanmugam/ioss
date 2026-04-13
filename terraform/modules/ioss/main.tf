@@ -988,7 +988,7 @@ resource "kubernetes_deployment" "backend" {
     namespace = var.namespace
   }
   spec {
-    replicas = 1
+    replicas = var.backend_replicas
     selector {
       match_labels = {
         app = "backend"
@@ -1152,6 +1152,11 @@ resource "kubernetes_deployment" "backend" {
             name  = "REDIS_PUBLISH_EVENTS_ENABLED"
             value = "true"
           }
+          resources {
+            requests = {
+              cpu = "250m"
+            }
+          }
         }
       }
     }
@@ -1160,6 +1165,39 @@ resource "kubernetes_deployment" "backend" {
     docker_registry_image.backend_push,
     kubernetes_deployment.redis,
     kubernetes_service.redis,
+  ]
+}
+
+resource "kubernetes_horizontal_pod_autoscaler_v2" "backend_hpa" {
+  metadata {
+    name      = "backend-app"
+    namespace = var.namespace
+  }
+
+  spec {
+    min_replicas = var.backend_replicas
+    max_replicas = 5
+
+    scale_target_ref {
+      api_version = "apps/v1"
+      kind        = "Deployment"
+      name        = kubernetes_deployment.backend.metadata[0].name
+    }
+
+    metric {
+      type = "Resource"
+      resource {
+        name = "cpu"
+        target {
+          type                = "Utilization"
+          average_utilization = 80
+        }
+      }
+    }
+  }
+
+  depends_on = [
+    kubernetes_deployment.backend,
   ]
 }
 

@@ -268,6 +268,7 @@ module "ioss_agent" {
   otlp_endpoint             = module.grafana_observability.otlp_http_endpoint
 
   depends_on = [
+    module.eks,
     module.ioss,
     module.grafana_mcp,
     module.kubernetes_mcp,
