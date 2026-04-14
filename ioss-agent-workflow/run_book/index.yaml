@@ -6,6 +6,7 @@ by_alertname:
   PaymentsAPIHighErrorRate: PaymentsAPIHighErrorRate.md
   PodCrashLoopBackOff: PodCrashLoopBackOff.md
   PodImagePullBackOff: PodImagePullBackOff.md
+  PodOOMKilled: PodOOMKilled.md
 
 # Secondary key: diagnosis_context.hypothesis.category (freeform LLM text).
 # Used when alertname is not available (e.g. execute-phase remediation workflow).
@@ -19,5 +20,12 @@ by_hypothesis_category:
   errimagepull: PodImagePullBackOff.md
   wrong_image: PodImagePullBackOff.md
   invalid_image: PodImagePullBackOff.md
+  oom: PodOOMKilled.md
+  oomkilled: PodOOMKilled.md
+  oom_killed: PodOOMKilled.md
+  out_of_memory: PodOOMKilled.md
+  memory_limit: PodOOMKilled.md
+  memory_exhaustion: PodOOMKilled.md
+  resource_exhaustion: PodOOMKilled.md
 
 default: default.md

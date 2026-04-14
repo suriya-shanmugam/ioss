@@ -36,6 +36,16 @@ _INCIDENT_KEYWORDS: list[tuple[str, str]] = [
     ("errimagepull", "PodImagePullBackOff.md"),
     ("image pull", "PodImagePullBackOff.md"),
     ("invalid image", "PodImagePullBackOff.md"),
+    # OOMKilled must be checked before CrashLoopBackOff: OOMKilled always surfaces as
+    # CrashLoopBackOff, so incident summaries commonly contain both terms. Checking OOM
+    # first ensures the more-specific runbook wins.
+    ("OOMKilled", "PodOOMKilled.md"),
+    ("oomkilled", "PodOOMKilled.md"),
+    ("OOM killed", "PodOOMKilled.md"),
+    ("out of memory", "PodOOMKilled.md"),
+    ("memory limit exceeded", "PodOOMKilled.md"),
+    ("memory exhaustion", "PodOOMKilled.md"),
+    ("resource exhaustion", "PodOOMKilled.md"),
     ("CrashLoopBackOff", "PodCrashLoopBackOff.md"),
     ("crashloopbackoff", "PodCrashLoopBackOff.md"),
     ("crash loop", "PodCrashLoopBackOff.md"),

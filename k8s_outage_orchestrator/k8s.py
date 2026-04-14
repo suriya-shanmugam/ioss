@@ -57,6 +57,7 @@ class K8sManager:
                 namespace,
                 body=patch,
                 _content_type="application/strategic-merge-patch+json",
+                field_manager="outage-orchestrator",
             )
             logger.info(f"Patched deployment {name} in {namespace}")
         except ApiException as e:

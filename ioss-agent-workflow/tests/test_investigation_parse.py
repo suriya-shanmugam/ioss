@@ -68,3 +68,35 @@ def test_parse_insight_string():
     )
     p = parse_planner_turn(raw)
     assert p.insight_for_last_step == "Errors spiked."
+
+
+def test_parse_trailing_commentary():
+    """LLM appends text after the closing brace — must parse cleanly."""
+    json_obj = json.dumps(
+        {
+            "insight_for_last_step": "Command removed and memory limit restored.",
+            "remediation_plan": [],
+            "next_action": None,
+            "execution_complete": True,
+        }
+    )
+    raw = json_obj + "\n\nAll remediation steps are complete. The cartservice is recovered."
+    p = parse_planner_turn(raw)
+    assert p.execution_complete is True
+    assert p.insight_for_last_step == "Command removed and memory limit restored."
+    assert p.next_action is None
+
+
+def test_parse_trailing_commentary_in_fences():
+    """Trailing commentary inside a markdown fence block is also stripped cleanly."""
+    json_obj = json.dumps(
+        {
+            "insight_for_last_step": None,
+            "remediation_plan": [],
+            "next_action": None,
+            "execution_complete": True,
+        }
+    )
+    raw = f"```json\n{json_obj}\n```\nNote: memory limit has been updated."
+    p = parse_planner_turn(raw)
+    assert p.execution_complete is True

@@ -36,6 +36,10 @@ class ValidationResult:
     allowed: bool
     normalized_params: dict[str, Any]
     reason: str = ""
+    # If True, the rejection is a correctable usage error (e.g. wrong argument type).
+    # The caller should surface it as a retryable tool error, NOT as a session-terminating
+    # policy block. Only security-sensitive rejections should leave this False.
+    correctable: bool = False
 
 
 def _normalize_namespace(params: dict[str, Any], policy: ExecutionPolicy) -> ValidationResult:
@@ -122,6 +126,16 @@ def validate_kubernetes_tool_call(
             error = _validate_name(normalized.get("name"), policy.pod_names, "pod")
             if error:
                 return ValidationResult(False, normalized, error)
+        if tool_name == "mcp:kubernetes:pods_exec":
+            command = normalized.get("command")
+            if isinstance(command, str):
+                return ValidationResult(
+                    False,
+                    normalized,
+                    "pods_exec 'command' must be a list of strings, not a bare string. "
+                    "Example: [\"kubectl\", \"rollout\", \"undo\", \"deployment/foo\", \"-n\", \"bar\"]",
+                    correctable=True,
+                )
         return ValidationResult(True, normalized)
 
     if tool_name.startswith("mcp:kubernetes:nodes_"):
