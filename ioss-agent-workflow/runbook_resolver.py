@@ -36,9 +36,39 @@ _INCIDENT_KEYWORDS: list[tuple[str, str]] = [
     ("errimagepull", "PodImagePullBackOff.md"),
     ("image pull", "PodImagePullBackOff.md"),
     ("invalid image", "PodImagePullBackOff.md"),
+    # Pending / Unschedulable must be checked before OOMKilled: impossible resource
+    # requests produce Pending pods (never scheduled), not runtime memory kills.
+    # "Insufficient cpu/memory" are Kubernetes scheduler event messages.
+    ("PendingResourceExhaustion", "PodPendingUnschedulable.md"),
+    ("Unschedulable", "PodPendingUnschedulable.md"),
+    ("unschedulable", "PodPendingUnschedulable.md"),
+    ("Insufficient cpu", "PodPendingUnschedulable.md"),
+    ("resource requests too", "PodPendingUnschedulable.md"),
+    ("resource exhaustion", "PodPendingUnschedulable.md"),
+    # OOMKilled must be checked before CrashLoopBackOff: OOMKilled always surfaces as
+    # CrashLoopBackOff, so incident summaries commonly contain both terms. Checking OOM
+    # first ensures the more-specific runbook wins.
+    ("OOMKilled", "PodOOMKilled.md"),
+    ("oomkilled", "PodOOMKilled.md"),
+    ("OOM killed", "PodOOMKilled.md"),
+    ("out of memory", "PodOOMKilled.md"),
+    ("memory limit exceeded", "PodOOMKilled.md"),
+    ("memory exhaustion", "PodOOMKilled.md"),
     ("CrashLoopBackOff", "PodCrashLoopBackOff.md"),
     ("crashloopbackoff", "PodCrashLoopBackOff.md"),
     ("crash loop", "PodCrashLoopBackOff.md"),
+    # PVCFull must be checked before generic disk/storage terms to avoid false matches.
+    ("PVCFull", "PVCFull.md"),
+    ("pvc full", "PVCFull.md"),
+    ("pvc-full", "PVCFull.md"),
+    ("pvcfull", "PVCFull.md"),
+    ("disk full", "PVCFull.md"),
+    ("no space left", "PVCFull.md"),
+    ("volume full", "PVCFull.md"),
+    ("storage full", "PVCFull.md"),
+    ("pvc-filler", "PVCFull.md"),
+    ("DiskPressure", "PVCFull.md"),
+    ("disk pressure", "PVCFull.md"),
 ]
 
 

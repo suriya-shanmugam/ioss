@@ -130,6 +130,12 @@ resource "kubernetes_role_v1" "kubernetes_mcp_remediate" {
 
   rule {
     api_groups = [""]
+    resources  = ["pods/exec"]
+    verbs      = ["create"]
+  }
+
+  rule {
+    api_groups = [""]
     resources  = ["configmaps", "services"]
     verbs      = ["get", "list", "watch", "patch", "update"]
   }

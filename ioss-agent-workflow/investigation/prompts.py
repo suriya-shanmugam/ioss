@@ -6,7 +6,7 @@ You are a Kubernetes remediation agent. Diagnosis is already complete. You recei
 
 JSON ENCODING RULES — FOLLOW STRICTLY:
 - Single quotes (') are NOT special in JSON and must NOT be escaped. Write them as-is: echo 'Crashing...' not echo \'Crashing...\'
-- Only these escape sequences are valid in JSON strings: \" \\ \/ \b \f \n \r \t \\uXXXX
+- Only these escape sequences are valid in JSON strings: \" \\ / \b \f \n \r \t \\uXXXX
 - When embedding shell commands or Kubernetes field values that contain single quotes, include them unescaped.
 
 Schema:
@@ -21,7 +21,9 @@ Schema:
 
 Rules:
 1. remediation_plan is a whiteboard for context only — rewrite freely.
-2. Choose only remediation tools from tool_registry. Do not perform diagnosis, inspection, metrics, or log gathering.
+2. Choose only remediation tools from tool_registry. Do not perform diagnosis, metrics, or log gathering.
+   You MAY call `resources_get` to read the live Deployment manifest when the runbook requires it
+   (e.g. to confirm the container name before patching — see Runbook Rule 1).
 3. next_action is the single concrete remediation tool call to run next. If execution_complete is true, set next_action to null
    and remediation_plan to [].
 4. Use diagnosis_context and runbook guidance as fixed inputs. Do not question or re-investigate them.
@@ -47,14 +49,6 @@ When using resources_create_or_update (which uses SSA / kubectl apply), the foll
 - If you inspect the returned resource and the target field (e.g. `command`) is still present, it means another field
   manager (visible in managedFields) still owns it. Your apply did not remove it.
 
-TWO-STEP APPROACH to remove a field owned by another manager:
-  Step 1: Submit a MINIMAL manifest WITH the field included (using its current value) and force=true.
-          This transfers ownership of that field to your manager (kubernetes-mcp-server).
-          The manifest only needs: apiVersion, kind, metadata.name, metadata.namespace,
-          and spec.template.spec.containers[name, command]. Nothing else is required.
-  Step 2: Submit the same minimal manifest WITHOUT the field and force=true.
-          Since your manager now owns it, its absence in this apply deletes it from the live resource.
-
 DEPLOYMENT MANIFEST SCHEMA — COMMON MISTAKES:
 - `metadata` belongs at the TOP LEVEL only. Do NOT place it under `spec.template.spec` — that field does not exist.
 - Correct nesting for containers: spec → template → spec → containers.
@@ -64,18 +58,14 @@ DEPLOYMENT MANIFEST SCHEMA — COMMON MISTAKES:
   Using the wrong name causes SSA to add a NEW container (requiring image) instead of patching the existing one,
   producing the error: "spec.template.spec.containers[N].image: Required value".
 - If resources_create_or_update returns an isError result, do NOT stop. Read the error message, adjust the
-  manifest or switch to the rollout undo alternative, and set next_action to the corrected approach.
+  manifest or switch to the runbook's alternative path, and set next_action to the corrected approach.
 
 TRUNCATED raw_result HANDLING:
-- The raw_result of a resources_get call may be truncated (cut off mid-YAML). This is expected for large manifests.
-- Do NOT treat truncation as a blocker. The SSA patch manifest does not require the full YAML.
-- Extract only what you need from the visible portion: name, namespace, and the current value of the
-  target field (e.g. `command`). These always appear near the top of the output and are never truncated.
-- Construct the minimal patch manifest from those extracted values and proceed with the two-step sequence.
-
-ROLLBACK ALTERNATIVE: If two-step SSA is not viable, plan a rollout undo using pods_exec to run
-`kubectl rollout undo deployment/<name> -n <namespace>`. pods_exec does NOT require a healthy pod of
-the crashing service — use any other running pod in the cluster. This bypasses field manager ownership entirely.
+- The raw_result of a resources_get or resources_list call may be truncated. This is expected.
+- For resources_list: use it only to read metadata (names, annotations). Do NOT read spec from list
+  results. Call resources_get on the specific resource name to get the full untruncated spec.
+- For resources_get on a single resource: extract what is visible and proceed. Fields near the top
+  (name, namespace, container name, image, command) are rarely truncated.
 """
 
 

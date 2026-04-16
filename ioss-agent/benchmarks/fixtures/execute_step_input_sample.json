@@ -1,0 +1,30 @@
+{
+  "status": "executing",
+  "workflow_cycle_count": 0,
+  "diagnosis_context": {
+    "incident_summary": "Benchmark fixture: deployment frontend in online-boutique shows CrashLoopBackOff; restore valid container command.",
+    "scope": {
+      "cluster": null,
+      "namespace": "online-boutique",
+      "service": "frontend",
+      "workload_kind": "Deployment",
+      "workload_name": "frontend"
+    },
+    "hypothesis": {
+      "category": "configuration",
+      "statement": "Container command override or bad image entrypoint causing immediate exit.",
+      "confidence": "medium"
+    },
+    "evidence": [
+      {
+        "source": "kubernetes",
+        "summary": "Pod restart count elevated; benchmark fixture evidence."
+      }
+    ],
+    "candidate_targets": {
+      "deployment_name": "frontend",
+      "pod_names": [],
+      "node_names": []
+    }
+  }
+}

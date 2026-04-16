@@ -4,3 +4,5 @@ dist/
 k8s_outage_orchestrator/.venv/
 __pycache__/
 .DS_Store
+ioss-agent/.venv/
+.vscode/

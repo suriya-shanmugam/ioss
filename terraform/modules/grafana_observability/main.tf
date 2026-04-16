@@ -134,21 +134,13 @@ resource "helm_release" "grafana_k8s_monitoring" {
         enabled = true
         alloy = {
           extraEnv = [
-            { name = "GCLOUD_RW_API_KEY", valueFrom = { secretKeyRef = { name = "alloy-metrics-remote-cfg-grafana-k8s-monitoring", key = "password" } } },
             { name = "CLUSTER_NAME", value = var.cluster_name },
             { name = "NAMESPACE", valueFrom = { fieldRef = { fieldPath = "metadata.namespace" } } },
             { name = "POD_NAME", valueFrom = { fieldRef = { fieldPath = "metadata.name" } } },
-            { name = "GCLOUD_FM_COLLECTOR_ID", value = "grafana-k8s-monitoring-$(CLUSTER_NAME)-$(NAMESPACE)-$(POD_NAME)" }
           ]
         }
         remoteConfig = {
-          enabled = true
-          url     = var.grafana_fleet_management_url
-          auth = {
-            type     = "basic"
-            username = var.grafana_fleet_management_username
-            password = var.grafana_cloud_token
-          }
+          enabled = false
         }
       }
       alloy-singleton = {

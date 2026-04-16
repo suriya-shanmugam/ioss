@@ -1,0 +1,21 @@
+{
+  "receiver": "ioss-webhook",
+  "status": "firing",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "PodImagePullBackOff",
+        "severity": "warning",
+        "namespace": "online-boutique",
+        "deployment": "frontend"
+      },
+      "annotations": {
+        "description": "Container cannot pull image — benchmark fixture aligned with k8s_outage_orchestrator imagepull.yaml",
+        "summary": "ImagePullBackOff / ErrImagePull in online-boutique"
+      },
+      "startsAt": "2026-04-10T12:00:00.000Z",
+      "fingerprint": "bench-e2e-imagepull-fp-001"
+    }
+  ]
+}

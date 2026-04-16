@@ -17,6 +17,15 @@ mcp_servers:
     timeout: 10
     sse_read_timeout: 300
     tools:
+      resources_get:
+        base_criticality: SAFE
+        criticality_note: "Read a single resource; use to inspect current Deployment or ReplicaSet state"
+      resources_list:
+        base_criticality: SAFE
+        criticality_note: "List resources by kind/namespace; use to find previous-revision ReplicaSets for rollback"
+      pods_list_in_namespace:
+        base_criticality: SAFE
+        criticality_note: "Read-only list of pods in a namespace"
       pods_delete:
         base_criticality: MEDIUM
         criticality_note: "Deletes a pod so its controller recreates it"

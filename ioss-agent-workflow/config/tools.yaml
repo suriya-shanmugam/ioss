@@ -1,6 +1,24 @@
 # Allowed remediation MCP tools for the workflow. These names must match
 # discovered tool names from the real Kubernetes MCP server.
 tool_registry:
+  mcp:kubernetes:resources_get:
+    description: Fetch a single Kubernetes resource by kind, name, and namespace. Use to inspect the current state of a Deployment or ReplicaSet (e.g. to read the current revision annotation or verify a fix).
+    base_criticality: SAFE
+    params: ["apiVersion", "kind", "name", "namespace"]
+    criticality_note: "Read-only. Safe to call at any time."
+
+  mcp:kubernetes:resources_list:
+    description: List Kubernetes resources by kind and namespace. Use to find all ReplicaSets belonging to a Deployment so you can identify the previous-revision RS for an API-native rollback.
+    base_criticality: SAFE
+    params: ["apiVersion", "kind", "namespace", "labelSelector"]
+    criticality_note: "Read-only. Safe to call at any time."
+
+  mcp:kubernetes:pods_list_in_namespace:
+    description: List all pods in a namespace.
+    base_criticality: SAFE
+    params: ["namespace"]
+    criticality_note: "Read-only. Safe to call at any time."
+
   mcp:kubernetes:pods_delete:
     description: Delete a single pod so its controller recreates it
     base_criticality: MEDIUM

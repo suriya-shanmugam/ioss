@@ -1,0 +1,21 @@
+{
+  "receiver": "ioss-webhook",
+  "status": "firing",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "PodCrashLoopBackOff",
+        "severity": "warning",
+        "namespace": "online-boutique",
+        "deployment": "frontend"
+      },
+      "annotations": {
+        "description": "Pod repeatedly crashing — benchmark fixture",
+        "summary": "CrashLoopBackOff in online-boutique"
+      },
+      "startsAt": "2026-04-10T12:00:00.000Z",
+      "fingerprint": "bench-e2e-alert-fp-001"
+    }
+  ]
+}

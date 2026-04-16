@@ -26,7 +26,26 @@ def _tool_registry_payload(registry: dict) -> dict[str, dict[str, Any]]:
     }
 
 
-_RAW_RESULT_MAX_CHARS = 2000
+_RAW_RESULT_MAX_CHARS = 6000
+
+
+def _slim_k8s_resource(raw: Any) -> Any:
+    """Strip managedFields from a Kubernetes resource dict.
+
+    managedFields alone can exceed 2000 chars and pushes the container spec
+    (where `command` lives) past the truncation cutoff. Removing it keeps the
+    spec and status fully visible while discarding data the planner never needs.
+    status is intentionally kept — replica counts and conditions are legitimately
+    useful for future runbook verification steps.
+    """
+    if not isinstance(raw, dict):
+        return raw
+    slimmed = dict(raw)
+    if "metadata" in slimmed and isinstance(slimmed["metadata"], dict):
+        slimmed["metadata"] = {
+            k: v for k, v in slimmed["metadata"].items() if k != "managedFields"
+        }
+    return slimmed
 
 
 def _truncate_last_execution(last_execution: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -35,7 +54,8 @@ def _truncate_last_execution(last_execution: dict[str, Any] | None) -> dict[str,
     raw = last_execution.get("raw_result")
     if raw is None:
         return last_execution
-    raw_str = json.dumps(raw, default=str) if not isinstance(raw, str) else raw
+    raw_val = _slim_k8s_resource(raw) if isinstance(raw, dict) else raw
+    raw_str = json.dumps(raw_val, default=str) if not isinstance(raw_val, str) else raw_val
     if len(raw_str) > _RAW_RESULT_MAX_CHARS:
         raw_str = raw_str[:_RAW_RESULT_MAX_CHARS] + "... [truncated]"
     return {**last_execution, "raw_result": raw_str}

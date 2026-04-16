@@ -49,6 +49,7 @@ async def test_patch_deployment_uses_strategic_merge_patch():
         "online-boutique",
         body=patch,
         _content_type="application/strategic-merge-patch+json",
+        field_manager="outage-orchestrator",
     )
 
 

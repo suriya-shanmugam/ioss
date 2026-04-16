@@ -31,7 +31,19 @@ from langfuse_tracing import build_langchain_callbacks, start_observation
 from logger import api_logger
 from retryability import NonRetryableWorkflowError, is_retryable_error
 
-_WORKFLOW_DIR = Path(__file__).resolve().parent / "ioss-agent-workflow"
+
+def _workflow_package_dir() -> Path:
+    here = Path(__file__).resolve().parent
+    nested = here / "ioss-agent-workflow"
+    sibling = here.parent / "ioss-agent-workflow"
+    if (nested / "runner.py").is_file():
+        return nested
+    if (sibling / "runner.py").is_file():
+        return sibling
+    return nested
+
+
+_WORKFLOW_DIR = _workflow_package_dir()
 
 
 def _run_remediation_workflow(*, diagnosis_context: dict[str, object]) -> dict[str, object]:

@@ -1,4 +1,5 @@
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -12,27 +13,24 @@ from models import ScenarioDef, SimulationResult, SimulationStatus
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="K8s Outage Orchestrator")
-
-# Global engine instance
 engine = ScenarioEngine()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    logger.info("Starting up K8s Outage Orchestrator")
+    await engine.initialize()
+    yield
+    logger.info("Shutting down K8s Outage Orchestrator")
+    await engine.shutdown()
+
+
+app = FastAPI(title="K8s Outage Orchestrator", lifespan=lifespan)
 
 
 @app.exception_handler(OrchestratorError)
 async def handle_orchestrator_error(request: Request, exc: OrchestratorError):
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
-
-
-@app.on_event("startup")
-async def startup_event():
-    logger.info("Starting up K8s Outage Orchestrator")
-    await engine.initialize()
-
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    logger.info("Shutting down K8s Outage Orchestrator")
-    await engine.shutdown()
 
 
 @app.post("/api/v1/simulations", response_model=SimulationResult)

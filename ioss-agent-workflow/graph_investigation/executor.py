@@ -43,6 +43,14 @@ def run_dispatch(tool: str, args: dict) -> dict:
         return dispatch_tool(tool, args)
 
 
+def _has_attempted_patch(ledger: ExecutionLedger) -> bool:
+    """Return True if resources_create_or_update has been called at least once."""
+    return any(
+        e.tool == "mcp:kubernetes:resources_create_or_update"
+        for e in ledger.entries
+    )
+
+
 def execute_next_invocation(
     *,
     unique_id: str,
@@ -57,12 +65,40 @@ def execute_next_invocation(
     work_args = dict(args)
     if tool == LEDGER_FETCH_TOOL:
         return run_ledger_fetch(ledger, work_args), work_args
+
+    # For OOMKilled-style faults the runbook mandates SSA patches before exec fallback.
+    # Enforce this ordering: pods_exec is only permitted after at least one
+    # resources_create_or_update has been attempted. This prevents the agent from
+    # skipping the primary SSA path and jumping straight to the exec fallback.
+    if tool == "mcp:kubernetes:pods_exec" and not _has_attempted_patch(ledger):
+        return {
+            "isError": True,
+            "error": (
+                "pods_exec is not permitted as the first remediation action. "
+                "You must first attempt the SSA remediation path using "
+                "mcp:kubernetes:resources_create_or_update to patch the Deployment. "
+                "Only fall back to pods_exec if the SSA approach is fully exhausted."
+            ),
+            "tool": tool,
+            "params": work_args,
+        }, work_args
+
     validation = validate_kubernetes_tool_call(
         tool,
         work_args,
         execution_policy_from_state(state or {}),
     )
     if not validation.allowed:
+        if validation.correctable:
+            # Correctable usage errors (e.g. wrong argument type) are surfaced as
+            # retryable tool errors so the planner can fix and retry. They must NOT
+            # terminate the session the way security-sensitive blocks do.
+            return {
+                "isError": True,
+                "error": validation.reason,
+                "tool": tool,
+                "params": work_args,
+            }, work_args
         return {
             "blocked_by_policy": True,
             "reason": validation.reason,

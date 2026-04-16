@@ -83,8 +83,8 @@ def load_config() -> AppConfig:
         raise EnvironmentError(
             "Both GRAFANA_MCP_URL and KUBERNETES_MCP_URL are required (Grafana MCP for Loki/Prometheus tools; "
             "Kubernetes MCP for cluster tools). Example:\n"
-            "  export GRAFANA_MCP_URL='http://my-release-grafana-mcp.default.svc.cluster.local:8000/sse'\n"
-            "  export KUBERNETES_MCP_URL='http://kubernetes-mcp-server.default.svc.cluster.local:8080/sse'"
+            "  export GRAFANA_MCP_URL='http://my-release-grafana-mcp.mcp.svc.cluster.local:8000/sse'\n"
+            "  export KUBERNETES_MCP_URL='http://kubernetes-mcp-server.mcp.svc.cluster.local:8080/sse'"
         )
 
     grafana_config = GrafanaConfig(
