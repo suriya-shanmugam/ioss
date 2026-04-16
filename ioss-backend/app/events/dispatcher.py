@@ -66,7 +66,7 @@ class IncidentEventDispatcher:
         return self._get_earliest_stream_id(config=self._config)
 
     def replay_from(self, stream_id: str, *, count: int = DEFAULT_BATCH_SIZE) -> list[StreamEvent]:
-        return self._read_events(stream_id, block_ms=0, count=count, config=self._config)
+        return self._read_events(stream_id, block_ms=None, count=count, config=self._config)
 
     def poll_once(
         self,

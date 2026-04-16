@@ -78,7 +78,7 @@ def test_replay_from_delegates_to_reader():
 
     read_events.assert_called_once_with(
         "1744399999999-0",
-        block_ms=0,
+        block_ms=None,
         count=25,
         config=dispatcher._config,
     )
