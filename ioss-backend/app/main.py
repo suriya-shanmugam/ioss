@@ -1,3 +1,4 @@
+import os
 from contextlib import asynccontextmanager
 
 import uvicorn
@@ -14,6 +15,13 @@ from app.tracing import setup_tracing
 from app.workers.incident_event_logger import log_stream_event
 
 configure_logging()
+
+
+def _env_flag(name: str, default: bool) -> bool:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.lower() in {"1", "true", "yes", "on"}
 
 
 def start_incident_event_dispatcher() -> None:
@@ -85,4 +93,10 @@ def health_check():
 
 
 if __name__ == "__main__":
-    uvicorn.run("app.main:app", host=settings.HOST, port=settings.PORT, reload=True)
+    uvicorn.run(
+        "app.main:app",
+        host=settings.HOST,
+        port=settings.PORT,
+        reload=_env_flag("UVICORN_RELOAD", False),
+        workers=int(os.getenv("UVICORN_WORKERS", "2")),
+    )

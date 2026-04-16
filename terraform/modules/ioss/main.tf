@@ -1059,6 +1059,14 @@ resource "kubernetes_deployment" "backend" {
             value = "9005"
           }
           env {
+            name  = "UVICORN_WORKERS"
+            value = "2"
+          }
+          env {
+            name  = "UVICORN_RELOAD"
+            value = "false"
+          }
+          env {
             name  = "ROOT_PATH"
             value = "/api"
           }
