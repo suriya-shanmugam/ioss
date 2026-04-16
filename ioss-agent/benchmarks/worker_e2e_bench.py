@@ -34,8 +34,7 @@ if str(_AGENT_ROOT) not in sys.path:
     sys.path.insert(0, str(_AGENT_ROOT))
 
 import bootstrap  # noqa: F401, E402
-
-from ioss_common.workflow import (
+from ioss_common.workflow import (  # noqa: E402
     AgentResultStatus,
     AgentWorkMessage,
     AnalyzeAgentResultMessage,
@@ -466,7 +465,10 @@ def _preflight_worker_env() -> None:
             file=sys.stderr,
         )
 
-    if not (os.getenv("GOOGLE_API_KEY") or "").strip() and not (os.getenv("GEMINI_API_KEY") or "").strip():
+    if (
+        not (os.getenv("GOOGLE_API_KEY") or "").strip()
+        and not (os.getenv("GEMINI_API_KEY") or "").strip()
+    ):
         print(
             "GOOGLE_API_KEY or GEMINI_API_KEY must be set (ChatGoogleGenerativeAI / Gemini Developer API).\n"
             "Terraform google_api_key is for deployed agents only — export the same key locally, e.g.\n"

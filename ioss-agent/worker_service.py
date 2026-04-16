@@ -30,6 +30,7 @@ from ioss_common.workflow import (
 from logger import api_logger
 from retryability import NonRetryableWorkflowError, is_retryable_error
 
+
 def _workflow_package_dir() -> Path:
     here = Path(__file__).resolve().parent
     nested = here / "ioss-agent-workflow"
