@@ -8,6 +8,9 @@ by_alertname:
   PodImagePullBackOff: PodImagePullBackOff.md
   PodOOMKilled: PodOOMKilled.md
   PodPendingUnschedulable: PodPendingUnschedulable.md
+  PVCFull: PVCFull.md
+  PvcFull: PVCFull.md
+  DiskPressure: PVCFull.md
 
 # Secondary key: diagnosis_context.hypothesis.category (freeform LLM text).
 # Used when alertname is not available (e.g. execute-phase remediation workflow).
@@ -34,5 +37,13 @@ by_hypothesis_category:
   pending_resource_exhaustion: PodPendingUnschedulable.md
   resource_requests: PodPendingUnschedulable.md
   insufficient_resources: PodPendingUnschedulable.md
+  # PVCFull — disk volume filled to capacity by injected pvc-filler sidecar
+  pvc_full: PVCFull.md
+  pvcfull: PVCFull.md
+  disk_full: PVCFull.md
+  disk_pressure: PVCFull.md
+  no_space_left: PVCFull.md
+  volume_full: PVCFull.md
+  storage_full: PVCFull.md
 
 default: default.md

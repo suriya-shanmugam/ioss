@@ -57,6 +57,18 @@ _INCIDENT_KEYWORDS: list[tuple[str, str]] = [
     ("CrashLoopBackOff", "PodCrashLoopBackOff.md"),
     ("crashloopbackoff", "PodCrashLoopBackOff.md"),
     ("crash loop", "PodCrashLoopBackOff.md"),
+    # PVCFull must be checked before generic disk/storage terms to avoid false matches.
+    ("PVCFull", "PVCFull.md"),
+    ("pvc full", "PVCFull.md"),
+    ("pvc-full", "PVCFull.md"),
+    ("pvcfull", "PVCFull.md"),
+    ("disk full", "PVCFull.md"),
+    ("no space left", "PVCFull.md"),
+    ("volume full", "PVCFull.md"),
+    ("storage full", "PVCFull.md"),
+    ("pvc-filler", "PVCFull.md"),
+    ("DiskPressure", "PVCFull.md"),
+    ("disk pressure", "PVCFull.md"),
 ]
 
 
