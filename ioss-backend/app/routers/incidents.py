@@ -1,5 +1,5 @@
-import queue
-from collections.abc import Iterator
+import asyncio
+from collections.abc import AsyncIterator
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -21,11 +21,11 @@ router = APIRouter(prefix="/incidents", tags=["Incidents"])
 tracer = trace.get_tracer(__name__)
 
 
-def _stream_events(
+async def _stream_events(
     request: Request,
     *,
     last_event_id: str | None,
-) -> Iterator[str]:
+) -> AsyncIterator[str]:
     dispatcher = getattr(request.app.state, "incident_event_dispatcher", None)
     sse_manager = getattr(request.app.state, "incident_event_sse_manager", None)
     if dispatcher is None or sse_manager is None:
@@ -55,10 +55,21 @@ def _stream_events(
             if client.closed.is_set() and client.queue.empty():
                 break
 
+            if await request.is_disconnected():
+                break
+
             try:
-                stream_event = client.queue.get(timeout=settings.SSE_HEARTBEAT_SECONDS)
-            except queue.Empty:
+                stream_event = await asyncio.wait_for(
+                    client.queue.get(),
+                    timeout=settings.SSE_HEARTBEAT_SECONDS,
+                )
+            except TimeoutError:
                 yield sse_manager.format_heartbeat()
+                continue
+
+            if stream_event is None:
+                if client.closed.is_set() and client.queue.empty():
+                    break
                 continue
 
             yield sse_manager.format_stream_event(stream_event)
@@ -92,7 +103,7 @@ def list_incident_records(
 
 
 @router.get("/events")
-def stream_incident_events(
+async def stream_incident_events(
     request: Request,
     current_user: AuthenticatedUser = Depends(get_current_user),
     last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),

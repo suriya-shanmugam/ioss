@@ -1,11 +1,11 @@
+import asyncio
+
 from app.config import settings
 from app.events.models import IncidentEvent, IncidentEventType, StreamEvent
 from app.events.sse_manager import SSEConnectionManager
 
 
 def test_broadcast_stream_event_enqueues_to_connected_clients():
-    manager = SSEConnectionManager(config=settings)
-    client_id, client = manager.add_client()
     stream_event = StreamEvent(
         stream_id="1744400000000-0",
         event=IncidentEvent(
@@ -16,10 +16,17 @@ def test_broadcast_stream_event_enqueues_to_connected_clients():
         ),
     )
 
-    manager.broadcast_stream_event(stream_event)
+    async def run_test():
+        manager = SSEConnectionManager(config=settings)
+        client_id, client = manager.add_client()
 
-    assert client.queue.get_nowait() == stream_event
-    manager.remove_client(client_id)
+        manager.broadcast_stream_event(stream_event)
+        await asyncio.sleep(0)
+
+        assert client.queue.get_nowait() == stream_event
+        manager.remove_client(client_id)
+
+    asyncio.run(run_test())
 
 
 def test_format_stream_event_includes_id_event_and_data():
