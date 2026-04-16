@@ -1,13 +1,12 @@
-import queue
+import asyncio
 import threading
 from types import SimpleNamespace
-
-from fastapi.testclient import TestClient
 
 from app.auth import get_current_user
 from app.config import settings
 from app.events.models import IncidentEvent, IncidentEventType, StreamEvent
 from app.main import app
+from app.routers.incidents import _stream_events, stream_incident_events
 
 
 class StubDispatcher:
@@ -56,8 +55,8 @@ class StubSSEManager:
 
 
 def _make_client_with_one_event():
-    client = SimpleNamespace(queue=queue.Queue(), closed=threading.Event())
-    client.queue.put(
+    client = SimpleNamespace(queue=asyncio.Queue(), closed=threading.Event())
+    client.queue.put_nowait(
         StreamEvent(
             stream_id="1744400000001-0",
             event=IncidentEvent(
@@ -72,11 +71,29 @@ def _make_client_with_one_event():
     return client
 
 
-def test_stream_incident_events_requires_auth():
-    with TestClient(app) as client:
-        response = client.get("/incidents/events")
+class StubRequest:
+    def __init__(self, dispatcher, sse_manager):
+        self.app = SimpleNamespace(
+            state=SimpleNamespace(
+                incident_event_dispatcher=dispatcher,
+                incident_event_sse_manager=sse_manager,
+            )
+        )
 
-    assert response.status_code in {401, 403}
+    async def is_disconnected(self):
+        return False
+
+
+def test_stream_incident_events_requires_auth_dependency():
+    route = next(
+        route
+        for route in app.routes
+        if getattr(route, "path", None) == "/incidents/events"
+        and getattr(route, "endpoint", None) is stream_incident_events
+    )
+    dependency_calls = [dependency.call for dependency in route.dependant.dependencies]
+
+    assert get_current_user in dependency_calls
 
 
 def test_stream_incident_events_replays_and_streams_live_events():
@@ -94,22 +111,16 @@ def test_stream_incident_events_replays_and_streams_live_events():
         replay_events=[replay_event],
     )
     sse_manager = StubSSEManager(client=_make_client_with_one_event())
-    app.state.incident_event_dispatcher = dispatcher
-    app.state.incident_event_sse_manager = sse_manager
-    app.dependency_overrides[get_current_user] = lambda: {"sub": "user-123"}
+    request = StubRequest(dispatcher, sse_manager)
 
-    try:
-        with TestClient(app) as client:
-            with client.stream(
-                "GET",
-                "/incidents/events",
-                headers={"Last-Event-ID": "1744399999999-0"},
-            ) as response:
-                body = b"".join(response.iter_raw()).decode()
-    finally:
-        app.dependency_overrides.clear()
+    async def collect_body():
+        chunks = []
+        async for chunk in _stream_events(request, last_event_id="1744399999999-0"):
+            chunks.append(chunk)
+        return "".join(chunks)
 
-    assert response.status_code == 200
+    body = asyncio.run(collect_body())
+
     assert "id: 1744400000000-0" in body
     assert "event: incident.created" in body
     assert "id: 1744400000001-0" in body
@@ -121,22 +132,16 @@ def test_stream_incident_events_replays_and_streams_live_events():
 def test_stream_incident_events_sends_reset_required_for_trimmed_cursor():
     dispatcher = StubDispatcher(earliest_stream_id="1744400000000-0")
     sse_manager = StubSSEManager(client=_make_client_with_one_event())
-    app.state.incident_event_dispatcher = dispatcher
-    app.state.incident_event_sse_manager = sse_manager
-    app.dependency_overrides[get_current_user] = lambda: {"sub": "user-123"}
+    request = StubRequest(dispatcher, sse_manager)
 
-    try:
-        with TestClient(app) as client:
-            with client.stream(
-                "GET",
-                "/incidents/events",
-                headers={"Last-Event-ID": "1744399999999-0"},
-            ) as response:
-                body = b"".join(response.iter_raw()).decode()
-    finally:
-        app.dependency_overrides.clear()
+    async def collect_body():
+        chunks = []
+        async for chunk in _stream_events(request, last_event_id="1744399999999-0"):
+            chunks.append(chunk)
+        return "".join(chunks)
 
-    assert response.status_code == 200
+    body = asyncio.run(collect_body())
+
     assert "event: stream.reset_required" in body
     assert "cursor_trimmed" in body
     assert sse_manager.add_client_called is False

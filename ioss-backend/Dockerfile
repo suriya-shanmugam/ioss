@@ -30,11 +30,13 @@ ENV PATH="/opt/venv/bin:$PATH"
 # Copy application code
 COPY ioss-backend/app/ ./app/
 COPY ioss-backend/run.py .
+COPY ioss-backend/start.sh .
 COPY ioss-common/ioss_common/ ./ioss_common/
 
 # Create non-root user for security
 RUN useradd --create-home --shell /bin/bash appuser && \
-    chown -R appuser:appuser /app
+    chown -R appuser:appuser /app && \
+    chmod +x /app/start.sh
 USER appuser
 
 # Environment variables (can be overridden at runtime)
@@ -61,4 +63,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/')" || exit 1
 
 # Run the application
-CMD ["python", "run.py"]
+CMD ["/app/start.sh"]

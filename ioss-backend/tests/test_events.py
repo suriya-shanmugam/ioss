@@ -76,10 +76,30 @@ def test_read_events_parses_stream_entries(monkeypatch):
 
     client.xread.assert_called_once_with(
         {"incident-events": "1744399999999-0"},
-        block=0,
         count=100,
     )
     assert len(events) == 1
     assert events[0].stream_id == "1744400000000-0"
     assert events[0].event.event_type == IncidentEventType.INCIDENT_UPDATED
     assert events[0].event.incident_id == "inc-123"
+
+
+def test_read_events_passes_block_when_requested(monkeypatch):
+    client = Mock()
+    client.xread.return_value = []
+    monkeypatch.setattr("app.events.subscriber.get_redis_client", Mock(return_value=client))
+
+    read_events(
+        "1744399999999-0",
+        block_ms=1000,
+        count=25,
+        config=SimpleNamespace(
+            REDIS_STREAM_INCIDENT_EVENTS="incident-events",
+        ),
+    )
+
+    client.xread.assert_called_once_with(
+        {"incident-events": "1744399999999-0"},
+        block=1000,
+        count=25,
+    )

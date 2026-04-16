@@ -33,6 +33,8 @@ class Settings:
     HOST: str = os.getenv("HOST", "0.0.0.0")
     PORT: int = int(os.getenv("PORT", "8000"))
     ROOT_PATH: str = os.getenv("ROOT_PATH", "")  # For ingress prefix (e.g., "/api")
+    LOG_HEALTH_CHECKS: bool = os.getenv("LOG_HEALTH_CHECKS", "false").lower() == "true"
+    SLOW_REQUEST_LOG_THRESHOLD_MS: int = int(os.getenv("SLOW_REQUEST_LOG_THRESHOLD_MS", "1000"))
 
     # CORS Settings
     CORS_ORIGINS: List[str] = os.getenv(

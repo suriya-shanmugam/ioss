@@ -8,17 +8,20 @@ from app.events.redis_client import get_redis_client
 def read_events(
     from_id: str,
     *,
-    block_ms: int = 0,
+    block_ms: int | None = None,
     count: int = 100,
     config=settings,
 ) -> list[StreamEvent]:
     client = get_redis_client()
+    xread_kwargs = {"count": count}
+    if block_ms is not None:
+        xread_kwargs["block"] = block_ms
+
     entries = cast(
         list[tuple[str, list[tuple[str, dict[str, str]]]]],
         client.xread(
             {config.REDIS_STREAM_INCIDENT_EVENTS: from_id},
-            block=block_ms,
-            count=count,
+            **xread_kwargs,
         ),
     )
     return [
