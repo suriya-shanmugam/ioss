@@ -1067,6 +1067,14 @@ resource "kubernetes_deployment" "backend" {
             value = "false"
           }
           env {
+            name  = "LOG_HEALTH_CHECKS"
+            value = "true"
+          }
+          env {
+            name  = "SLOW_REQUEST_LOG_THRESHOLD_MS"
+            value = "250"
+          }
+          env {
             name  = "ROOT_PATH"
             value = "/api"
           }
