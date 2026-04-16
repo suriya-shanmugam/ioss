@@ -171,11 +171,9 @@ resource "aws_cognito_user_pool_domain" "ioss" {
 
 # 1. Create the DynamoDB Table
 resource "aws_dynamodb_table" "incidents" {
-  name           = "Incidents"
-  billing_mode   = "PROVISIONED" # Matching your units of 5
-  read_capacity  = 5
-  write_capacity = 5
-  hash_key       = "incident_id"
+  name         = "Incidents"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "incident_id"
 
   # 1. Main Table Attributes
   attribute {
@@ -196,8 +194,6 @@ resource "aws_dynamodb_table" "incidents" {
   # 2. Global Secondary Index (StatusIndex)
   global_secondary_index {
     name            = "StatusIndex"
-    write_capacity  = 5
-    read_capacity   = 5
     projection_type = "ALL"
 
     key_schema {
@@ -218,11 +214,9 @@ resource "aws_dynamodb_table" "incidents" {
 }
 
 resource "aws_dynamodb_table" "users" {
-  name           = "Users"
-  billing_mode   = "PROVISIONED"
-  read_capacity  = 5
-  write_capacity = 5
-  hash_key       = "user_id"
+  name         = "Users"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "user_id"
 
   attribute {
     name = "user_id"
@@ -236,11 +230,9 @@ resource "aws_dynamodb_table" "users" {
 }
 
 resource "aws_dynamodb_table" "teams" {
-  name           = "Teams"
-  billing_mode   = "PROVISIONED"
-  read_capacity  = 5
-  write_capacity = 5
-  hash_key       = "team_id"
+  name         = "Teams"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "team_id"
 
   attribute {
     name = "team_id"
@@ -254,12 +246,10 @@ resource "aws_dynamodb_table" "teams" {
 }
 
 resource "aws_dynamodb_table" "team_memberships" {
-  name           = "TeamMemberships"
-  billing_mode   = "PROVISIONED"
-  read_capacity  = 5
-  write_capacity = 5
-  hash_key       = "team_id"
-  range_key      = "user_id"
+  name         = "TeamMemberships"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "team_id"
+  range_key    = "user_id"
 
   attribute {
     name = "team_id"
@@ -278,11 +268,9 @@ resource "aws_dynamodb_table" "team_memberships" {
 }
 
 resource "aws_dynamodb_table" "grafana_alert_catalog" {
-  name           = "GrafanaAlertCatalog"
-  billing_mode   = "PROVISIONED"
-  read_capacity  = 5
-  write_capacity = 5
-  hash_key       = "alert_key"
+  name         = "GrafanaAlertCatalog"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "alert_key"
 
   attribute {
     name = "alert_key"
@@ -296,12 +284,10 @@ resource "aws_dynamodb_table" "grafana_alert_catalog" {
 }
 
 resource "aws_dynamodb_table" "alert_ownerships" {
-  name           = "AlertOwnerships"
-  billing_mode   = "PROVISIONED"
-  read_capacity  = 5
-  write_capacity = 5
-  hash_key       = "alert_key"
-  range_key      = "team_id"
+  name         = "AlertOwnerships"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "alert_key"
+  range_key    = "team_id"
 
   attribute {
     name = "alert_key"
@@ -320,11 +306,9 @@ resource "aws_dynamodb_table" "alert_ownerships" {
 }
 
 resource "aws_dynamodb_table" "incident_steps" {
-  name           = "IncidentSteps"
-  billing_mode   = "PROVISIONED"
-  read_capacity  = 5
-  write_capacity = 5
-  hash_key       = "step_id"
+  name         = "IncidentSteps"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "step_id"
 
   attribute {
     name = "step_id"
@@ -339,8 +323,6 @@ resource "aws_dynamodb_table" "incident_steps" {
   global_secondary_index {
     name            = "IncidentIdIndex"
     projection_type = "ALL"
-    read_capacity   = 5
-    write_capacity  = 5
 
     key_schema {
       attribute_name = "incident_id"
@@ -355,12 +337,10 @@ resource "aws_dynamodb_table" "incident_steps" {
 }
 
 resource "aws_dynamodb_table" "incident_step_attempts" {
-  name           = "IncidentStepAttempts"
-  billing_mode   = "PROVISIONED"
-  read_capacity  = 5
-  write_capacity = 5
-  hash_key       = "step_id"
-  range_key      = "attempt"
+  name         = "IncidentStepAttempts"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "step_id"
+  range_key    = "attempt"
 
   attribute {
     name = "step_id"
@@ -385,8 +365,6 @@ resource "aws_dynamodb_table" "incident_step_attempts" {
   global_secondary_index {
     name            = "IncidentIdIndex"
     projection_type = "ALL"
-    read_capacity   = 5
-    write_capacity  = 5
 
     key_schema {
       attribute_name = "incident_id"
