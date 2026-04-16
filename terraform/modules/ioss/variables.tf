@@ -98,6 +98,7 @@ variable "slack_bot_token" {
   description = "Slack bot token used for incident notifications."
   type        = string
   sensitive   = true
+  default     = ""
 }
 
 variable "email_provider" {
