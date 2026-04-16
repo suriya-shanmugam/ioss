@@ -6,6 +6,7 @@ import json
 
 from execution_policy import execution_policy_from_state
 from investigation.ledger import ExecutionLedger
+from langfuse_tracing import start_observation
 from tool_guardrails import validate_kubernetes_tool_call
 from tools import dispatch_tool
 
@@ -33,8 +34,13 @@ def _normalize_args(tool: str, args: dict) -> dict:
 
 def run_dispatch(tool: str, args: dict) -> dict:
     args = _normalize_args(tool, args)
-    print(f"[remediation] Running {tool}({args})...")
-    return dispatch_tool(tool, args)
+    with start_observation(
+        "ioss.remediation.tool_dispatch",
+        metadata={"tool": tool},
+        input_payload=args,
+    ):
+        print(f"[remediation] Running {tool}({args})...")
+        return dispatch_tool(tool, args)
 
 
 def execute_next_invocation(

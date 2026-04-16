@@ -177,6 +177,8 @@ class BaseAgentResultMessage(BaseModel):
     attempt: int
     dispatch_id: str
     result_status: AgentResultStatus
+    langfuse_trace_id: Optional[str] = None
+    langfuse_trace_url: Optional[str] = None
     worker_id: Optional[str] = None
     error_payload: Optional[AgentResultErrorPayload] = None
     started_at: Optional[str] = None

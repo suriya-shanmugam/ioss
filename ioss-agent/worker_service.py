@@ -27,6 +27,7 @@ from ioss_common.workflow import (
     VerifyAgentResultMessage,
     VerifyResultPayload,
 )
+from langfuse_tracing import build_langchain_callbacks, start_observation
 from logger import api_logger
 from retryability import NonRetryableWorkflowError, is_retryable_error
 
@@ -68,11 +69,15 @@ async def process_work_message(message: AgentWorkMessage):
 async def _process_analyze(
     message: AgentWorkMessage, worker_id: str, started_at: str
 ) -> AnalyzeAgentResultMessage:
-    context = build_context_from_input(message.input_payload, message.status.value)
-    investigation = await run_graph_task(build_analysis_task(context), context)
-    decision_payload = await _structured_decide(
-        AnalyzeResultPayload,
-        f"""You are deciding the next coarse workflow step for an incident investigation.
+    with start_observation(
+        "ioss.agent.analyze",
+        metadata={"incident_id": message.incident_id, "step_id": message.step_id},
+    ):
+        context = build_context_from_input(message.input_payload, message.status.value)
+        investigation = await run_graph_task(build_analysis_task(context), context)
+        decision_payload = await _structured_decide(
+            AnalyzeResultPayload,
+            f"""You are deciding the next coarse workflow step for an incident investigation.
 
 Current stage: analyzing
 
@@ -93,41 +98,45 @@ Rules:
 - If you choose `execute`, populate diagnosis_context with incident_summary, scope, hypothesis, evidence, and candidate_targets.
 - Keep `summary` concise and operator-facing.
 """,
-    )
-    return AnalyzeAgentResultMessage(
-        incident_id=message.incident_id,
-        step_id=message.step_id,
-        status=IncidentStatus.ANALYZING,
-        attempt=message.attempt,
-        dispatch_id=message.dispatch_id,
-        result_status=AgentResultStatus.COMPLETED,
-        worker_id=worker_id,
-        started_at=started_at,
-        finished_at=_now_iso(),
-        result_payload=decision_payload.model_copy(
-            update={
-                "data": {
-                    "insights": investigation["insights"],
-                    **(decision_payload.data or {}),
+        )
+        return AnalyzeAgentResultMessage(
+            incident_id=message.incident_id,
+            step_id=message.step_id,
+            status=IncidentStatus.ANALYZING,
+            attempt=message.attempt,
+            dispatch_id=message.dispatch_id,
+            result_status=AgentResultStatus.COMPLETED,
+            worker_id=worker_id,
+            started_at=started_at,
+            finished_at=_now_iso(),
+            result_payload=decision_payload.model_copy(
+                update={
+                    "data": {
+                        "insights": investigation["insights"],
+                        **(decision_payload.data or {}),
+                    }
                 }
-            }
-        ),
-    )
+            ),
+        )
 
 
 async def _process_execute(
     message: AgentWorkMessage, worker_id: str, started_at: str
 ) -> ExecuteAgentResultMessage:
-    diagnosis_context = get_diagnosis_context(message.input_payload)
-    if not diagnosis_context:
-        raise NonRetryableWorkflowError("execution stage requires diagnosis_context")
+    with start_observation(
+        "ioss.agent.execute",
+        metadata={"incident_id": message.incident_id, "step_id": message.step_id},
+    ):
+        diagnosis_context = get_diagnosis_context(message.input_payload)
+        if not diagnosis_context:
+            raise NonRetryableWorkflowError("execution stage requires diagnosis_context")
 
-    typed_diagnosis_context = DiagnosisContextPayload.model_validate(diagnosis_context)
-    dc = typed_diagnosis_context.model_dump(mode="json", exclude_none=True)
-    execution = await asyncio.to_thread(_run_remediation_workflow, diagnosis_context=dc)
-    decision_payload = await _structured_decide(
-        ExecuteResultPayload,
-        f"""You are evaluating the result of a remediation execution stage driven by the remediation workflow.
+        typed_diagnosis_context = DiagnosisContextPayload.model_validate(diagnosis_context)
+        dc = typed_diagnosis_context.model_dump(mode="json", exclude_none=True)
+        execution = await asyncio.to_thread(_run_remediation_workflow, diagnosis_context=dc)
+        decision_payload = await _structured_decide(
+            ExecuteResultPayload,
+            f"""You are evaluating the result of a remediation execution stage driven by the remediation workflow.
 
 Diagnosis context:
 ```json
@@ -151,42 +160,46 @@ Rules:
 - Choose `verify` if the workflow attempted one or more remediation actions and automation should move to verification.
 - Choose `escalate` if no safe remediation action was executed or the workflow ended in a blocked/unsafe state.
 """,
-    )
-    return ExecuteAgentResultMessage(
-        incident_id=message.incident_id,
-        step_id=message.step_id,
-        status=IncidentStatus.EXECUTING,
-        attempt=message.attempt,
-        dispatch_id=message.dispatch_id,
-        result_status=AgentResultStatus.COMPLETED,
-        worker_id=worker_id,
-        started_at=started_at,
-        finished_at=_now_iso(),
-        result_payload=decision_payload.model_copy(
-            update={
-                "data": {
-                    "workflow_report": execution["final_report"],
-                    "execution_ledger": execution["execution_ledger"],
-                    "executed_actions": execution["executed_actions"],
-                    "session_stuck_reason": execution["session_stuck_reason"],
-                    "diagnosis_context": typed_diagnosis_context.model_dump(
-                        mode="json", exclude_none=True
-                    ),
-                    **(decision_payload.data or {}),
+        )
+        return ExecuteAgentResultMessage(
+            incident_id=message.incident_id,
+            step_id=message.step_id,
+            status=IncidentStatus.EXECUTING,
+            attempt=message.attempt,
+            dispatch_id=message.dispatch_id,
+            result_status=AgentResultStatus.COMPLETED,
+            worker_id=worker_id,
+            started_at=started_at,
+            finished_at=_now_iso(),
+            result_payload=decision_payload.model_copy(
+                update={
+                    "data": {
+                        "workflow_report": execution["final_report"],
+                        "execution_ledger": execution["execution_ledger"],
+                        "executed_actions": execution["executed_actions"],
+                        "session_stuck_reason": execution["session_stuck_reason"],
+                        "diagnosis_context": typed_diagnosis_context.model_dump(
+                            mode="json", exclude_none=True
+                        ),
+                        **(decision_payload.data or {}),
+                    }
                 }
-            }
-        ),
-    )
+            ),
+        )
 
 
 async def _process_verify(
     message: AgentWorkMessage, worker_id: str, started_at: str
 ) -> VerifyAgentResultMessage:
-    context = build_context_from_input(message.input_payload, message.status.value)
-    verification = await run_graph_task(build_verification_task(context), context)
-    decision_payload = await _structured_decide(
-        VerifyResultPayload,
-        f"""You are deciding the next coarse workflow step after verification.
+    with start_observation(
+        "ioss.agent.verify",
+        metadata={"incident_id": message.incident_id, "step_id": message.step_id},
+    ):
+        context = build_context_from_input(message.input_payload, message.status.value)
+        verification = await run_graph_task(build_verification_task(context), context)
+        decision_payload = await _structured_decide(
+            VerifyResultPayload,
+            f"""You are deciding the next coarse workflow step after verification.
 
 Verification summary:
 {verification["resolution_summary"]}
@@ -201,31 +214,36 @@ Rules:
 - Choose `reanalyze` if the issue persists but another investigation loop could help.
 - Choose `escalate` if automation should stop because the path is unclear or unsafe.
 """,
-    )
-    return VerifyAgentResultMessage(
-        incident_id=message.incident_id,
-        step_id=message.step_id,
-        status=IncidentStatus.VERIFYING,
-        attempt=message.attempt,
-        dispatch_id=message.dispatch_id,
-        result_status=AgentResultStatus.COMPLETED,
-        worker_id=worker_id,
-        started_at=started_at,
-        finished_at=_now_iso(),
-        result_payload=decision_payload.model_copy(
-            update={
-                "data": {
-                    "insights": verification["insights"],
-                    **(decision_payload.data or {}),
+        )
+        return VerifyAgentResultMessage(
+            incident_id=message.incident_id,
+            step_id=message.step_id,
+            status=IncidentStatus.VERIFYING,
+            attempt=message.attempt,
+            dispatch_id=message.dispatch_id,
+            result_status=AgentResultStatus.COMPLETED,
+            worker_id=worker_id,
+            started_at=started_at,
+            finished_at=_now_iso(),
+            result_payload=decision_payload.model_copy(
+                update={
+                    "data": {
+                        "insights": verification["insights"],
+                        **(decision_payload.data or {}),
+                    }
                 }
-            }
-        ),
-    )
+            ),
+        )
 
 
 async def _structured_decide(model_cls, prompt: str):
     llm = get_supervisor_llm().with_structured_output(model_cls)
-    return await llm.ainvoke(prompt)
+    callbacks = build_langchain_callbacks()
+    config = {"callbacks": callbacks, "run_name": "ioss.agent.decision"} if callbacks else None
+    with start_observation("ioss.agent.decision", as_type="agent", input_payload=prompt):
+        if config is None:
+            return await llm.ainvoke(prompt)
+        return await llm.ainvoke(prompt, config=config)
 
 
 def build_failed_result(

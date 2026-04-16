@@ -108,3 +108,29 @@ variable "otlp_endpoint" {
   type        = string
   default     = ""
 }
+
+variable "langfuse_public_key" {
+  description = "Langfuse public key for attempt tracing."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "langfuse_secret_key" {
+  description = "Langfuse secret key for attempt tracing."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "langfuse_base_url" {
+  description = "Langfuse base URL."
+  type        = string
+  default     = ""
+}
+
+variable "langfuse_project_id" {
+  description = "Optional Langfuse project id used for diagnostics and UI links."
+  type        = string
+  default     = ""
+}

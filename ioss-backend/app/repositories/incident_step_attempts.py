@@ -39,6 +39,8 @@ def build_incident_step_attempt_item(
     result_payload: StepResultPayload | dict[str, Any] | None = None,
     error_payload: AgentResultErrorPayload | dict[str, Any] | None = None,
     worker_id: str | None = None,
+    langfuse_trace_id: str | None = None,
+    langfuse_trace_url: str | None = None,
     claimed_until: str | None = None,
     started_at: str | None = None,
     finished_at: str | None = None,
@@ -64,6 +66,8 @@ def build_incident_step_attempt_item(
         "result_payload": _serialize_payload(result_payload),
         "error_payload": _serialize_payload(error_payload),
         "worker_id": worker_id,
+        "langfuse_trace_id": langfuse_trace_id,
+        "langfuse_trace_url": langfuse_trace_url,
         "claimed_until": claimed_until,
         "started_at": started_at,
         "finished_at": finished_at,
@@ -85,6 +89,8 @@ def create_incident_step_attempt(
     result_payload: StepResultPayload | dict[str, Any] | None = None,
     error_payload: AgentResultErrorPayload | dict[str, Any] | None = None,
     worker_id: str | None = None,
+    langfuse_trace_id: str | None = None,
+    langfuse_trace_url: str | None = None,
     claimed_until: str | None = None,
     started_at: str | None = None,
     finished_at: str | None = None,
@@ -101,6 +107,8 @@ def create_incident_step_attempt(
         result_payload=result_payload,
         error_payload=error_payload,
         worker_id=worker_id,
+        langfuse_trace_id=langfuse_trace_id,
+        langfuse_trace_url=langfuse_trace_url,
         claimed_until=claimed_until,
         started_at=started_at,
         finished_at=finished_at,
@@ -150,6 +158,8 @@ def update_incident_step_attempt(
     result_payload: StepResultPayload | dict[str, Any] | None = None,
     error_payload: AgentResultErrorPayload | dict[str, Any] | None = None,
     worker_id: str | None = None,
+    langfuse_trace_id: str | None = None,
+    langfuse_trace_url: str | None = None,
     claimed_until: str | None = None,
     started_at: str | None = None,
     finished_at: str | None = None,
@@ -180,6 +190,14 @@ def update_incident_step_attempt(
     if worker_id is not None:
         updates.append("worker_id = :worker_id")
         values[":worker_id"] = worker_id
+
+    if langfuse_trace_id is not None:
+        updates.append("langfuse_trace_id = :langfuse_trace_id")
+        values[":langfuse_trace_id"] = langfuse_trace_id
+
+    if langfuse_trace_url is not None:
+        updates.append("langfuse_trace_url = :langfuse_trace_url")
+        values[":langfuse_trace_url"] = langfuse_trace_url
 
     if claimed_until is not None:
         updates.append("claimed_until = :claimed_until")

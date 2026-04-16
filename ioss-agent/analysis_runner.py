@@ -11,6 +11,7 @@ from ioss_common.workflow import (
     VerifyStepInput,
 )
 from langchain_core.messages import AIMessage, HumanMessage
+from langfuse_tracing import build_langchain_callbacks, start_observation
 from nodes import stringify_ai_content
 from pydantic import BaseModel
 
@@ -18,6 +19,15 @@ from app import connect_to_mcp
 from models import AnalysisContext
 
 _mcp_tools = None
+
+
+def _trace_alert_name(context: AnalysisContext) -> str | None:
+    return (
+        context.extracted_labels.get("alertname")
+        or context.extracted_labels.get("summary")
+        or context.raw_alert.get("alertname")
+        or ((context.raw_alert.get("_first_alert") or {}).get("labels") or {}).get("alertname")
+    )
 
 
 async def get_mcp_tools():
@@ -91,34 +101,42 @@ async def run_graph_task(task: str, context: AnalysisContext) -> dict[str, Any]:
     kubernetes_analysis = None
     final_summary = None
 
-    async for output in static_graph.astream(inputs):
-        for node_name, value in output.items():
-            if value.get("tool_results"):
-                tool_res = value["tool_results"]
-                is_k8s_node = node_name == "KubernetesAgent"
-                if tool_res.get("log"):
-                    log_tool_results.extend(tool_res["log"])
-                if tool_res.get("metric"):
-                    if is_k8s_node:
-                        kubernetes_tool_results.extend(tool_res["metric"])
-                    else:
-                        metric_tool_results.extend(tool_res["metric"])
-                if tool_res.get("kubernetes"):
-                    kubernetes_tool_results.extend(tool_res["kubernetes"])
+    graph_callbacks = build_langchain_callbacks()
+    graph_config = {"callbacks": graph_callbacks, "run_name": "ioss.agent.graph.run"}
+    alert_name = _trace_alert_name(context)
+    with start_observation(
+        "ioss.agent.graph.run",
+        input_payload={"task": task, "alert_name": alert_name},
+        metadata={"alert_name": alert_name} if alert_name else None,
+    ):
+        async for output in static_graph.astream(inputs, config=graph_config):
+            for node_name, value in output.items():
+                if value.get("tool_results"):
+                    tool_res = value["tool_results"]
+                    is_k8s_node = node_name == "KubernetesAgent"
+                    if tool_res.get("log"):
+                        log_tool_results.extend(tool_res["log"])
+                    if tool_res.get("metric"):
+                        if is_k8s_node:
+                            kubernetes_tool_results.extend(tool_res["metric"])
+                        else:
+                            metric_tool_results.extend(tool_res["metric"])
+                    if tool_res.get("kubernetes"):
+                        kubernetes_tool_results.extend(tool_res["kubernetes"])
 
-            if value.get("messages"):
-                for msg in value["messages"]:
-                    if isinstance(msg, AIMessage) and msg.content:
-                        content = stringify_ai_content(msg.content)
-                        if not getattr(msg, "tool_calls", None):
-                            if "LogAgent" in node_name:
-                                log_analysis = content
-                            elif "MetricsAgent" in node_name:
-                                metric_analysis = content
-                            elif "KubernetesAgent" in node_name:
-                                kubernetes_analysis = content
-                            elif node_name == "Supervisor":
-                                final_summary = content
+                if value.get("messages"):
+                    for msg in value["messages"]:
+                        if isinstance(msg, AIMessage) and msg.content:
+                            content = stringify_ai_content(msg.content)
+                            if not getattr(msg, "tool_calls", None):
+                                if "LogAgent" in node_name:
+                                    log_analysis = content
+                                elif "MetricsAgent" in node_name:
+                                    metric_analysis = content
+                                elif "KubernetesAgent" in node_name:
+                                    kubernetes_analysis = content
+                                elif node_name == "Supervisor":
+                                    final_summary = content
 
     insights = []
     if log_analysis or log_tool_results:

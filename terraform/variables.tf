@@ -130,6 +130,32 @@ variable "prometheus_datasource_uid" {
   default     = ""
 }
 
+variable "langfuse_public_key" {
+  description = "Langfuse public key for agent attempt tracing."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "langfuse_secret_key" {
+  description = "Langfuse secret key for agent attempt tracing."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "langfuse_base_url" {
+  description = "Langfuse base URL."
+  type        = string
+  default     = ""
+}
+
+variable "langfuse_project_id" {
+  description = "Optional Langfuse project id."
+  type        = string
+  default     = ""
+}
+
 variable "ioss_agent_grafana_mcp_url" {
   description = "Optional Grafana MCP SSE URL for the agent. Default (null): in-cluster Helm service URL."
   type        = string

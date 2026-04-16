@@ -28,6 +28,7 @@ PyYAML>=6.0
 mcp>=1.0.0; python_version >= "3.10"
 
 # Tracing
+langfuse>=3.0.0
 opentelemetry-api>=1.20.0
 opentelemetry-sdk>=1.20.0
 opentelemetry-exporter-otlp>=1.20.0
