@@ -1,97 +1,74 @@
 
-GitHub Actions is the backbone of modern DevOps within the GitHub ecosystem. It’s an **event-driven** automation platform that allows you to orchestrate workflows—ranging from simple code linting to complex multi-cloud deployments—directly from your repository.s
+# IOSS Monorepo
 
-## 1. The Problems It Solves
+IOSS is an incident operations platform that ingests alerts, tracks incidents, runs automated remediation workflows, and exposes a frontend for operators.
 
-Before GitHub Actions (and similar CI/CD tools), software development faced several bottlenecks:
+This repository contains:
+- application code (`ioss-frontend`, `ioss-backend`)
+- autonomous remediation runtime (`ioss-agent`, `ioss-agent-workflow`)
+- shared message contracts (`ioss-common`)
+- validation tooling (`k8s_outage_orchestrator`)
+- full infrastructure/deployment composition (`terraform`)
 
-* **"It Works on My Machine" :** Developers often had different local environments (Node versions, OS, dependencies), leading to bugs that only appeared after merging.
-* **Manual Toil:** Manually running tests, building Docker images, or FTPing files to a server is error-prone and slow.
-* **Lack of Visibility:** It was hard to tell if a specific pull request (PR) broke the build until someone manually checked it.
-* **Security Gaps:** Managing secrets (API keys, SSH keys) across various third-party CI tools was a major security risk.
+## Repository Structure
 
----
+- [`ioss-frontend/`](ioss-frontend/) - React/Vite dashboard, Cognito auth, incident APIs, and SSE incident stream client.
+- [`ioss-backend/`](ioss-backend/) - FastAPI API for alert ingestion, incidents, teams/on-call, queue orchestration, and event publishing.
+- [`ioss-agent/`](ioss-agent/) - queue worker/runtime that processes incident steps and executes remediation workflows.
+- [`ioss-agent-workflow/`](ioss-agent-workflow/) - LangGraph remediation workflow package used by `ioss-agent`.
+- [`ioss-common/`](ioss-common/) - shared workflow/SQS models and utilities used across backend and agent.
+- [`k8s_outage_orchestrator/`](k8s_outage_orchestrator/) - fault-injection and end-to-end validation harness for alert->incident->recovery flow.
+- [`terraform/`](terraform/) - AWS + EKS + app + observability + MCP deployment wiring.
 
-## 2. Core Components
+## System Communication
 
-GitHub Actions relies on a specific hierarchy of components:
-
-* **Workflows:** The top-level automated process defined in a `.yml` file.
-* **Events:** The trigger for the workflow (e.g., `push`, `pull_request`, or a scheduled `cron`).
-* **Jobs:** A set of steps that execute on the same **Runner** (a virtual machine or container).
-* **Steps:** Individual tasks that run commands (e.g., `npm install`) or **Actions**.
-* **Actions:** Reusable units of code (plugins) that perform complex tasks (e.g., `actions/checkout` to clone your repo).
-
----
-
-## 3. Example Scenario: Continuous Integration for a Node.js App
-
-Imagine you are working on a team. You want to ensure that every time someone opens a Pull Request, the code is **linted**, **tested**, and **built** to ensure no regressions are introduced.
-
-### The Workflow File
-
-Create this file at: `.github/workflows/ci.yml`
-
-```yaml
-name: Node.js CI
-
-# 1. The Event: Trigger on PRs to the main branch
-on:
-  pull_request:
-    branches: [ "main" ]
-
-jobs:
-  build-and-test:
-    # 2. The Runner: The OS the job runs on
-    runs-on: ubuntu-latest
-
-    strategy:
-      matrix:
-        node-version: [18.x, 20.x] # Testing against multiple versions
-
-    steps:
-      # 3. Actions: Reusable logic
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node-version }}
-          cache: 'npm'
-
-      # 4. Standard Shell Commands
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run Lint
-        run: npm run lint
-
-      - name: Run Tests
-        run: npm test
-
+```mermaid
+flowchart LR
+  grafana["Grafana/Alertmanager"] -->|"Webhook /api/alerts"| backend["IOSS Backend (FastAPI)"]
+  frontend["IOSS Frontend"] <-->|"REST + SSE (/api)"| backend
+  backend -->|"SQS agent work"| agent["IOSS Agent Worker"]
+  agent -->|"SQS agent results"| backend
+  agent -->|"MCP over SSE"| grafanaMcp["Grafana MCP"]
+  agent -->|"MCP over SSE"| k8sMcp["Kubernetes MCP"]
+  orchestrator["k8s_outage_orchestrator"] -->|"Inject workload faults"| workload["online-boutique workloads"]
+  workload -->|"Triggers alerts"| grafana
 ```
 
----
+## Runtime/Data Flow
 
-## 4. Advanced Application: Continuous Deployment (CD)
+1. `k8s_outage_orchestrator` (or real workload failures) produces conditions that trigger Grafana alerts.
+2. Grafana/Alertmanager sends webhooks to backend at `/api/alerts`.
+3. Backend persists incident/workflow state (DynamoDB), then enqueues agent work (SQS).
+4. `ioss-agent` consumes work, runs investigation/remediation via `ioss-agent-workflow`, and uses Grafana/Kubernetes MCP servers for tools.
+5. Agent publishes step results back to SQS; backend workers consume and update incident state.
+6. Backend streams incident updates through Redis-backed SSE; frontend renders current incident status and details.
 
-Beyond testing, GitHub Actions can manage your deployments. Using **Environments** and **Secrets**, you can deploy to production only after a manual approval or a successful build.
+## Infrastructure Composition
 
-### Real-World Use Case: Deploying a Docker Image to AWS
+Terraform is the source of truth for deployment topology:
+- Provisions VPC + EKS + IAM + ECR.
+- Deploys backend, frontend, Redis, and backend workers.
+- Configures ingress routing:
+  - `/api` -> backend service
+  - `/` -> frontend service
+- Exposes webhook URL as `https://<host>/api/alerts`.
+- Provisions SQS queues for backend->agent work and agent->backend results.
+- Deploys Grafana MCP and Kubernetes MCP services used by the agent.
 
-1. **Build:** On every push to `main`, build a Docker image.
-2. **Scan:** Run a security scan (Snyk/Trivy) on the image.
-3. **Push:** Push the image to Amazon ECR (Elastic Container Registry).
-4. **Deploy:** Update the ECS (Elastic Container Service) task definition to use the new image.
+Start here:
+- [`terraform/main.tf`](terraform/main.tf)
+- [`terraform/modules/ioss/main.tf`](terraform/modules/ioss/main.tf)
+- [`terraform/modules/ioss/outputs.tf`](terraform/modules/ioss/outputs.tf)
 
----
+## Quickstart Pointers
 
-## 5. Why SDEs Prefer It
+Use subproject READMEs for full setup instructions:
+- Backend local/dev: [`ioss-backend/README.md`](ioss-backend/README.md)
+- Frontend local/dev: [`ioss-frontend/README.md`](ioss-frontend/README.md)
+- Agent runtime: [`ioss-agent/README.md`](ioss-agent/README.md)
+- Workflow package: [`ioss-agent-workflow/README.md`](ioss-agent-workflow/README.md)
+- Validation harness: [`k8s_outage_orchestrator/README.md`](k8s_outage_orchestrator/README.md)
 
-* **YAML Syntax:** Infrastructure as Code (IaC) principles applied to CI/CD.
-* **Marketplace:** Access to thousands of pre-built actions for AWS, Azure, Slack, Discord, and more.
-* **Integrated Secret Management:** Securely store `SSH_PRIVATE_KEY` or `DATABASE_URL` in GitHub Settings and inject them into workflows.
-* **Free for Open Source:** Unlimited minutes for public repositories.
+## Naming Notes
 
----
+- Some variables use historical names such as `GRAFANA_MCP_URL` while also being used for Grafana API access in parts of backend/terraform wiring. Treat variable names as implementation details and rely on module docs/outputs for effective endpoints.
