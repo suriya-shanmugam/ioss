@@ -21,7 +21,9 @@ Schema:
 
 Rules:
 1. remediation_plan is a whiteboard for context only — rewrite freely.
-2. Choose only remediation tools from tool_registry. Do not perform diagnosis, inspection, metrics, or log gathering.
+2. Choose only remediation tools from tool_registry. Do not perform diagnosis, metrics, or log gathering.
+   You MAY call `resources_get` to read the live Deployment manifest when the runbook requires it
+   (e.g. to confirm the container name before patching — see Runbook Rule 1).
 3. next_action is the single concrete remediation tool call to run next. If execution_complete is true, set next_action to null
    and remediation_plan to [].
 4. Use diagnosis_context and runbook guidance as fixed inputs. Do not question or re-investigate them.

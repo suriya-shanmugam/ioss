@@ -36,6 +36,15 @@ _INCIDENT_KEYWORDS: list[tuple[str, str]] = [
     ("errimagepull", "PodImagePullBackOff.md"),
     ("image pull", "PodImagePullBackOff.md"),
     ("invalid image", "PodImagePullBackOff.md"),
+    # Pending / Unschedulable must be checked before OOMKilled: impossible resource
+    # requests produce Pending pods (never scheduled), not runtime memory kills.
+    # "Insufficient cpu/memory" are Kubernetes scheduler event messages.
+    ("PendingResourceExhaustion", "PodPendingUnschedulable.md"),
+    ("Unschedulable", "PodPendingUnschedulable.md"),
+    ("unschedulable", "PodPendingUnschedulable.md"),
+    ("Insufficient cpu", "PodPendingUnschedulable.md"),
+    ("resource requests too", "PodPendingUnschedulable.md"),
+    ("resource exhaustion", "PodPendingUnschedulable.md"),
     # OOMKilled must be checked before CrashLoopBackOff: OOMKilled always surfaces as
     # CrashLoopBackOff, so incident summaries commonly contain both terms. Checking OOM
     # first ensures the more-specific runbook wins.
@@ -45,7 +54,6 @@ _INCIDENT_KEYWORDS: list[tuple[str, str]] = [
     ("out of memory", "PodOOMKilled.md"),
     ("memory limit exceeded", "PodOOMKilled.md"),
     ("memory exhaustion", "PodOOMKilled.md"),
-    ("resource exhaustion", "PodOOMKilled.md"),
     ("CrashLoopBackOff", "PodCrashLoopBackOff.md"),
     ("crashloopbackoff", "PodCrashLoopBackOff.md"),
     ("crash loop", "PodCrashLoopBackOff.md"),

@@ -7,6 +7,7 @@ by_alertname:
   PodCrashLoopBackOff: PodCrashLoopBackOff.md
   PodImagePullBackOff: PodImagePullBackOff.md
   PodOOMKilled: PodOOMKilled.md
+  PodPendingUnschedulable: PodPendingUnschedulable.md
 
 # Secondary key: diagnosis_context.hypothesis.category (freeform LLM text).
 # Used when alertname is not available (e.g. execute-phase remediation workflow).
@@ -26,6 +27,12 @@ by_hypothesis_category:
   out_of_memory: PodOOMKilled.md
   memory_limit: PodOOMKilled.md
   memory_exhaustion: PodOOMKilled.md
-  resource_exhaustion: PodOOMKilled.md
+  # Pending / Unschedulable — impossible resource requests preventing scheduling
+  pending: PodPendingUnschedulable.md
+  unschedulable: PodPendingUnschedulable.md
+  resource_exhaustion: PodPendingUnschedulable.md
+  pending_resource_exhaustion: PodPendingUnschedulable.md
+  resource_requests: PodPendingUnschedulable.md
+  insufficient_resources: PodPendingUnschedulable.md
 
 default: default.md

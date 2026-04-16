@@ -453,7 +453,7 @@ def _preflight_worker_env() -> None:
         print(
             "\nShell: each export must be one line with matching quotes, e.g.\n"
             "  export GRAFANA_MCP_URL='https://your-grafana-mcp-host:8000/sse'\n"
-            "  export KUBERNETES_MCP_URL='http://kubernetes-mcp-server.default.svc.cluster.local:8080/sse'\n"
+            "  export KUBERNETES_MCP_URL='http://kubernetes-mcp-server.mcp.svc.cluster.local:8080/sse'\n"
             "\nGRAFANA_MCP_URL is the Grafana MCP server SSE endpoint (often …/sse), "
             "not the Grafana UI URL alone unless MCP is exposed there.",
             file=sys.stderr,

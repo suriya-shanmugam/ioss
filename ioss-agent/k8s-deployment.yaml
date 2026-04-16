@@ -50,11 +50,11 @@ stringData:
 
   # Required: Grafana MCP Server URL
   # For Minikube: Use the NodePort URL (e.g., http://192.168.49.2:30080/sse)
-  # For in-cluster: Use service DNS (e.g., http://mcp-grafana.default.svc.cluster.local:8000/sse)
-  GRAFANA_MCP_URL: "http://mcp-grafana.default.svc.cluster.local:8000/sse"
+  # For in-cluster (Terraform Helm release "my-release" in ns mcp): see modules/grafana-mcp
+  GRAFANA_MCP_URL: "http://my-release-grafana-mcp.mcp.svc.cluster.local:8000/sse"
 
-  # Required: Kubernetes MCP Server URL (SSE)
-  KUBERNETES_MCP_URL: "http://kubernetes-mcp-server.default.svc.cluster.local:8080/sse"
+  # Required: Kubernetes MCP Server URL (SSE). Terraform deploys the chart to namespace "mcp".
+  KUBERNETES_MCP_URL: "http://kubernetes-mcp-server.mcp.svc.cluster.local:8080/sse"
 
   # Required: Loki datasource UID from Grafana
   LOKI_DATASOURCE_UID: "ef3dizthbw4xsf"

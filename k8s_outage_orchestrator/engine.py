@@ -250,11 +250,14 @@ class ScenarioEngine:
             FaultType.CRASH_LOOP_BACK_OFF,
             FaultType.OOM_KILLED,
             FaultType.IMAGE_PULL_BACK_OFF,
-            FaultType.PENDING_RESOURCE_EXHAUSTION,
         }:
             matchers.pod_prefixes.append(f"{target_name}-")
             if target_container_name:
                 matchers.exact_labels["container"] = target_container_name
+            return matchers
+
+        if fault_type == FaultType.PENDING_RESOURCE_EXHAUSTION:
+            matchers.pod_prefixes.append(f"{target_name}-")
             return matchers
 
         if fault_type == FaultType.ENDPOINTS_NOT_READY:

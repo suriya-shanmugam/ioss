@@ -14,11 +14,17 @@ The `command` field may be owned by a different Kubernetes field manager (e.g. `
 With Server-Side Apply (SSA), omitting a field does **not** remove it if another manager owns it — even with `force=true`.
 You MUST use the following two-step sequence:
 
+**Pre-step — Fetch the live manifest:**
+- Call `mcp:kubernetes:resources_get` with `kind=Deployment`, the deployment name, and namespace.
+- From the result, read: `metadata.name`, `metadata.namespace`, `spec.template.spec.containers[0].name`, and the current value of `command`.
+- This is required by Runbook Rule 1. If `resources_get` fails or is unavailable, use the values from `diagnosis_context` and default the container name to `server`.
+
 **What you need from the fetched manifest (and only this):**
 - `metadata.name` and `metadata.namespace` — always in the first few lines, never truncated
+- The container name (`spec.template.spec.containers[0].name`) — use this exactly; do NOT substitute the Deployment name
 - The current value of `command` — visible near the top of the container spec
 - You do NOT need the full manifest to proceed. Do NOT bail out due to truncation.
-  Construct the SSA patch manifest using only name, namespace, and the command value you observed.
+  Construct the SSA patch manifest using only name, namespace, container name, and the command value you observed.
 
 **Step 1 — Steal field ownership:**
 - Submit a minimal manifest that **includes** `command` with its current value, plus `force=true`.
