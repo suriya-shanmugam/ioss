@@ -1,11 +1,20 @@
 """
 Configuration module for the IOSS Backend Agent.
-All configuration values are loaded from environment variables.
+General application settings come from environment variables.
+Role-based LLM runtime settings come from a mounted YAML config file.
 """
 
 import os
 from dataclasses import dataclass
-from typing import Optional
+from pathlib import Path
+from typing import Literal, Optional
+
+import yaml
+from pydantic import BaseModel, ValidationError
+
+from logger import config_logger
+
+RUNTIME_CONFIG_ENV_VAR = "AGENT_RUNTIME_CONFIG_PATH"
 
 
 @dataclass
@@ -24,14 +33,33 @@ class KubernetesConfig:
     mcp_url: Optional[str] = None
 
 
-@dataclass
-class ModelConfig:
-    """LLM Model configuration."""
+class AgentLLMConfig(BaseModel):
+    """LLM configuration for a single agent role."""
 
-    supervisor_model: str
-    worker_model: str
+    provider: Literal["gemini", "openai"]
+    model: str
     temperature: float
     max_retries: int
+
+
+class AgentRuntimeConfig(BaseModel):
+    """Role-to-config mapping for all runtime-configurable agents."""
+
+    supervisor: AgentLLMConfig
+    kubernetes_agent: AgentLLMConfig
+    logs_agent: AgentLLMConfig
+    metrics_agent: AgentLLMConfig
+
+    def role_config(self, role: str) -> AgentLLMConfig:
+        if role == "supervisor":
+            return self.supervisor
+        if role == "kubernetes_agent":
+            return self.kubernetes_agent
+        if role == "logs_agent":
+            return self.logs_agent
+        if role == "metrics_agent":
+            return self.metrics_agent
+        raise ValueError(f"Unsupported agent role: {role}")
 
 
 @dataclass
@@ -43,7 +71,7 @@ class AppConfig:
     aws_secret_access_key: Optional[str]
     grafana: GrafanaConfig
     kubernetes: KubernetesConfig
-    model: ModelConfig
+    agent_runtime_config_path: str
     log_service_name: str
     log_query_limit: int
     log_level: str
@@ -58,6 +86,63 @@ class AppConfig:
     langfuse_project_id: Optional[str]
 
 
+def _load_yaml_file(config_path: str) -> dict:
+    path = Path(config_path)
+    if not path.is_file():
+        raise EnvironmentError(
+            f"{RUNTIME_CONFIG_ENV_VAR} points to a missing file: {config_path}"
+        )
+
+    try:
+        raw = yaml.safe_load(path.read_text()) or {}
+    except yaml.YAMLError as exc:
+        raise EnvironmentError(f"Invalid YAML in runtime config file {config_path}: {exc}") from exc
+
+    if not isinstance(raw, dict):
+        raise EnvironmentError(
+            f"Runtime config file {config_path} must contain a top-level mapping/object."
+        )
+
+    return raw
+
+
+def _runtime_config_summary(runtime_config: AgentRuntimeConfig) -> dict[str, dict[str, object]]:
+    return {
+        role: {
+            "provider": role_config.provider,
+            "model": role_config.model,
+            "temperature": role_config.temperature,
+            "max_retries": role_config.max_retries,
+        }
+        for role, role_config in (
+            ("supervisor", runtime_config.supervisor),
+            ("kubernetes_agent", runtime_config.kubernetes_agent),
+            ("logs_agent", runtime_config.logs_agent),
+            ("metrics_agent", runtime_config.metrics_agent),
+        )
+    }
+
+
+def load_agent_runtime_config(config_path: Optional[str] = None) -> AgentRuntimeConfig:
+    """Load strict role-based LLM runtime config from the mounted YAML file."""
+    resolved_path = config_path or get_config().agent_runtime_config_path
+    config_logger.info("Loading agent runtime config from path=%s", resolved_path)
+    raw = _load_yaml_file(resolved_path)
+    try:
+        runtime_config = AgentRuntimeConfig.model_validate(raw)
+    except ValidationError as exc:
+        raise EnvironmentError(
+            f"Invalid runtime agent config in {resolved_path}: {exc}"
+        ) from exc
+
+    config_logger.info(
+        "Loaded agent runtime config roles=%s summary=%s",
+        sorted(raw.keys()),
+        _runtime_config_summary(runtime_config),
+    )
+    return runtime_config
+
+
 def load_config() -> AppConfig:
     """
     Load configuration from environment variables.
@@ -65,26 +150,24 @@ def load_config() -> AppConfig:
     Required environment variables:
         - GRAFANA_MCP_URL: URL for the Grafana MCP server SSE endpoint
         - KUBERNETES_MCP_URL: URL for the Kubernetes MCP server SSE endpoint
+        - AGENT_RUNTIME_CONFIG_PATH: Mounted YAML file defining role-based LLM runtime config
         - LOKI_DATASOURCE_UID: Datasource UID for Loki in Grafana
         - PROMETHEUS_DATASOURCE_UID: Datasource UID for Prometheus in Grafana
-
-    Optional environment variables:
-        - SUPERVISOR_MODEL: Model name for supervisor (default: gemini-3.1-flash-lite-preview)
-        - WORKER_MODEL: Model name for workers (default: gemini-3.1-flash-lite-preview)
-        - MODEL_TEMPERATURE: Temperature for LLM (default: 0)
-        - MODEL_MAX_RETRIES: Max Gemini client retries per request (default: 3)
-        - LOG_SERVICE_NAME: Service name to query logs for (default: sample-logger)
-        - LOG_QUERY_LIMIT: Default limit for log queries (default: 5)
-        - REMEDIATION_NAMESPACE: Default namespace allowed for mutating Kubernetes tools when remediate=true (default: online-boutique)
     """
     grafana_url = os.getenv("GRAFANA_MCP_URL") or None
     k8s_url = os.getenv("KUBERNETES_MCP_URL") or None
+    runtime_config_path = os.getenv(RUNTIME_CONFIG_ENV_VAR) or None
     if not grafana_url or not k8s_url:
         raise EnvironmentError(
             "Both GRAFANA_MCP_URL and KUBERNETES_MCP_URL are required (Grafana MCP for Loki/Prometheus tools; "
             "Kubernetes MCP for cluster tools). Example:\n"
             "  export GRAFANA_MCP_URL='http://my-release-grafana-mcp.mcp.svc.cluster.local:8000/sse'\n"
             "  export KUBERNETES_MCP_URL='http://kubernetes-mcp-server.mcp.svc.cluster.local:8080/sse'"
+        )
+    if not runtime_config_path:
+        raise EnvironmentError(
+            f"{RUNTIME_CONFIG_ENV_VAR} is required and must point to a mounted YAML file "
+            "with supervisor, kubernetes_agent, logs_agent, and metrics_agent configs."
         )
 
     grafana_config = GrafanaConfig(
@@ -97,20 +180,13 @@ def load_config() -> AppConfig:
         mcp_url=os.getenv("KUBERNETES_MCP_URL"),
     )
 
-    model_config = ModelConfig(
-        supervisor_model=os.getenv("SUPERVISOR_MODEL", "gemini-3.1-flash-lite-preview"),
-        worker_model=os.getenv("WORKER_MODEL", "gemini-3.1-flash-lite-preview"),
-        temperature=float(os.getenv("MODEL_TEMPERATURE", "0")),
-        max_retries=int(os.getenv("MODEL_MAX_RETRIES", "3")),
-    )
-
     return AppConfig(
         aws_region=os.getenv("AWS_REGION", "us-east-1"),
         aws_access_key_id=os.getenv("AWS_ACCESS_KEY_ID") or None,
         aws_secret_access_key=os.getenv("AWS_SECRET_ACCESS_KEY") or None,
         grafana=grafana_config,
         kubernetes=kubernetes_config,
-        model=model_config,
+        agent_runtime_config_path=runtime_config_path,
         log_service_name=os.getenv("LOG_SERVICE_NAME", "python-log-service"),
         log_query_limit=int(os.getenv("LOG_QUERY_LIMIT", "5")),
         log_level=os.getenv("LOG_LEVEL", "INFO"),

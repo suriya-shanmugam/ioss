@@ -65,10 +65,10 @@ async def process_work_message(message: AgentWorkMessage):
     try:
         if message.status is IncidentStatus.ANALYZING:
             result = await _process_analyze(message, worker_id, started_at)
-        elif message.status is IncidentStatus.EXECUTING:
-            result = await _process_execute(message, worker_id, started_at)
-        elif message.status is IncidentStatus.VERIFYING:
-            result = await _process_verify(message, worker_id, started_at)
+        # elif message.status is IncidentStatus.EXECUTING:
+        #     result = await _process_execute(message, worker_id, started_at)
+        # elif message.status is IncidentStatus.VERIFYING:
+        #     result = await _process_verify(message, worker_id, started_at)
         else:
             raise NonRetryableWorkflowError(f"Unsupported work status: {message.status.value}")
     except Exception as exc:
@@ -249,6 +249,7 @@ Rules:
 
 
 async def _structured_decide(model_cls, prompt: str):
+    api_logger.info("Creating supervisor LLM for structured decision payload=%s", model_cls.__name__)
     llm = get_supervisor_llm().with_structured_output(model_cls)
     callbacks = build_langchain_callbacks()
     config = {"callbacks": callbacks, "run_name": "ioss.agent.decision"} if callbacks else None

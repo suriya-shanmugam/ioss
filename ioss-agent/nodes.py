@@ -149,6 +149,7 @@ async def supervisor_node(state: dict) -> dict:
         supervisor_logger.info(f"Alert context present: {len(context.extracted_labels)} labels")
         supervisor_logger.debug(f"  Labels: {context.extracted_labels}")
 
+    supervisor_logger.info("Creating supervisor LLM for routing decision")
     llm = get_supervisor_llm()
     structured_llm = llm.with_structured_output(SupervisorDecision)
 

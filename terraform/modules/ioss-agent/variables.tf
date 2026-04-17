@@ -59,22 +59,18 @@ variable "google_api_key" {
   sensitive = true
 }
 
+variable "openai_api_key" {
+  type      = string
+  sensitive = true
+  default   = ""
+}
+
 variable "loki_datasource_uid" {
   type = string
 }
 
 variable "prometheus_datasource_uid" {
   type = string
-}
-
-variable "supervisor_model" {
-  type    = string
-  default = "gemini-3.1-flash-lite-preview"
-}
-
-variable "worker_model" {
-  type    = string
-  default = "gemini-3.1-flash-lite-preview"
 }
 
 variable "log_service_name" {
@@ -92,15 +88,66 @@ variable "log_level" {
   default = "INFO"
 }
 
-variable "model_temperature" {
-  type    = string
-  default = "0"
-}
-
 variable "remediation_namespace" {
   description = "Default namespace for agent remediation when remediate=true and no namespace is specified (must match Kubernetes MCP RBAC)"
   type        = string
   default     = "online-boutique"
+}
+
+variable "agent_runtime_config" {
+  description = "Role-based runtime LLM config for supervisor, kubernetes_agent, logs_agent, and metrics_agent."
+  type = object({
+    supervisor = object({
+      provider    = string
+      model       = string
+      temperature = number
+      max_retries = number
+    })
+    kubernetes_agent = object({
+      provider    = string
+      model       = string
+      temperature = number
+      max_retries = number
+    })
+    logs_agent = object({
+      provider    = string
+      model       = string
+      temperature = number
+      max_retries = number
+    })
+    metrics_agent = object({
+      provider    = string
+      model       = string
+      temperature = number
+      max_retries = number
+    })
+  })
+  default = {
+    supervisor = {
+      provider    = "gemini"
+      model       = "gemini-2.5-pro"
+      temperature = 0
+      max_retries = 3
+    }
+    kubernetes_agent = {
+      provider    = "gemini"
+      model       = "gemini-2.5-flash"
+      temperature = 0
+      max_retries = 3
+    }
+    logs_agent = {
+      provider    = "gemini"
+      model       = "gemini-2.5-flash"
+      temperature = 0
+      max_retries = 3
+    }
+    metrics_agent = {
+      provider    = "gemini"
+      model       = "gemini-2.5-flash"
+      temperature = 0
+      max_retries = 3
+    }
+  }
 }
 
 variable "otlp_endpoint" {
