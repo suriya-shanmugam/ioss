@@ -1,5 +1,7 @@
+import asyncio
 from types import SimpleNamespace
 
+from mcp_runtime.errors import MCPToolPolicyError
 from mcp_runtime.factory import build_tools_for_agent
 from mcp_runtime.policy import build_kubernetes_execution_policy, validate_tool_call
 from mcp_runtime.providers.kubernetes import (
@@ -9,6 +11,7 @@ from mcp_runtime.providers.kubernetes import (
 from mcp_runtime.registry import (
     build_tool_registry,
 )
+from mcp_runtime.runtime import MCPToolRuntime
 from mcp_runtime.types import ToolCallContext, ToolInvocation
 
 
@@ -148,3 +151,65 @@ def test_validate_tool_call_requires_namespace_scope_for_remediation():
 
     assert result.allowed is False
     assert "requires an allowed namespace" in result.reason
+
+
+def test_runtime_returns_execution_metadata_for_live_call():
+    runtime = MCPToolRuntime([_FakeTool("pods_list", description="pods")])
+
+    result = asyncio.run(
+        runtime.execute(
+            ToolCallContext(agent_name="KubernetesAgent", phase="analysis"),
+            ToolInvocation("pods_list", {"namespace": "app"}),
+        )
+    )
+
+    assert result.raw["tool"] == "pods_list"
+    assert result.shaped == result.raw
+    assert result.metadata["source"] == "live"
+    assert result.metadata["agent_name"] == "KubernetesAgent"
+    assert result.metadata["phase"] == "analysis"
+    assert result.metadata["tool_name"] == "pods_list"
+    assert result.metadata["tool_family"] == "kubernetes"
+    assert result.metadata["normalized_args"]["namespace"] == "app"
+
+
+def test_guarded_tool_end_to_end_routes_through_runtime_and_injects_namespace():
+    runtime = MCPToolRuntime([_FakeTool("pods_list")])
+    tools = build_tools_for_agent(
+        agent_name="KubernetesAgent",
+        tools=[_FakeTool("pods_list")],
+        context=_context(remediate=False),
+        runtime=runtime,
+    )
+
+    result = asyncio.run(tools[0]._arun())
+
+    assert result["tool"] == "pods_list"
+    assert result["payload"]["namespace"] == "app"
+
+
+def test_guarded_tool_raises_policy_error_for_mutating_analysis_call():
+    runtime = MCPToolRuntime([_FakeTool("resources_delete")])
+    tools = build_tools_for_agent(
+        agent_name="KubernetesAgent",
+        tools=[_FakeTool("resources_delete"), _FakeTool("pods_list")],
+        context=_context(remediate=True, namespace="app"),
+        runtime=runtime,
+    )
+
+    delete_tool = next(tool for tool in tools if tool.name == "resources_delete")
+
+    try:
+        asyncio.run(
+            runtime.execute(
+                ToolCallContext(agent_name="KubernetesAgent", phase="analysis"),
+                ToolInvocation(
+                    delete_tool.name,
+                    {"namespace": "app", "kind": "Deployment", "name": "api"},
+                ),
+            )
+        )
+    except MCPToolPolicyError as exc:
+        assert "blocked during analysis" in str(exc)
+    else:
+        raise AssertionError("Expected MCPToolPolicyError")

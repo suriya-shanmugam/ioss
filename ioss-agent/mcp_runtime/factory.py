@@ -22,8 +22,9 @@ def build_tools_for_agent(
     agent_name: str,
     tools: list[Any],
     context: AnalysisContext | None = None,
+    runtime: MCPToolRuntime | None = None,
 ) -> list[BaseTool]:
-    runtime = MCPToolRuntime(tools)
+    runtime = runtime or MCPToolRuntime(tools)
     phase = "remediation" if context and context.remediate else "analysis"
     allowed_names = _allowed_tool_names(agent_name, phase)
     kubernetes_policy = build_kubernetes_execution_policy(context)
