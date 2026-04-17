@@ -36,6 +36,15 @@ def merge_tool_results(existing: dict, new: dict) -> dict:
     return existing
 
 
+def merge_worker_reports(existing: dict, new: dict) -> dict:
+    """Merge structured worker reports keyed by worker domain."""
+    if not existing:
+        existing = {}
+    if new:
+        existing.update(new)
+    return existing
+
+
 class AgentState(TypedDict):
     """State for the multi-agent workflow."""
 
@@ -44,6 +53,7 @@ class AgentState(TypedDict):
     context: Optional[AnalysisContext]
     specialist_invocation_count: Annotated[int, add]
     tool_results: Annotated[dict, merge_tool_results]  # Stores raw tool outputs
+    worker_reports: Annotated[dict, merge_worker_reports]
 
 
 def build_graph(mcp_tools: List[BaseTool]) -> StateGraph:

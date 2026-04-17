@@ -4,7 +4,7 @@ Designed to accept any alert format and pass available information to agents.
 """
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -64,6 +64,28 @@ class AnalysisContext(BaseModel):
 
     class Config:
         extra = "allow"
+
+
+class EvidenceItem(BaseModel):
+    """Minimal evidence item extracted by a worker agent."""
+
+    source: str
+    detail: str
+
+
+class WorkerReport(BaseModel):
+    """Structured final output emitted by a worker agent."""
+
+    summary: str
+    evidence: List[EvidenceItem] = Field(default_factory=list)
+    confidence: Literal["low", "medium", "high"]
+
+
+class WorkerReportEnvelope(BaseModel):
+    """Validated worker report payload plus runtime validity metadata."""
+
+    valid: bool
+    report: Optional[WorkerReport] = None
 
 
 class AnalysisResult(BaseModel):

@@ -16,7 +16,8 @@ from budgets import (
 from config import get_config
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from logger import log_agent_logger, metrics_agent_logger, supervisor_logger, tool_logger
-from pydantic import BaseModel, ConfigDict, Field
+from models import AnalysisContext, WorkerReport
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from structured_output import invoke_structured
 
 
@@ -58,6 +59,71 @@ ROLE_BY_AGENT_NAME = {
     "MetricsAgent": "metrics_agent",
     "KubernetesAgent": "kubernetes_agent",
 }
+
+
+def _result_type_for_agent(agent_name: str) -> str:
+    return (
+        "log"
+        if agent_name == "LogAgent"
+        else "kubernetes"
+        if agent_name == "KubernetesAgent"
+        else "metric"
+    )
+
+
+def _default_worker_report(agent_name: str, response_content: str) -> WorkerReport:
+    trimmed = response_content.strip()
+    summary = (
+        trimmed[:500]
+        if trimmed
+        else f"{agent_name} returned no final response. Review shaped tool results for details."
+    )
+    return WorkerReport(summary=summary, evidence=[], confidence="low")
+
+
+def _parse_worker_report(agent_name: str, response_content: str) -> WorkerReport:
+    try:
+        return WorkerReport.model_validate_json(response_content)
+    except ValidationError as exc:
+        tool_logger.warning("Invalid structured worker output agent=%s error=%s", agent_name, exc)
+        return _default_worker_report(agent_name, response_content)
+    except json.JSONDecodeError as exc:
+        tool_logger.warning("Non-JSON structured worker output agent=%s error=%s", agent_name, exc)
+        return _default_worker_report(agent_name, response_content)
+
+
+def _finalize_agent_result(
+    *,
+    agent_name: str,
+    final_messages: list,
+    logger,
+) -> dict:
+    tool_results_list = []
+    for msg in final_messages:
+        if isinstance(msg, ToolMessage):
+            tool_results_list.append(msg.content)
+
+    response_content = ""
+    for msg in reversed(final_messages):
+        if isinstance(msg, AIMessage) and msg.content and not msg.tool_calls:
+            response_content = stringify_ai_content(msg.content)
+            break
+
+    worker_report = _parse_worker_report(agent_name, response_content)
+
+    logger.info(f"Final response: {response_content[:200]}...")
+    logger.info(f"Tool results collected: {len(tool_results_list)}")
+    logger.info("Structured worker summary: %s", worker_report.summary[:200])
+    result_type = _result_type_for_agent(agent_name)
+    report_payload = worker_report.model_dump(mode="json")
+    logger.info("Structured worker report: %s", json.dumps(report_payload))
+    logger.info("-" * 50)
+    return {
+        "messages": [AIMessage(content=f"[{agent_name}] {worker_report.summary}", name=agent_name)],
+        "specialist_invocation_count": 1,
+        "tool_results": {result_type: tool_results_list},
+        "worker_reports": {result_type: report_payload},
+    }
 
 
 def _agent_recursion_config(agent_name: str) -> dict[str, int]:
@@ -219,38 +285,11 @@ def create_agent_node(agent, agent_name: str):
             else:
                 logger.debug(f"  [{i}] {msg_type}: {str(msg)[:100]}...")
 
-        # Extract tool results for the response
-        tool_results_list = []
-        for msg in final_messages:
-            if isinstance(msg, ToolMessage):
-                tool_results_list.append(msg.content)
-
-        # Extract final response
-        response_content = "No response generated"
-        for msg in reversed(final_messages):
-            if isinstance(msg, AIMessage) and msg.content:
-                if not msg.tool_calls:
-                    response_content = stringify_ai_content(msg.content)
-                    break
-
-        logger.info(f"Final response: {response_content[:200]}...")
-        logger.info(f"Tool results collected: {len(tool_results_list)}")
-        logger.info("-" * 50)
-
-        result_type = (
-            "log"
-            if agent_name == "LogAgent"
-            else "kubernetes"
-            if agent_name == "KubernetesAgent"
-            else "metric"
+        return _finalize_agent_result(
+            agent_name=agent_name,
+            final_messages=final_messages,
+            logger=logger,
         )
-
-        return {
-            "messages": [AIMessage(content=f"[{agent_name}] {response_content}", name=agent_name)],
-            "specialist_invocation_count": 1,
-            "tool_results": {result_type: tool_results_list},
-        }
-
     return agent_node
 
 
@@ -347,36 +386,9 @@ def create_context_aware_agent_node(agent_factory, agent_name: str, tools: list)
 
         logger.info(f"Summary: {tool_call_count} tool calls, {tool_response_count} tool responses")
 
-        # Extract tool results for the response
-        tool_results_list = []
-        for msg in final_messages:
-            if isinstance(msg, ToolMessage):
-                tool_results_list.append(msg.content)
-
-        # Extract final response
-        response_content = "No response generated"
-        for msg in reversed(final_messages):
-            if isinstance(msg, AIMessage) and msg.content:
-                if not msg.tool_calls:
-                    response_content = stringify_ai_content(msg.content)
-                    break
-
-        logger.info(f"FINAL RESPONSE: {response_content[:300]}...")
-        logger.info(f"Tool results collected: {len(tool_results_list)}")
-        logger.info("-" * 50)
-
-        result_type = (
-            "log"
-            if agent_name == "LogAgent"
-            else "kubernetes"
-            if agent_name == "KubernetesAgent"
-            else "metric"
+        return _finalize_agent_result(
+            agent_name=agent_name,
+            final_messages=final_messages,
+            logger=logger,
         )
-
-        return {
-            "messages": [AIMessage(content=f"[{agent_name}] {response_content}", name=agent_name)],
-            "specialist_invocation_count": 1,
-            "tool_results": {result_type: tool_results_list},
-        }
-
     return agent_node

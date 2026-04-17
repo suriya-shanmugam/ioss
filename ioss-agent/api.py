@@ -21,7 +21,7 @@ from nodes import stringify_ai_content
 from pydantic import BaseModel
 from tracing import setup_tracing
 
-from models import AnalysisContext
+from models import AnalysisContext, WorkerReport
 
 # --- Global State ---
 mcp_tools = None
@@ -508,9 +508,9 @@ Instructions:
     log_tool_results = []
     metric_tool_results = []
     kubernetes_tool_results = []
-    log_analysis = None
-    metric_analysis = None
-    kubernetes_analysis = None
+    log_report = None
+    metric_report = None
+    kubernetes_report = None
     final_summary = None
     step_count = 0
 
@@ -547,20 +547,24 @@ Instructions:
                             f"    Captured {len(tool_res['kubernetes'])} kubernetes tool results"
                         )
 
-                # Capture agent analysis (description)
+                if value.get("worker_reports"):
+                    reports = value["worker_reports"]
+                    if reports.get("log"):
+                        log_report = _coerce_worker_report(reports["log"])
+                    if reports.get("metric"):
+                        metric_report = _coerce_worker_report(reports["metric"])
+                    if reports.get("kubernetes"):
+                        kubernetes_report = _coerce_worker_report(reports["kubernetes"])
+
                 if value.get("messages"):
                     for msg in value["messages"]:
-                        if isinstance(msg, AIMessage) and msg.content:
-                            content = stringify_ai_content(msg.content)
-                            if not getattr(msg, "tool_calls", None):
-                                if "LogAgent" in node_name:
-                                    log_analysis = content
-                                elif "MetricsAgent" in node_name:
-                                    metric_analysis = content
-                                elif "KubernetesAgent" in node_name:
-                                    kubernetes_analysis = content
-                                elif node_name == "Supervisor":
-                                    final_summary = content
+                        if (
+                            node_name == "Supervisor"
+                            and isinstance(msg, AIMessage)
+                            and msg.content
+                            and not getattr(msg, "tool_calls", None)
+                        ):
+                            final_summary = stringify_ai_content(msg.content)
     except DiagnosisBudgetExceededError as e:
         api_logger.error(f"Graph execution stopped on budget limit: {e}")
         return _budget_error_result(e)
@@ -596,65 +600,59 @@ Instructions:
     # Build insights array
     insights = []
 
-    if log_analysis or log_tool_results:
-        insights.append(
-            {
-                "type": "log",
-                "key": _extract_action_title(log_analysis, "log"),
-                "value": _extract_action_result(log_analysis),
-                "result": _format_tool_results(log_tool_results),
-                "description": _clean_agent_description(log_analysis),
-            }
-        )
+    if log_report or log_tool_results:
+        insights.append(_build_insight("log", log_report, log_tool_results))
 
-    if metric_analysis or metric_tool_results:
-        insights.append(
-            {
-                "type": "metric",
-                "key": _extract_action_title(metric_analysis, "metric"),
-                "value": _extract_action_result(metric_analysis),
-                "result": _format_tool_results(metric_tool_results),
-                "description": _clean_agent_description(metric_analysis),
-            }
-        )
+    if metric_report or metric_tool_results:
+        insights.append(_build_insight("metric", metric_report, metric_tool_results))
 
-    if kubernetes_analysis or kubernetes_tool_results:
-        k_title = (
-            _extract_action_title(kubernetes_analysis, "kubernetes")
-            if kubernetes_analysis
-            else "Kubernetes API actions"
-        )
-        if k_title == "No kubernetes data available":
-            k_title = "Kubernetes API actions"
-        k_value = (
-            _extract_action_result(kubernetes_analysis)
-            if kubernetes_analysis
-            else (
-                f"{len(kubernetes_tool_results)} tool response(s) from Kubernetes MCP"
-                if kubernetes_tool_results
-                else "No agent summary"
-            )
-        )
-        k_desc = (
-            _clean_agent_description(kubernetes_analysis)
-            if kubernetes_analysis
-            else "Raw Kubernetes MCP tool output below. Mutating calls (patch/delete/scale) indicate automated remediation attempts."
-        )
-        insights.append(
-            {
-                "type": "kubernetes",
-                "key": k_title,
-                "value": k_value,
-                "result": _format_tool_results(kubernetes_tool_results),
-                "description": k_desc,
-            }
-        )
+    if kubernetes_report or kubernetes_tool_results:
+        insights.append(_build_insight("kubernetes", kubernetes_report, kubernetes_tool_results))
 
     api_logger.info(f"Analysis complete in {step_count} steps, {len(insights)} insights")
 
     return {
         "insights": insights,
         "resolution_summary": _clean_summary(final_summary),
+    }
+
+
+def _coerce_worker_report(report: Any) -> WorkerReport:
+    return report if isinstance(report, WorkerReport) else WorkerReport.model_validate(report)
+
+
+def _build_insight(
+    insight_type: str, report: WorkerReport | None, tool_results: list
+) -> dict[str, str]:
+    default_key = (
+        "Log analysis"
+        if insight_type == "log"
+        else "Metrics analysis"
+        if insight_type == "metric"
+        else "Kubernetes analysis"
+    )
+    value = (
+        report.summary
+        if report
+        else (
+            f"{len(tool_results)} tool response(s) available"
+            if tool_results
+            else "No worker summary available"
+        )
+    )
+    description = (
+        "\n".join(f"- [{item.source}] {item.detail}" for item in report.evidence)
+        if report and report.evidence
+        else "No structured evidence provided."
+    )
+    if report:
+        description = f"{description}\nConfidence: {report.confidence}"
+    return {
+        "type": insight_type,
+        "key": default_key,
+        "value": value[:150] + "..." if len(value) > 150 else value,
+        "result": _format_tool_results(tool_results),
+        "description": description[:1500] + "..." if len(description) > 1500 else description,
     }
 
 
