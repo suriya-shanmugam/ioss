@@ -169,3 +169,53 @@ def test_pods_exec_after_ssa_is_not_pre_blocked():
     )
     # Should not be the ordering-enforcement error
     assert "resources_create_or_update" not in str(result.get("error", ""))
+
+
+def _pvc_full_state() -> dict:
+    return {
+        "execution_policy": _policy(),
+        "diagnosis_context": {
+            "incident_summary": "PVCFull: the cartservice PVC is at 100% capacity due to a pvc-filler sidecar",
+            "scope": {"namespace": "app"},
+            "candidate_targets": {"deployment_name": "api", "pod_names": ["api-123"]},
+            "hypothesis": {
+                "category": "pvc_full",
+                "statement": "A pvc-filler container filled the volume; disk full.",
+            },
+        },
+    }
+
+
+def test_pods_exec_before_ssa_allowed_for_pvc_full():
+    """PVCFull runbook requires pods_exec before any SSA patch; guard must not block it."""
+    ledger = ExecutionLedger()
+    result, _ = execute_next_invocation(
+        unique_id="u3",
+        tool="mcp:kubernetes:pods_exec",
+        args={
+            "namespace": "app",
+            "name": "api-123",
+            "container": "pvc-filler",
+            "command": ["rm", "-f", "/data/.pvc-fill.dat"],
+        },
+        registry={},
+        ledger=ledger,
+        state=_pvc_full_state(),
+    )
+    # Must NOT be the SSA-ordering enforcement error
+    assert "resources_create_or_update" not in str(result.get("error", ""))
+
+
+def test_pods_exec_before_ssa_still_blocked_for_non_pvc():
+    """SSA-first guard still fires for non-PVCFull scenarios (regression guard)."""
+    ledger = ExecutionLedger()
+    result, _ = execute_next_invocation(
+        unique_id="u4",
+        tool="mcp:kubernetes:pods_exec",
+        args={"namespace": "app", "name": "api-123", "command": ["kubectl", "version"]},
+        registry={},
+        ledger=ledger,
+        state=_state_with_policy(),
+    )
+    assert result.get("isError") is True
+    assert "resources_create_or_update" in result["error"]

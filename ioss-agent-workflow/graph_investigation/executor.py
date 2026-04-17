@@ -45,6 +45,24 @@ def _has_attempted_patch(ledger: ExecutionLedger) -> bool:
     )
 
 
+_PVC_FULL_KEYWORDS = frozenset({
+    "pvcfull", "pvc-full", "pvc full", "pvc-filler",
+    "disk full", "no space left", "volume full", "storage full",
+    "diskpressure", "disk pressure",
+})
+
+
+def _is_pvc_full_scenario(state: dict) -> bool:
+    dc = state.get("diagnosis_context") or {}
+    texts = [
+        dc.get("incident_summary") or "",
+        (dc.get("hypothesis") or {}).get("statement") or "",
+        (dc.get("hypothesis") or {}).get("category") or "",
+    ]
+    combined = " ".join(texts).lower()
+    return any(kw in combined for kw in _PVC_FULL_KEYWORDS)
+
+
 def execute_next_invocation(
     *,
     unique_id: str,
@@ -64,18 +82,21 @@ def execute_next_invocation(
     # Enforce this ordering: pods_exec is only permitted after at least one
     # resources_create_or_update has been attempted. This prevents the agent from
     # skipping the primary SSA path and jumping straight to the exec fallback.
+    # PVCFull is exempt: its runbook requires pods_exec first (delete fill file),
+    # then SSA later (remove sidecar). Applying the guard there makes it irresolvable.
     if tool == "mcp:kubernetes:pods_exec" and not _has_attempted_patch(ledger):
-        return {
-            "isError": True,
-            "error": (
-                "pods_exec is not permitted as the first remediation action. "
-                "You must first attempt the SSA remediation path using "
-                "mcp:kubernetes:resources_create_or_update to patch the Deployment. "
-                "Only fall back to pods_exec if the SSA approach is fully exhausted."
-            ),
-            "tool": tool,
-            "params": work_args,
-        }, work_args
+        if not _is_pvc_full_scenario(state or {}):
+            return {
+                "isError": True,
+                "error": (
+                    "pods_exec is not permitted as the first remediation action. "
+                    "You must first attempt the SSA remediation path using "
+                    "mcp:kubernetes:resources_create_or_update to patch the Deployment. "
+                    "Only fall back to pods_exec if the SSA approach is fully exhausted."
+                ),
+                "tool": tool,
+                "params": work_args,
+            }, work_args
 
     validation = validate_kubernetes_tool_call(
         tool,
