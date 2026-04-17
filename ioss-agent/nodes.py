@@ -5,7 +5,7 @@ Includes detailed logging for debugging agent flow.
 """
 
 import json
-from typing import Literal
+from typing import Any, Literal
 
 from agent_prompts import get_supervisor_prompt
 from agents import get_role_config
@@ -16,7 +16,7 @@ from budgets import (
 from config import get_config
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from logger import log_agent_logger, metrics_agent_logger, supervisor_logger, tool_logger
-from models import AnalysisContext, WorkerReport
+from models import AnalysisContext, ToolUseRecord, WorkerMemory, WorkerReport
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from structured_output import invoke_structured
 
@@ -62,6 +62,9 @@ ROLE_BY_AGENT_NAME = {
 
 
 WORKER_AGENT_NAMES = frozenset({"LogAgent", "MetricsAgent", "KubernetesAgent"})
+MAX_TOOL_ARG_KEYS = 8
+MAX_TOOL_ARG_ITEMS = 8
+MAX_TOOL_ARG_TEXT = 200
 
 
 def _result_type_for_agent(agent_name: str) -> str:
@@ -95,10 +98,69 @@ def _parse_worker_report(agent_name: str, response_content: str) -> WorkerReport
         return _default_worker_report(agent_name, response_content)
 
 
+def _compact_value(value: Any) -> Any:
+    if isinstance(value, str):
+        return value[:MAX_TOOL_ARG_TEXT]
+    if isinstance(value, list):
+        return [_compact_value(item) for item in value[:MAX_TOOL_ARG_ITEMS]]
+    if isinstance(value, dict):
+        keys = list(value.keys())[:MAX_TOOL_ARG_KEYS]
+        return {str(key): _compact_value(value[key]) for key in keys}
+    return value
+
+
+def _collect_tool_use_records(final_messages: list) -> list[ToolUseRecord]:
+    records: list[ToolUseRecord] = []
+    for msg in final_messages:
+        if not isinstance(msg, AIMessage) or not msg.tool_calls:
+            continue
+        for tool_call in msg.tool_calls:
+            tool_name = str(tool_call.get("name") or "unknown")
+            args = tool_call.get("args") or {}
+            normalized_args = (
+                _compact_value(args) if isinstance(args, dict) else {"value": str(args)}
+            )
+            records.append(ToolUseRecord(tool_name=tool_name, args=normalized_args))
+    return records
+
+
+def _build_worker_memory(
+    *, worker_report: WorkerReport, final_messages: list, prior_memory: WorkerMemory | None = None
+) -> WorkerMemory:
+    return WorkerMemory(
+        summary=worker_report.summary,
+        confidence=worker_report.confidence,
+        evidence=worker_report.evidence or (prior_memory.evidence if prior_memory else []),
+        tools_used=_collect_tool_use_records(final_messages),
+    )
+
+
+def _format_worker_memory_for_prompt(memory: WorkerMemory | dict | None) -> str:
+    if not memory:
+        return ""
+    worker_memory = (
+        memory if isinstance(memory, WorkerMemory) else WorkerMemory.model_validate(memory)
+    )
+    payload = worker_memory.model_dump(mode="json")
+    instructions = (
+        "PRIOR_WORKER_MEMORY_JSON is carry-forward state from this same worker's earlier turns.\n"
+        "Use it to avoid repeating the same investigation steps and to build on prior evidence."
+    )
+    return f"{instructions}\n\nPRIOR_WORKER_MEMORY_JSON:\n{json.dumps(payload, ensure_ascii=True)}"
+
+
+def _build_worker_input(task: str, memory: WorkerMemory | dict | None) -> str:
+    memory_block = _format_worker_memory_for_prompt(memory)
+    if not memory_block:
+        return task
+    return f"{task}\n\n{memory_block}"
+
+
 def _finalize_agent_result(
     *,
     agent_name: str,
     final_messages: list,
+    prior_memory: WorkerMemory | dict | None,
     logger,
 ) -> dict:
     tool_results_list = []
@@ -113,19 +175,31 @@ def _finalize_agent_result(
             break
 
     worker_report = _parse_worker_report(agent_name, response_content)
+    worker_memory = _build_worker_memory(
+        worker_report=worker_report,
+        final_messages=final_messages,
+        prior_memory=(
+            prior_memory
+            if isinstance(prior_memory, WorkerMemory) or prior_memory is None
+            else WorkerMemory.model_validate(prior_memory)
+        ),
+    )
 
     logger.info(f"Final response: {response_content[:200]}...")
     logger.info(f"Tool results collected: {len(tool_results_list)}")
     logger.info("Structured worker summary: %s", worker_report.summary[:200])
     result_type = _result_type_for_agent(agent_name)
     report_payload = worker_report.model_dump(mode="json")
+    memory_payload = worker_memory.model_dump(mode="json")
     logger.info("Structured worker report: %s", json.dumps(report_payload))
+    logger.info("Worker memory updated: %s", json.dumps(memory_payload))
     logger.info("-" * 50)
     return {
         "messages": [AIMessage(content=f"[{agent_name}] {worker_report.summary}", name=agent_name)],
         "specialist_invocation_count": 1,
         "tool_results": {result_type: tool_results_list},
         "worker_reports": {result_type: report_payload},
+        "worker_memory": {result_type: memory_payload},
     }
 
 
@@ -294,8 +368,13 @@ def create_agent_node(agent, agent_name: str):
 
         last_message = state["messages"][-1]
         task = last_message.content if hasattr(last_message, "content") else str(last_message)
+        result_type = _result_type_for_agent(agent_name)
+        prior_memory = (state.get("worker_memory") or {}).get(result_type)
+        worker_input = _build_worker_input(task, prior_memory)
 
         logger.info(f"Task received: {task[:150]}...")
+        if prior_memory:
+            logger.info("Carry-forward worker memory available for %s", result_type)
 
         logger.info("Invoking ReAct agent...")
         recursion_config = _agent_recursion_config(agent_name)
@@ -303,7 +382,7 @@ def create_agent_node(agent, agent_name: str):
 
         with tool_turn_budget(turn_tool_call_limit):
             result = await agent.ainvoke(
-                {"messages": [HumanMessage(content=task)]},
+                {"messages": [HumanMessage(content=worker_input)]},
                 config=recursion_config,
             )
 
@@ -338,6 +417,7 @@ def create_agent_node(agent, agent_name: str):
         return _finalize_agent_result(
             agent_name=agent_name,
             final_messages=final_messages,
+            prior_memory=prior_memory,
             logger=logger,
         )
     return agent_node
@@ -381,15 +461,20 @@ def create_context_aware_agent_node(agent_factory, agent_name: str, tools: list)
 
         last_message = state["messages"][-1]
         task = last_message.content if hasattr(last_message, "content") else str(last_message)
+        result_type = _result_type_for_agent(agent_name)
+        prior_memory = (state.get("worker_memory") or {}).get(result_type)
+        worker_input = _build_worker_input(task, prior_memory)
 
         logger.info(f"Task: {task[:150]}...")
+        if prior_memory:
+            logger.info("Carry-forward worker memory available for %s", result_type)
         logger.info("Invoking ReAct agent...")
         recursion_config = _agent_recursion_config(agent_name)
         turn_tool_call_limit = get_config().diagnosis_turn_tool_call_limit
 
         with tool_turn_budget(turn_tool_call_limit):
             result = await agent.ainvoke(
-                {"messages": [HumanMessage(content=task)]},
+                {"messages": [HumanMessage(content=worker_input)]},
                 config=recursion_config,
             )
 
@@ -439,6 +524,7 @@ def create_context_aware_agent_node(agent_factory, agent_name: str, tools: list)
         return _finalize_agent_result(
             agent_name=agent_name,
             final_messages=final_messages,
+            prior_memory=prior_memory,
             logger=logger,
         )
     return agent_node

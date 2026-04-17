@@ -20,7 +20,7 @@ from langgraph.graph.message import add_messages
 from logger import graph_logger
 from nodes import create_agent_node, create_context_aware_agent_node, supervisor_node
 
-from models import AnalysisContext
+from models import AnalysisContext, WorkerMemory
 
 
 def merge_tool_results(existing: dict, new: dict) -> dict:
@@ -45,6 +45,59 @@ def merge_worker_reports(existing: dict, new: dict) -> dict:
     return existing
 
 
+MAX_WORKER_MEMORY_EVIDENCE = 12
+MAX_WORKER_MEMORY_TOOLS = 12
+
+
+def merge_worker_memory(existing: dict, new: dict) -> dict:
+    """Merge compact per-worker memory across repeated worker visits."""
+    merged = dict(existing or {})
+
+    for key in ("log", "metric", "kubernetes"):
+        if key not in (new or {}):
+            continue
+
+        incoming_payload = new[key]
+        if not incoming_payload:
+            continue
+
+        current = WorkerMemory.model_validate(merged.get(key) or {})
+        incoming = (
+            incoming_payload
+            if isinstance(incoming_payload, WorkerMemory)
+            else WorkerMemory.model_validate(incoming_payload)
+        )
+
+        evidence = current.evidence + incoming.evidence
+        deduped_evidence = []
+        seen_evidence: set[tuple[str, str]] = set()
+        for item in evidence:
+            signature = (item.source, item.detail)
+            if signature in seen_evidence:
+                continue
+            seen_evidence.add(signature)
+            deduped_evidence.append(item)
+
+        tools_used = current.tools_used + incoming.tools_used
+        deduped_tools = []
+        seen_tools: set[tuple[str, str]] = set()
+        for item in tools_used:
+            signature = (item.tool_name, repr(sorted(item.args.items())))
+            if signature in seen_tools:
+                continue
+            seen_tools.add(signature)
+            deduped_tools.append(item)
+
+        merged[key] = WorkerMemory(
+            summary=incoming.summary or current.summary,
+            confidence=incoming.confidence or current.confidence,
+            evidence=deduped_evidence[-MAX_WORKER_MEMORY_EVIDENCE:],
+            tools_used=deduped_tools[-MAX_WORKER_MEMORY_TOOLS:],
+        ).model_dump(mode="json")
+
+    return merged
+
+
 class AgentState(TypedDict):
     """State for the multi-agent workflow."""
 
@@ -54,6 +107,7 @@ class AgentState(TypedDict):
     specialist_invocation_count: Annotated[int, add]
     tool_results: Annotated[dict, merge_tool_results]  # Stores raw tool outputs
     worker_reports: Annotated[dict, merge_worker_reports]
+    worker_memory: Annotated[dict, merge_worker_memory]
 
 
 def build_graph(mcp_tools: List[BaseTool]) -> StateGraph:

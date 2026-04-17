@@ -73,6 +73,13 @@ class EvidenceItem(BaseModel):
     detail: str
 
 
+class ToolUseRecord(BaseModel):
+    """Compact record of a worker tool call."""
+
+    tool_name: str
+    args: Dict[str, Any] = Field(default_factory=dict)
+
+
 class WorkerReport(BaseModel):
     """Structured final output emitted by a worker agent."""
 
@@ -86,6 +93,15 @@ class WorkerReportEnvelope(BaseModel):
 
     valid: bool
     report: Optional[WorkerReport] = None
+
+
+class WorkerMemory(BaseModel):
+    """Carry-forward memory for a worker across repeated supervisor visits."""
+
+    summary: str = ""
+    confidence: Optional[Literal["low", "medium", "high"]] = None
+    evidence: List[EvidenceItem] = Field(default_factory=list)
+    tools_used: List[ToolUseRecord] = Field(default_factory=list)
 
 
 class AnalysisResult(BaseModel):
