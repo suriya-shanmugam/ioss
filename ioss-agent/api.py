@@ -21,7 +21,7 @@ from nodes import stringify_ai_content
 from pydantic import BaseModel
 from tracing import setup_tracing
 
-from models import AnalysisContext, WorkerReport
+from models import AnalysisContext, WorkerReport, WorkerReportEnvelope
 
 # --- Global State ---
 mcp_tools = None
@@ -511,6 +511,9 @@ Instructions:
     log_report = None
     metric_report = None
     kubernetes_report = None
+    log_report_envelope = None
+    metric_report_envelope = None
+    kubernetes_report_envelope = None
     final_summary = None
     step_count = 0
 
@@ -550,11 +553,16 @@ Instructions:
                 if value.get("worker_reports"):
                     reports = value["worker_reports"]
                     if reports.get("log"):
-                        log_report = _coerce_worker_report(reports["log"])
+                        log_report_envelope = _coerce_worker_report_envelope(reports["log"])
+                        log_report = log_report_envelope.report
                     if reports.get("metric"):
-                        metric_report = _coerce_worker_report(reports["metric"])
+                        metric_report_envelope = _coerce_worker_report_envelope(reports["metric"])
+                        metric_report = metric_report_envelope.report
                     if reports.get("kubernetes"):
-                        kubernetes_report = _coerce_worker_report(reports["kubernetes"])
+                        kubernetes_report_envelope = _coerce_worker_report_envelope(
+                            reports["kubernetes"]
+                        )
+                        kubernetes_report = kubernetes_report_envelope.report
 
                 if value.get("messages"):
                     for msg in value["messages"]:
@@ -601,13 +609,22 @@ Instructions:
     insights = []
 
     if log_report or log_tool_results:
-        insights.append(_build_insight("log", log_report, log_tool_results))
+        insights.append(_build_insight("log", log_report, log_tool_results, log_report_envelope))
 
     if metric_report or metric_tool_results:
-        insights.append(_build_insight("metric", metric_report, metric_tool_results))
+        insights.append(
+            _build_insight("metric", metric_report, metric_tool_results, metric_report_envelope)
+        )
 
     if kubernetes_report or kubernetes_tool_results:
-        insights.append(_build_insight("kubernetes", kubernetes_report, kubernetes_tool_results))
+        insights.append(
+            _build_insight(
+                "kubernetes",
+                kubernetes_report,
+                kubernetes_tool_results,
+                kubernetes_report_envelope,
+            )
+        )
 
     api_logger.info(f"Analysis complete in {step_count} steps, {len(insights)} insights")
 
@@ -617,12 +634,19 @@ Instructions:
     }
 
 
-def _coerce_worker_report(report: Any) -> WorkerReport:
-    return report if isinstance(report, WorkerReport) else WorkerReport.model_validate(report)
+def _coerce_worker_report_envelope(report: Any) -> WorkerReportEnvelope:
+    return (
+        report
+        if isinstance(report, WorkerReportEnvelope)
+        else WorkerReportEnvelope.model_validate(report)
+    )
 
 
 def _build_insight(
-    insight_type: str, report: WorkerReport | None, tool_results: list
+    insight_type: str,
+    report: WorkerReport | None,
+    tool_results: list,
+    report_envelope: WorkerReportEnvelope | None = None,
 ) -> dict[str, str]:
     default_key = (
         "Log analysis"
@@ -647,6 +671,11 @@ def _build_insight(
     )
     if report:
         description = f"{description}\nConfidence: {report.confidence}"
+    if report_envelope and not report_envelope.valid:
+        description = (
+            "Structured worker output was invalid JSON and fell back to a default low-confidence report.\n"
+            f"{description}"
+        )
     return {
         "type": insight_type,
         "key": default_key,

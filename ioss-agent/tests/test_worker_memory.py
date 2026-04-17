@@ -1,8 +1,8 @@
 from graph import merge_worker_memory
 from langchain_core.messages import AIMessage
-from nodes import _build_worker_input, _build_worker_memory
+from nodes import _build_worker_input, _build_worker_memory, _parse_worker_report
 
-from models import EvidenceItem, ToolUseRecord, WorkerMemory, WorkerReport
+from models import EvidenceItem, ToolUseRecord, WorkerMemory, WorkerReport, WorkerReportEnvelope
 
 
 def test_merge_worker_memory_updates_summary_and_dedupes_entries():
@@ -88,3 +88,12 @@ def test_build_worker_memory_uses_latest_report_and_current_turn_tools():
     assert memory.tools_used == [
         ToolUseRecord(tool_name="query_prometheus", args={"expr": "rate(cpu[5m])"})
     ]
+
+
+def test_parse_worker_report_marks_invalid_json_as_invalid():
+    envelope = _parse_worker_report("LogAgent", "not-json")
+
+    assert envelope == WorkerReportEnvelope(
+        valid=False,
+        report=WorkerReport(summary="not-json", evidence=[], confidence="low"),
+    )

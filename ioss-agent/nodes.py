@@ -16,7 +16,13 @@ from budgets import (
 from config import get_config
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from logger import log_agent_logger, metrics_agent_logger, supervisor_logger, tool_logger
-from models import AnalysisContext, ToolUseRecord, WorkerMemory, WorkerReport
+from models import (
+    AnalysisContext,
+    ToolUseRecord,
+    WorkerMemory,
+    WorkerReport,
+    WorkerReportEnvelope,
+)
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from structured_output import invoke_structured
 
@@ -87,15 +93,21 @@ def _default_worker_report(agent_name: str, response_content: str) -> WorkerRepo
     return WorkerReport(summary=summary, evidence=[], confidence="low")
 
 
-def _parse_worker_report(agent_name: str, response_content: str) -> WorkerReport:
+def _parse_worker_report(agent_name: str, response_content: str) -> WorkerReportEnvelope:
     try:
-        return WorkerReport.model_validate_json(response_content)
+        return WorkerReportEnvelope(
+            valid=True, report=WorkerReport.model_validate_json(response_content)
+        )
     except ValidationError as exc:
         tool_logger.warning("Invalid structured worker output agent=%s error=%s", agent_name, exc)
-        return _default_worker_report(agent_name, response_content)
+        return WorkerReportEnvelope(
+            valid=False, report=_default_worker_report(agent_name, response_content)
+        )
     except json.JSONDecodeError as exc:
         tool_logger.warning("Non-JSON structured worker output agent=%s error=%s", agent_name, exc)
-        return _default_worker_report(agent_name, response_content)
+        return WorkerReportEnvelope(
+            valid=False, report=_default_worker_report(agent_name, response_content)
+        )
 
 
 def _compact_value(value: Any) -> Any:
@@ -174,7 +186,10 @@ def _finalize_agent_result(
             response_content = stringify_ai_content(msg.content)
             break
 
-    worker_report = _parse_worker_report(agent_name, response_content)
+    worker_report_envelope = _parse_worker_report(agent_name, response_content)
+    worker_report = worker_report_envelope.report or _default_worker_report(
+        agent_name, response_content
+    )
     worker_memory = _build_worker_memory(
         worker_report=worker_report,
         final_messages=final_messages,
@@ -189,7 +204,7 @@ def _finalize_agent_result(
     logger.info(f"Tool results collected: {len(tool_results_list)}")
     logger.info("Structured worker summary: %s", worker_report.summary[:200])
     result_type = _result_type_for_agent(agent_name)
-    report_payload = worker_report.model_dump(mode="json")
+    report_payload = worker_report_envelope.model_dump(mode="json")
     memory_payload = worker_memory.model_dump(mode="json")
     logger.info("Structured worker report: %s", json.dumps(report_payload))
     logger.info("Worker memory updated: %s", json.dumps(memory_payload))
@@ -255,7 +270,10 @@ async def supervisor_node(state: dict) -> dict:
     messages = [{"role": "system", "content": system_prompt}]
     if worker_reports:
         messages.append(
-            {"role": "system", "content": _format_worker_reports_for_supervisor(worker_reports)}
+            {
+                "role": "system",
+                "content": _format_worker_reports_for_supervisor(worker_reports),
+            }
         )
     messages.extend(
         converted
@@ -330,17 +348,20 @@ def _format_worker_reports_for_supervisor(worker_reports: dict) -> str:
             normalized_reports[report_type] = None
             continue
         try:
-            worker_report = (
-                report if isinstance(report, WorkerReport) else WorkerReport.model_validate(report)
+            worker_report_envelope = (
+                report
+                if isinstance(report, WorkerReportEnvelope)
+                else WorkerReportEnvelope.model_validate(report)
             )
         except ValidationError:
-            normalized_reports[report_type] = {"invalid": True}
+            normalized_reports[report_type] = {"valid": False, "report": None}
             continue
 
-        normalized_reports[report_type] = worker_report.model_dump(mode="json")
+        normalized_reports[report_type] = worker_report_envelope.model_dump(mode="json")
 
     instructions = (
         "WORKER_REPORTS_JSON is a JSON object keyed by worker domain: log, metric, kubernetes.\n"
+        "Each entry contains: valid and report.\n"
         "Each worker report contains: summary, confidence, and evidence[].\n"
         "Each evidence item contains: source and detail.\n"
         "Use this JSON as the primary evidence from workers when routing or synthesizing findings."
