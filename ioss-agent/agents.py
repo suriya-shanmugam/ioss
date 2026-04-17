@@ -10,6 +10,11 @@ from config import get_config
 from langchain_core.tools import BaseTool
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.prebuilt import create_react_agent
+from mcp_runtime.factory import build_tools_for_agent
+from mcp_runtime.providers.kubernetes import (
+    KUBERNETES_ANALYSIS_TOOL_NAMES,
+    KUBERNETES_TOOL_NAMES,
+)
 
 from models import AnalysisContext
 
@@ -248,7 +253,7 @@ def get_supervisor_prompt(context: Optional[AnalysisContext] = None) -> str:
 YOUR TEAM:
 1. **LogAgent**: Queries Grafana Loki (LogQL) only — aggregated log search across services. Does NOT list pods or get logs from a specific pod.
 2. **MetricsAgent**: Queries Prometheus via Grafana — CPU, memory, resource metrics.
-3. **KubernetesAgent**: Kubernetes API — list pods, pod status, get pod logs (kubectl-style), describe pods/deployments, list nodes. Use this for ANY pod/cluster listing or pod-level logs.
+3. **KubernetesAgent**: Kubernetes API — list pods, inspect pod status, fetch pod logs, inspect workloads/resources, list nodes. Use this for ANY pod/cluster listing or pod-level logs.
 
 YOUR RESPONSIBILITIES:
 1. Route tasks to the appropriate agent based on what the user asked for
@@ -258,7 +263,7 @@ YOUR RESPONSIBILITIES:
 ROUTING RULES — FOLLOW STRICTLY:
 - Route to "KubernetesAgent" for:
   * Listing pods (any phrasing: "list pods", "pods in namespace X", "pods in CrashLoopBackOff", "unhealthy pods", "which pods are failing") — ALWAYS KubernetesAgent
-  * Pod logs from a specific pod or deployment ("get logs for pod X", "frontend pod logs") — KubernetesAgent has get_pod_logs; use it, NOT LogAgent
+  * Pod logs from a specific pod or deployment ("get logs for pod X", "frontend pod logs") — KubernetesAgent has pod-log/resource inspection tools; use it, NOT LogAgent
   * Pod status, describe pod, list deployments, list nodes — KubernetesAgent
 - Route to "LogAgent" ONLY for: user explicitly wants Loki/LogQL or "search logs across services" or "errors in Loki" — NOT for listing pods or getting logs from one pod
 - Route to "MetricsAgent" for: Prometheus metrics, CPU/memory, resource usage (when user asks for metrics)
@@ -298,62 +303,22 @@ The payment-service is experiencing database connection pool exhaustion, causing
     return base_prompt
 
 
-# Supports both legacy custom server names and current kubernetes-mcp-server names.
-KUBERNETES_TOOL_NAMES = {
-    # Legacy/custom naming
-    "list_pods",
-    "get_pod_status",
-    "get_pod_logs",
-    "describe_pod",
-    "get_pod_events",
-    "list_deployments",
-    "get_deployment_status",
-    "restart_deployment",
-    "list_nodes",
-    "get_node_status",
-    # Current upstream kubernetes-mcp-server naming
-    "pods_list",
-    "pods_list_in_namespace",
-    "pods_get",
-    "pods_log",
-    "pods_top",
-    "pods_delete",
-    "pods_exec",
-    "pods_run",
-    "events_list",
-    "namespaces_list",
-    "nodes_top",
-    "nodes_log",
-    "nodes_stats_summary",
-    "resources_get",
-    "resources_list",
-    "resources_create_or_update",
-    "resources_scale",
-    "resources_delete",
-    "configuration_view",
-}
-
-
 def get_kubernetes_agent_prompt(context: Optional[AnalysisContext] = None) -> str:
     """
     System prompt for the Kubernetes Agent.
-    Uses Kubernetes MCP tools for listing pods, getting logs, describing resources, etc.
+    Uses Kubernetes MCP tools for listing pods, getting logs, and inspecting resources.
     """
     base_prompt = """You are a Kubernetes / DevOps specialist. You have access to tools that query the Kubernetes API.
 
-TOOL-NAME COMPATIBILITY NOTE:
-- This environment may expose either legacy tool names (list_pods, get_pod_logs, describe_pod, ...)
-  OR upstream kubernetes-mcp-server names (pods_list, pods_log, pods_get, events_list, resources_*).
-- Always call the tool names that actually exist in the current tool list.
-
 USAGE GUIDANCE:
-- Always specify namespace when required (default is "default"). For user requests like "online-boutique", use namespace "online-boutique".
-- For listing pods, prefer: pods_list_in_namespace (or list_pods / pods_list if available).
-- For pod details/status, prefer: pods_get (or describe_pod / get_pod_status if available).
-- For pod logs, prefer: pods_log (or get_pod_logs if available).
-- For events, use: events_list (or get_pod_events if available).
-- For deployment and generic workload actions, use: resources_get/resources_list/resources_scale/resources_create_or_update when specific deployment tools are unavailable.
-- For node visibility, use: nodes_top / nodes_stats_summary / nodes_log (or list_nodes / get_node_status if available).
+- Always specify namespace when required. For user requests like "online-boutique", use namespace "online-boutique".
+- For listing pods in one namespace, prefer: pods_list_in_namespace.
+- For cluster-wide pod inspection, use: pods_list.
+- For pod details/status, use: pods_get.
+- For pod logs, use: pods_log.
+- For events, use: events_list.
+- For deployment and generic workload actions, use: resources_get/resources_list/resources_scale/resources_create_or_update/resources_delete as appropriate.
+- For node visibility, use: nodes_top / nodes_stats_summary / nodes_log.
 """
 
     if context:
@@ -381,7 +346,7 @@ def create_log_agent(tools: List[BaseTool], context: Optional[AnalysisContext] =
     """
     Create a Log Analysis Agent using LangGraph's ReAct pattern.
     """
-    log_tools = [t for t in tools if t.name == "query_loki_logs"]
+    log_tools = build_tools_for_agent(agent_name="LogAgent", tools=tools, context=context)
 
     if not log_tools:
         raise ValueError("No 'query_loki_logs' tool found in provided tools")
@@ -400,7 +365,7 @@ def create_metrics_agent(tools: List[BaseTool], context: Optional[AnalysisContex
     """
     Create a Metrics Analysis Agent using LangGraph's ReAct pattern.
     """
-    metrics_tools = [t for t in tools if t.name == "query_prometheus"]
+    metrics_tools = build_tools_for_agent(agent_name="MetricsAgent", tools=tools, context=context)
 
     if not metrics_tools:
         raise ValueError("No 'query_prometheus' tool found in provided tools")
@@ -418,13 +383,16 @@ def create_metrics_agent(tools: List[BaseTool], context: Optional[AnalysisContex
 def create_kubernetes_agent(tools: List[BaseTool], context: Optional[AnalysisContext] = None):
     """
     Create a Kubernetes Agent using LangGraph's ReAct pattern.
-    Uses tools from the Kubernetes MCP (list_pods, get_pod_logs, etc.).
+    Uses tools from the Kubernetes MCP (pods_list, pods_log, resources_*, etc.).
     """
-    k8s_tools = [t for t in tools if t.name in KUBERNETES_TOOL_NAMES]
+    allowed_names = (
+        KUBERNETES_TOOL_NAMES if context and context.remediate else KUBERNETES_ANALYSIS_TOOL_NAMES
+    )
+    k8s_tools = build_tools_for_agent(agent_name="KubernetesAgent", tools=tools, context=context)
     if not k8s_tools:
         raise ValueError(
             "No Kubernetes tools found in provided tools. "
-            "Expected at least one of: " + ", ".join(sorted(KUBERNETES_TOOL_NAMES))
+            "Expected at least one of: " + ", ".join(sorted(allowed_names))
         )
     llm = get_worker_llm()
     system_prompt = get_kubernetes_agent_prompt(context)
