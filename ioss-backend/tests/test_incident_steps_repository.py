@@ -28,6 +28,20 @@ def test_create_incident_step_writes_expected_item(monkeypatch):
     assert item["dispatch_id"] is None
 
 
+def test_create_incident_step_uses_configured_default_max_attempts(monkeypatch):
+    table = Mock()
+    monkeypatch.setattr(step_repo, "get_incident_steps_table", Mock(return_value=table))
+    monkeypatch.setattr(step_repo.uuid, "uuid4", Mock(return_value="abcd1234efgh5678"))
+
+    step_repo.create_incident_step(
+        "inc-123",
+        input_payload={"status": "analyzing"},
+    )
+
+    item = table.put_item.call_args.kwargs["Item"]
+    assert item["max_attempts"] == 1
+
+
 def test_get_incident_step_returns_item(monkeypatch):
     table = Mock()
     table.get_item.return_value = {
@@ -146,3 +160,15 @@ def test_list_incident_steps_returns_sorted_steps(monkeypatch):
     table.query.assert_called_once()
     assert table.query.call_args.kwargs["IndexName"] == "IncidentIdIndex"
     table.scan.assert_not_called()
+
+
+def test_build_incident_step_item_omits_max_attempts_for_non_runnable_step():
+    item = step_repo.build_incident_step_item(
+        "inc-123",
+        step_id="step-123",
+        kind="approval",
+        payload={"approved": True},
+    )
+
+    assert item["attempt"] is None
+    assert item["max_attempts"] is None

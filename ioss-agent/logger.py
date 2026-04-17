@@ -52,6 +52,8 @@ class ColoredFormatter(logging.Formatter):
         "api": Colors.BRIGHT_CYAN,
         "worker": Colors.GREEN,
         "graph": Colors.WHITE,
+        "config": Colors.BLUE,
+        "factory": Colors.MAGENTA,
     }
 
     def format(self, record):
@@ -142,3 +144,5 @@ tool_logger = get_logger("ioss.tool", "tool")
 api_logger = get_logger("ioss.api", "api")
 worker_logger = get_logger("ioss.worker", "worker")
 graph_logger = get_logger("ioss.graph", "graph")
+config_logger = get_logger("ioss.config", "config")
+agent_factory_logger = get_logger("ioss.agent_factory", "factory")

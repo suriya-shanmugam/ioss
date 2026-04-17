@@ -180,6 +180,70 @@ variable "ioss_agent_kubernetes_mcp_url" {
   }
 }
 
+variable "ioss_agent_runtime_config" {
+  description = "Role-based runtime LLM config rendered by Terraform into the ioss-agent runtime ConfigMap."
+  type = object({
+    supervisor = object({
+      provider        = string
+      model           = string
+      temperature     = number
+      max_retries     = number
+      recursion_limit = number
+    })
+    kubernetes_agent = object({
+      provider        = string
+      model           = string
+      temperature     = number
+      max_retries     = number
+      recursion_limit = number
+    })
+    logs_agent = object({
+      provider        = string
+      model           = string
+      temperature     = number
+      max_retries     = number
+      recursion_limit = number
+    })
+    metrics_agent = object({
+      provider        = string
+      model           = string
+      temperature     = number
+      max_retries     = number
+      recursion_limit = number
+    })
+  })
+  default = {
+    supervisor = {
+      provider        = "gemini"
+      model           = "gemini-2.5-flash"
+      temperature     = 0
+      max_retries     = 3
+      recursion_limit = 10
+    }
+    kubernetes_agent = {
+      provider        = "gemini"
+      model           = "gemini-2.5-flash"
+      temperature     = 0
+      max_retries     = 3
+      recursion_limit = 10
+    }
+    logs_agent = {
+      provider        = "gemini"
+      model           = "gemini-2.5-flash"
+      temperature     = 0
+      max_retries     = 3
+      recursion_limit = 10
+    }
+    metrics_agent = {
+      provider        = "gemini"
+      model           = "gemini-2.5-flash"
+      temperature     = 0
+      max_retries     = 3
+      recursion_limit = 10
+    }
+  }
+}
+
 variable "cloudflare_api_token" {
   description = "Cloudflare API token scoped to DNS edit and zone read for the ioss.dev zone."
   type        = string

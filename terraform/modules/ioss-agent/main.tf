@@ -119,19 +119,32 @@ resource "kubernetes_config_map" "ioss_agent" {
   }
 
   data = {
-    SUPERVISOR_MODEL      = var.supervisor_model
-    WORKER_MODEL          = var.worker_model
-    MODEL_TEMPERATURE     = var.model_temperature
-    LOG_SERVICE_NAME      = var.log_service_name
-    LOG_QUERY_LIMIT       = var.log_query_limit
-    LOG_LEVEL             = var.log_level
-    REMEDIATION_NAMESPACE = var.remediation_namespace
+    AGENT_RUNTIME_CONFIG_PATH = "/etc/ioss-agent/agent-runtime-config.yaml"
+    LOG_SERVICE_NAME          = var.log_service_name
+    LOG_QUERY_LIMIT           = var.log_query_limit
+    LOG_LEVEL                 = var.log_level
+    REMEDIATION_NAMESPACE     = var.remediation_namespace
+  }
+}
+
+resource "kubernetes_config_map" "ioss_agent_runtime" {
+  metadata {
+    name      = "ioss-agent-runtime-config"
+    namespace = var.namespace
+    labels = {
+      app = "ioss-agent"
+    }
+  }
+
+  data = {
+    "agent-runtime-config.yaml" = yamlencode(var.agent_runtime_config)
   }
 }
 
 locals {
   secret_string_data = {
     GOOGLE_API_KEY            = var.google_api_key
+    OPENAI_API_KEY            = var.openai_api_key
     GRAFANA_MCP_URL           = var.grafana_mcp_url
     KUBERNETES_MCP_URL        = var.kubernetes_mcp_url
     LOKI_DATASOURCE_UID       = var.loki_datasource_uid
@@ -215,6 +228,16 @@ resource "kubernetes_deployment" "ioss_agent_queue_worker" {
               secret_key_ref {
                 name = kubernetes_secret.ioss_agent.metadata[0].name
                 key  = "GOOGLE_API_KEY"
+              }
+            }
+          }
+
+          env {
+            name = "OPENAI_API_KEY"
+            value_from {
+              secret_key_ref {
+                name = kubernetes_secret.ioss_agent.metadata[0].name
+                key  = "OPENAI_API_KEY"
               }
             }
           }
@@ -329,6 +352,12 @@ resource "kubernetes_deployment" "ioss_agent_queue_worker" {
             value = "600"
           }
 
+          volume_mount {
+            name       = "agent-runtime-config"
+            mount_path = "/etc/ioss-agent"
+            read_only  = true
+          }
+
           resources {
             requests = {
               memory = "256Mi"
@@ -338,6 +367,14 @@ resource "kubernetes_deployment" "ioss_agent_queue_worker" {
               memory = "512Mi"
               cpu    = "500m"
             }
+          }
+        }
+
+        volume {
+          name = "agent-runtime-config"
+
+          config_map {
+            name = kubernetes_config_map.ioss_agent_runtime.metadata[0].name
           }
         }
       }

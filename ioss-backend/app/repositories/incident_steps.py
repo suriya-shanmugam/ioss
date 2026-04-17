@@ -8,6 +8,7 @@ from ioss_common.workflow import AgentResultErrorPayload, StepInputPayload, Step
 from opentelemetry.propagate import inject
 from pydantic import BaseModel
 
+from app.config import settings
 from app.db.dynamo import get_incident_steps_table
 from app.models import (
     RUNNABLE_INCIDENT_STEP_KINDS,
@@ -43,7 +44,7 @@ def build_incident_step_item(
     state: IncidentStepState = IncidentStepState.PENDING,
     input_payload: StepInputPayload | dict[str, Any] | None = None,
     payload: dict[str, Any] | None = None,
-    max_attempts: int = 3,
+    max_attempts: int | None = None,
     attempt: int | None = None,
     next_run_at: str | None = None,
     result_payload: StepResultPayload | dict[str, Any] | None = None,
@@ -71,7 +72,11 @@ def build_incident_step_item(
         "attempt": (
             attempt if attempt is not None else 1 if kind in RUNNABLE_INCIDENT_STEP_KINDS else None
         ),
-        "max_attempts": max_attempts if kind in RUNNABLE_INCIDENT_STEP_KINDS else None,
+        "max_attempts": (
+            (settings.AGENT_STEP_MAX_ATTEMPTS if max_attempts is None else max_attempts)
+            if kind in RUNNABLE_INCIDENT_STEP_KINDS
+            else None
+        ),
         "next_run_at": next_run_at,
         "input_payload": _serialize_payload(input_payload) if input_payload is not None else None,
         "payload": payload,
@@ -94,7 +99,7 @@ def create_incident_step(
     state: IncidentStepState = IncidentStepState.PENDING,
     input_payload: StepInputPayload | dict[str, Any] | None = None,
     payload: dict[str, Any] | None = None,
-    max_attempts: int = 3,
+    max_attempts: int | None = None,
 ) -> str:
     step_id = f"step-{str(uuid.uuid4())[:8]}"
     item = build_incident_step_item(

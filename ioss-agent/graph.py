@@ -11,6 +11,7 @@ from agents import (
     create_log_agent,
     create_metrics_agent,
 )
+from config import load_agent_runtime_config
 from langchain_core.messages import BaseMessage
 from langchain_core.tools import BaseTool
 from langgraph.graph import END, START, StateGraph
@@ -51,6 +52,18 @@ def build_graph(mcp_tools: List[BaseTool]) -> StateGraph:
     graph_logger.info("=" * 50)
     graph_logger.info("BUILDING DYNAMIC WORKFLOW GRAPH")
     graph_logger.info("=" * 50)
+    runtime_config = load_agent_runtime_config()
+    graph_logger.info(
+        "Runtime strategies loaded supervisor=%s/%s kubernetes_agent=%s/%s logs_agent=%s/%s metrics_agent=%s/%s",
+        runtime_config.supervisor.provider,
+        runtime_config.supervisor.model,
+        runtime_config.kubernetes_agent.provider,
+        runtime_config.kubernetes_agent.model,
+        runtime_config.logs_agent.provider,
+        runtime_config.logs_agent.model,
+        runtime_config.metrics_agent.provider,
+        runtime_config.metrics_agent.model,
+    )
 
     graph_logger.info(f"Available tools: {[t.name for t in mcp_tools]}")
 
@@ -129,6 +142,18 @@ def build_static_graph(
     graph_logger.info("=" * 50)
     graph_logger.info("BUILDING STATIC WORKFLOW GRAPH")
     graph_logger.info("=" * 50)
+    runtime_config = load_agent_runtime_config()
+    graph_logger.info(
+        "Runtime strategies loaded supervisor=%s/%s kubernetes_agent=%s/%s logs_agent=%s/%s metrics_agent=%s/%s",
+        runtime_config.supervisor.provider,
+        runtime_config.supervisor.model,
+        runtime_config.kubernetes_agent.provider,
+        runtime_config.kubernetes_agent.model,
+        runtime_config.logs_agent.provider,
+        runtime_config.logs_agent.model,
+        runtime_config.metrics_agent.provider,
+        runtime_config.metrics_agent.model,
+    )
 
     graph_logger.info(f"Available tools: {[t.name for t in mcp_tools]}")
 

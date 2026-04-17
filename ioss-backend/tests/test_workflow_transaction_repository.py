@@ -106,6 +106,8 @@ def test_complete_step_and_queue_followup_writes_transaction(monkeypatch):
     assert items[4]["Update"]["TableName"] == "Incidents"
     publish_event.assert_called_once()
     assert publish_event.call_args.args[0].incident_id == "inc-123"
+    next_step_item = items[2]["Put"]["Item"]
+    assert next_step_item["max_attempts"]["N"] == "1"
 
 
 def test_approve_remediation_and_start_execution_writes_transaction(monkeypatch):

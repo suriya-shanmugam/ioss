@@ -31,7 +31,7 @@ import os
 from typing import Optional
 
 from alert_handler import parse_webhook
-from config import get_config
+from config import get_config, load_agent_runtime_config
 from graph import build_graph, build_static_graph, get_graph_visualization
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_mcp_adapters.client import MultiServerMCPClient
@@ -291,8 +291,14 @@ def print_config() -> bool:
         logger.info("Configuration loaded successfully")
         if config.grafana.mcp_url:
             logger.debug(f"  Grafana MCP URL: {config.grafana.mcp_url}")
-        logger.debug(f"  Supervisor model: {config.model.supervisor_model}")
-        logger.debug(f"  Worker model: {config.model.worker_model}")
+        runtime_config = load_agent_runtime_config(config.agent_runtime_config_path)
+        logger.debug(
+            "  Runtime models: supervisor=%s logs=%s metrics=%s kubernetes=%s",
+            runtime_config.supervisor.model,
+            runtime_config.logs_agent.model,
+            runtime_config.metrics_agent.model,
+            runtime_config.kubernetes_agent.model,
+        )
 
         return True
     except EnvironmentError as e:

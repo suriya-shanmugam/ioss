@@ -133,6 +133,7 @@ def _build_queued_step_artifacts(
         actor_type=actor_type,
         state=IncidentStepState.QUEUED,
         attempt=1,
+        max_attempts=config.AGENT_STEP_MAX_ATTEMPTS,
         input_payload=serialized_input_payload,
         claimed_until=lease_until,
         dispatch_id=dispatch_id,
