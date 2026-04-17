@@ -160,9 +160,7 @@ class AgentFactory:
         agent_factory_logger.info("Creating supervisor LLM")
         return self.create_role_llm(SUPERVISOR_ROLE)
 
-    def create_log_agent(
-        self, tools: List[BaseTool], context: Optional[AnalysisContext] = None
-    ):
+    def create_log_agent(self, tools: List[BaseTool], context: Optional[AnalysisContext] = None):
         log_tools = build_tools_for_agent(agent_name="LogAgent", tools=tools, context=context)
         if not log_tools:
             raise ValueError("No 'query_loki_logs' tool found in provided tools")
@@ -202,7 +200,9 @@ class AgentFactory:
         self, tools: List[BaseTool], context: Optional[AnalysisContext] = None
     ):
         allowed_names = (
-            KUBERNETES_TOOL_NAMES if context and context.remediate else KUBERNETES_ANALYSIS_TOOL_NAMES
+            KUBERNETES_TOOL_NAMES
+            if context and context.remediate
+            else KUBERNETES_ANALYSIS_TOOL_NAMES
         )
         k8s_tools = build_tools_for_agent(
             agent_name="KubernetesAgent",

@@ -1,9 +1,8 @@
 import asyncio
 from types import SimpleNamespace
 
-from langchain_core.messages import HumanMessage
-
 import nodes
+from langchain_core.messages import HumanMessage
 
 
 class _FakeStructuredLLM:
@@ -29,14 +28,14 @@ def test_supervisor_node_finishes_on_structured_routing_failure(monkeypatch):
     monkeypatch.setattr(nodes, "get_supervisor_llm", lambda: _FakeSupervisorLLM())
     monkeypatch.setattr(nodes, "get_supervisor_prompt", lambda context: "prompt")
 
-    result = asyncio.run(
-        nodes.supervisor_node({"messages": [HumanMessage(content="investigate")]})
-    )
+    result = asyncio.run(nodes.supervisor_node({"messages": [HumanMessage(content="investigate")]}))
 
     assert result["next"] == "FINISH"
     assert "routing failed" in result["messages"][0].content.lower()
-    assert result["messages"][0].additional_kwargs["reasoning"].startswith(
-        "Supervisor structured routing failed"
+    assert (
+        result["messages"][0]
+        .additional_kwargs["reasoning"]
+        .startswith("Supervisor structured routing failed")
     )
 
 

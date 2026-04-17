@@ -174,7 +174,9 @@ def test_create_log_agent_uses_logs_role_and_filters_tools(monkeypatch):
     monkeypatch.setattr("agent_factory.get_log_agent_prompt", lambda context: "prompt")
     monkeypatch.setattr(
         "agent_factory.build_tools_for_agent",
-        lambda *, agent_name, tools, context: [tool for tool in tools if tool.name == "query_loki_logs"],
+        lambda *, agent_name, tools, context: [
+            tool for tool in tools if tool.name == "query_loki_logs"
+        ],
     )
 
     agent = factory.create_log_agent(
@@ -206,7 +208,9 @@ def test_create_metrics_agent_uses_guarded_metrics_tools(monkeypatch):
     monkeypatch.setattr("agent_factory.get_metrics_agent_prompt", lambda context: "prompt")
     monkeypatch.setattr(
         "agent_factory.build_tools_for_agent",
-        lambda *, agent_name, tools, context: [tool for tool in tools if tool.name == "query_prometheus"],
+        lambda *, agent_name, tools, context: [
+            tool for tool in tools if tool.name == "query_prometheus"
+        ],
     )
 
     agent = factory.create_metrics_agent(
@@ -271,7 +275,9 @@ def test_create_kubernetes_agent_uses_guarded_remediation_tools(monkeypatch):
     monkeypatch.setattr("agent_factory.get_kubernetes_agent_prompt", lambda context: "prompt")
     monkeypatch.setattr(
         "agent_factory.build_tools_for_agent",
-        lambda *, agent_name, tools, context: [tool for tool in tools if tool.name == "resources_delete"],
+        lambda *, agent_name, tools, context: [
+            tool for tool in tools if tool.name == "resources_delete"
+        ],
     )
 
     agent = factory.create_kubernetes_agent(
@@ -283,6 +289,7 @@ def test_create_kubernetes_agent_uses_guarded_remediation_tools(monkeypatch):
     assert captured["model"] == "model:kubernetes_agent"
     assert [tool.name for tool in captured["tools"]] == ["resources_delete"]
     assert captured["prompt"] == "prompt"
+
 
 def test_agent_factory_exposes_role_config():
     factory = AgentFactory(runtime_config_loader=_runtime_config)
