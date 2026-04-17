@@ -1131,6 +1131,10 @@ resource "kubernetes_deployment" "backend" {
             value = aws_sqs_queue.agent_results.id
           }
           env {
+            name  = "AGENT_STEP_MAX_ATTEMPTS"
+            value = "1"
+          }
+          env {
             name  = "REDIS_URL"
             value = local.redis_url
           }
@@ -1386,6 +1390,10 @@ resource "kubernetes_deployment" "backend_agent_scheduler_worker" {
           env {
             name  = "AGENT_SCHEDULER_POLL_SECONDS"
             value = "30"
+          }
+          env {
+            name  = "AGENT_STEP_MAX_ATTEMPTS"
+            value = "1"
           }
           env {
             name  = "AGENT_STEP_LEASE_SECONDS"

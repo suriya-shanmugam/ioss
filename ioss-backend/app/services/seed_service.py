@@ -6,6 +6,7 @@ from typing import Any
 
 from ioss_common.workflow import IncidentStatus
 
+from app.config import settings
 from app.events.builders import build_incident_event
 from app.events.models import IncidentEventType
 from app.events.publisher import publish_event
@@ -156,7 +157,7 @@ def _runnable_step(
         "actor_type": IncidentStepActorType.AGENT.value,
         "state": state.value,
         "attempt": attempt_count,
-        "max_attempts": 3,
+        "max_attempts": settings.AGENT_STEP_MAX_ATTEMPTS,
         "next_run_at": None,
         "input_payload": input_payload,
         "payload": None,

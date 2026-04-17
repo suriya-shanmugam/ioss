@@ -3,8 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 import yaml
-
-from agent_factory import AgentFactory, GeminiLLMStrategy, LOGS_AGENT_ROLE, OpenAILLMStrategy
+from agent_factory import LOGS_AGENT_ROLE, AgentFactory, GeminiLLMStrategy, OpenAILLMStrategy
 from config import AgentRuntimeConfig, load_agent_runtime_config
 
 
@@ -117,7 +116,9 @@ def test_agent_factory_builds_gemini_model_for_supervisor(monkeypatch, caplog):
     assert isinstance(llm, FakeModel)
     assert llm.kwargs["model"] == "gemini-2.5-flash"
     assert llm.kwargs["google_api_key"] == "test-gemini-key"
-    assert "Resolved role config role=supervisor provider=gemini model=gemini-2.5-flash" in caplog.text
+    assert (
+        "Resolved role config role=supervisor provider=gemini model=gemini-2.5-flash" in caplog.text
+    )
     assert "Resolved LLM strategy provider=gemini strategy_class=GeminiLLMStrategy" in caplog.text
 
 
@@ -161,6 +162,10 @@ def test_create_log_agent_uses_logs_role_and_filters_tools(monkeypatch):
     monkeypatch.setattr(factory, "create_role_llm", lambda role: f"model:{role}")
     monkeypatch.setattr("agent_factory.create_react_agent", _fake_create_react_agent)
     monkeypatch.setattr("agent_factory.get_log_agent_prompt", lambda context: "prompt")
+    monkeypatch.setattr(
+        "agent_factory.build_tools_for_agent",
+        lambda *, agent_name, tools, context: [tool for tool in tools if tool.name == "query_loki_logs"],
+    )
 
     agent = factory.create_log_agent(
         [Tool("query_loki_logs"), Tool("query_prometheus"), Tool("pods_list")]

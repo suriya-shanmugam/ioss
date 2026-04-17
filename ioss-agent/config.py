@@ -10,9 +10,8 @@ from pathlib import Path
 from typing import Literal, Optional
 
 import yaml
-from pydantic import BaseModel, ValidationError
-
 from logger import config_logger
+from pydantic import BaseModel, ValidationError
 
 RUNTIME_CONFIG_ENV_VAR = "AGENT_RUNTIME_CONFIG_PATH"
 
@@ -89,9 +88,7 @@ class AppConfig:
 def _load_yaml_file(config_path: str) -> dict:
     path = Path(config_path)
     if not path.is_file():
-        raise EnvironmentError(
-            f"{RUNTIME_CONFIG_ENV_VAR} points to a missing file: {config_path}"
-        )
+        raise EnvironmentError(f"{RUNTIME_CONFIG_ENV_VAR} points to a missing file: {config_path}")
 
     try:
         raw = yaml.safe_load(path.read_text()) or {}
@@ -131,9 +128,7 @@ def load_agent_runtime_config(config_path: Optional[str] = None) -> AgentRuntime
     try:
         runtime_config = AgentRuntimeConfig.model_validate(raw)
     except ValidationError as exc:
-        raise EnvironmentError(
-            f"Invalid runtime agent config in {resolved_path}: {exc}"
-        ) from exc
+        raise EnvironmentError(f"Invalid runtime agent config in {resolved_path}: {exc}") from exc
 
     config_logger.info(
         "Loaded agent runtime config roles=%s summary=%s",
