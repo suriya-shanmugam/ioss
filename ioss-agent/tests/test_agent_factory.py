@@ -20,24 +20,28 @@ def _runtime_config():
                 "model": "gemini-2.5-flash",
                 "temperature": 0,
                 "max_retries": 3,
+                "recursion_limit": 25,
             },
             "kubernetes_agent": {
                 "provider": "gemini",
                 "model": "gemini-2.5-pro",
                 "temperature": 0,
                 "max_retries": 2,
+                "recursion_limit": 30,
             },
             "logs_agent": {
                 "provider": "openai",
                 "model": "gpt-4o-mini",
                 "temperature": 0.1,
                 "max_retries": 4,
+                "recursion_limit": 12,
             },
             "metrics_agent": {
                 "provider": "openai",
                 "model": "gpt-4.1-mini",
                 "temperature": 0,
                 "max_retries": 5,
+                "recursion_limit": 16,
             },
         }
     )
@@ -54,24 +58,28 @@ def test_load_agent_runtime_config_parses_all_roles(tmp_path, caplog):
                     "model": "gemini-2.5-flash",
                     "temperature": 0,
                     "max_retries": 3,
+                    "recursion_limit": 25,
                 },
                 "kubernetes_agent": {
                     "provider": "gemini",
                     "model": "gemini-2.5-pro",
                     "temperature": 0,
                     "max_retries": 3,
+                    "recursion_limit": 25,
                 },
                 "logs_agent": {
                     "provider": "openai",
                     "model": "gpt-4o-mini",
                     "temperature": 0,
                     "max_retries": 3,
+                    "recursion_limit": 12,
                 },
                 "metrics_agent": {
                     "provider": "openai",
                     "model": "gpt-4.1-mini",
                     "temperature": 0,
                     "max_retries": 3,
+                    "recursion_limit": 12,
                 },
             }
         )
@@ -81,6 +89,7 @@ def test_load_agent_runtime_config_parses_all_roles(tmp_path, caplog):
 
     assert runtime_config.supervisor.provider == "gemini"
     assert runtime_config.logs_agent.model == "gpt-4o-mini"
+    assert runtime_config.metrics_agent.recursion_limit == 12
     assert "Loading agent runtime config from path=" in caplog.text
     assert "Loaded agent runtime config roles=" in caplog.text
 
@@ -95,6 +104,7 @@ def test_load_agent_runtime_config_requires_all_roles(tmp_path):
                     "model": "gemini-2.5-flash",
                     "temperature": 0,
                     "max_retries": 3,
+                    "recursion_limit": 25,
                 }
             }
         )
@@ -273,3 +283,11 @@ def test_create_kubernetes_agent_uses_guarded_remediation_tools(monkeypatch):
     assert captured["model"] == "model:kubernetes_agent"
     assert [tool.name for tool in captured["tools"]] == ["resources_delete"]
     assert captured["prompt"] == "prompt"
+
+def test_agent_factory_exposes_role_config():
+    factory = AgentFactory(runtime_config_loader=_runtime_config)
+
+    role_config = factory.get_role_config(LOGS_AGENT_ROLE)
+
+    assert role_config.model == "gpt-4o-mini"
+    assert role_config.recursion_limit == 12

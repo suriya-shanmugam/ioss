@@ -17,6 +17,11 @@ def get_supervisor_llm():
     return _agent_factory.create_supervisor_llm()
 
 
+def get_role_config(role: str):
+    """Get validated runtime config for a specific role."""
+    return _agent_factory.get_role_config(role)
+
+
 def create_log_agent(tools: List[BaseTool], context: Optional[AnalysisContext] = None):
     """Create the Log Analysis Agent using runtime-configured role strategy."""
     return _agent_factory.create_log_agent(tools, context)

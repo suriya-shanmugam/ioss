@@ -1132,7 +1132,7 @@ resource "kubernetes_deployment" "backend" {
           }
           env {
             name  = "AGENT_STEP_MAX_ATTEMPTS"
-            value = "1"
+            value = "3"
           }
           env {
             name  = "REDIS_URL"
@@ -1393,7 +1393,7 @@ resource "kubernetes_deployment" "backend_agent_scheduler_worker" {
           }
           env {
             name  = "AGENT_STEP_MAX_ATTEMPTS"
-            value = "1"
+            value = "3"
           }
           env {
             name  = "AGENT_STEP_LEASE_SECONDS"

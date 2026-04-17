@@ -5,14 +5,13 @@ Includes detailed logging for debugging agent flow.
 """
 
 import json
-from typing import Literal, Optional
+from typing import Literal
 
-from agents import get_supervisor_llm, get_supervisor_prompt
+from agent_prompts import get_supervisor_prompt
+from agents import get_role_config, get_supervisor_llm
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from logger import log_agent_logger, metrics_agent_logger, supervisor_logger, tool_logger
 from pydantic import BaseModel, Field
-
-from models import AnalysisContext
 
 
 def stringify_ai_content(content) -> str:
@@ -46,84 +45,17 @@ class SupervisorDecision(BaseModel):
     )
 
 
-def _heuristic_route(
-    user_text: str, context: Optional[AnalysisContext] = None
-) -> SupervisorDecision:
-    """
-    Deterministic fallback router when structured LLM output fails
-    (e.g., rate limits, invalid JSON/structured output).
-    """
-    if context and getattr(context, "remediate", False):
-        return SupervisorDecision(
-            next="KubernetesAgent",
-            reasoning="Fallback routing: remediation mode requires Kubernetes diagnosis and mutating tools.",
-            response="Routing to KubernetesAgent for remediation in the allowed namespace.",
-        )
+ROLE_BY_AGENT_NAME = {
+    "LogAgent": "logs_agent",
+    "MetricsAgent": "metrics_agent",
+    "KubernetesAgent": "kubernetes_agent",
+}
 
-    t = (user_text or "").lower()
 
-    k8s_keywords = [
-        "list pods",
-        "pods in",
-        "namespace",
-        "crashloop",
-        "crashloopbackoff",
-        "imagepullbackoff",
-        "errimagepull",
-        "describe pod",
-        "deployment",
-        "node",
-        "kubectl",
-    ]
-    metrics_keywords = [
-        "prometheus",
-        "promql",
-        "cpu",
-        "memory",
-        "latency",
-        "rate(",
-        "histogram",
-        "p99",
-        "p95",
-    ]
-    logs_keywords = ["loki", "logql", "search logs", "query logs", "error logs", "stack trace"]
-
-    if any(k in t for k in k8s_keywords) or ("pod" in t and "log" not in t and "logs" not in t):
-        return SupervisorDecision(
-            next="KubernetesAgent",
-            reasoning="Fallback routing: request is Kubernetes status/listing or pod/deployment investigation.",
-            response="Routing to KubernetesAgent to inspect pod/deployment status and events.",
-        )
-
-    # If the user explicitly wants logs from a specific pod, prefer KubernetesAgent (kubectl-style logs).
-    if ("pod" in t or "container" in t) and ("log" in t or "logs" in t):
-        return SupervisorDecision(
-            next="KubernetesAgent",
-            reasoning="Fallback routing: pod/container logs requested; KubernetesAgent can fetch pod logs directly.",
-            response="Routing to KubernetesAgent to fetch pod/container logs.",
-        )
-
-    if any(k in t for k in metrics_keywords):
-        return SupervisorDecision(
-            next="MetricsAgent",
-            reasoning="Fallback routing: metrics/Prometheus-related request.",
-            response="Routing to MetricsAgent to query Prometheus metrics.",
-        )
-
-    if any(k in t for k in logs_keywords) or (
-        "logs" in t and "pod" not in t and "container" not in t
-    ):
-        return SupervisorDecision(
-            next="LogAgent",
-            reasoning="Fallback routing: aggregated log search requested; use Loki/LogQL via LogAgent.",
-            response="Routing to LogAgent to search logs in Loki.",
-        )
-
-    return SupervisorDecision(
-        next="KubernetesAgent",
-        reasoning="Fallback routing default: safest first step is Kubernetes inspection.",
-        response="Routing to KubernetesAgent as the default starting point.",
-    )
+def _agent_recursion_config(agent_name: str) -> dict[str, int]:
+    role = ROLE_BY_AGENT_NAME[agent_name]
+    role_config = get_role_config(role)
+    return {"recursion_limit": role_config.recursion_limit}
 
 
 async def supervisor_node(state: dict) -> dict:
@@ -174,13 +106,15 @@ async def supervisor_node(state: dict) -> dict:
         supervisor_logger.info(f"RESPONSE: {decision.response[:200]}...")
 
     except Exception as e:
-        supervisor_logger.error(f"LLM invocation failed: {e}. Falling back to heuristic router.")
-        last = state.get("messages", [])[-1] if state.get("messages") else None
-        user_text = getattr(last, "content", str(last) if last is not None else "")
-        decision = _heuristic_route(user_text, state.get("context"))
-        supervisor_logger.info(f"FALLBACK ROUTING DECISION: {decision.next}")
-        supervisor_logger.info(f"FALLBACK REASONING: {decision.reasoning}")
-        supervisor_logger.info(f"FALLBACK RESPONSE: {decision.response[:200]}...")
+        supervisor_logger.exception("LLM invocation failed during supervisor routing")
+        decision = SupervisorDecision(
+            next="FINISH",
+            reasoning=f"Supervisor structured routing failed: {type(e).__name__}",
+            response=(
+                "Supervisor routing failed before selecting a specialist agent. "
+                f"Error: {type(e).__name__}: {e}"
+            ),
+        )
 
     supervisor_logger.info("-" * 50)
 
@@ -227,8 +161,11 @@ def create_agent_node(agent, agent_name: str):
         logger.info(f"Task received: {task[:150]}...")
 
         logger.info("Invoking ReAct agent...")
+        recursion_config = _agent_recursion_config(agent_name)
 
-        result = await agent.ainvoke({"messages": [HumanMessage(content=task)]})
+        result = await agent.ainvoke(
+            {"messages": [HumanMessage(content=task)]}, config=recursion_config
+        )
 
         # Log all messages from agent execution
         final_messages = result.get("messages", [])
@@ -332,8 +269,11 @@ def create_context_aware_agent_node(agent_factory, agent_name: str, tools: list)
 
         logger.info(f"Task: {task[:150]}...")
         logger.info("Invoking ReAct agent...")
+        recursion_config = _agent_recursion_config(agent_name)
 
-        result = await agent.ainvoke({"messages": [HumanMessage(content=task)]})
+        result = await agent.ainvoke(
+            {"messages": [HumanMessage(content=task)]}, config=recursion_config
+        )
 
         # Log all messages from agent execution
         final_messages = result.get("messages", [])

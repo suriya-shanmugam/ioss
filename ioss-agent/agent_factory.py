@@ -123,7 +123,7 @@ class LLMStrategyFactory:
 
 
 class AgentFactory:
-    """Constructs supervisor and worker agents from runtime role config."""
+    """Constructs supervisor and role-specific agents from runtime role config."""
 
     def __init__(
         self,
@@ -151,6 +151,10 @@ class AgentFactory:
         role_config = self._role_config(role)
         strategy = self._strategy_factory.get_strategy(role_config)
         return strategy.build_chat_model(role, role_config)
+
+    def get_role_config(self, role: str) -> AgentLLMConfig:
+        """Expose validated runtime config for a role."""
+        return self._role_config(role)
 
     def create_supervisor_llm(self) -> BaseChatModel:
         agent_factory_logger.info("Creating supervisor LLM")

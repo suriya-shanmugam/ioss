@@ -46,21 +46,25 @@ data:
       model: gemini-2.5-flash
       temperature: 0
       max_retries: 3
+      recursion_limit: 25
     kubernetes_agent:
       provider: gemini
       model: gemini-2.5-flash
       temperature: 0
       max_retries: 3
+      recursion_limit: 25
     logs_agent:
       provider: gemini
       model: gemini-2.5-flash
       temperature: 0
       max_retries: 3
+      recursion_limit: 25
     metrics_agent:
       provider: gemini
       model: gemini-2.5-flash
       temperature: 0
       max_retries: 3
+      recursion_limit: 25
 
 ---
 # Secret for sensitive configuration

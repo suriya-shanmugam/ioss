@@ -259,6 +259,7 @@ module "ioss_agent" {
   agent_work_queue_arn    = module.ioss.agent_work_queue_arn
   agent_results_queue_url = module.ioss.agent_results_queue_url
   agent_results_queue_arn = module.ioss.agent_results_queue_arn
+  agent_runtime_config    = var.ioss_agent_runtime_config
 
   grafana_mcp_url           = local.ioss_agent_grafana_mcp_url_effective
   kubernetes_mcp_url        = local.ioss_agent_kubernetes_mcp_url_effective

@@ -93,10 +93,9 @@ export GRAFANA_MCP_URL='http://192.168.49.2:30080/sse'
 export LOKI_DATASOURCE_UID='your-loki-datasource-uid'
 export PROMETHEUS_DATASOURCE_UID='your-prometheus-datasource-uid'
 export GOOGLE_API_KEY='your-google-api-key'
+export AGENT_RUNTIME_CONFIG_PATH='/etc/ioss-agent/agent-runtime-config.yaml'
 
 # Optional
-export SUPERVISOR_MODEL='gemini-3.1-flash-lite-preview'
-export WORKER_MODEL='gemini-3.1-flash-lite-preview'
 export LOG_SERVICE_NAME='payment-service'
 ```
 
@@ -270,15 +269,16 @@ curl "$PORTAL_URL/simulate-traffic?count=20"
 | Environment Variable | Required | Default | Description |
 |---------------------|----------|---------|-------------|
 | `GRAFANA_MCP_URL` | Yes | - | MCP server SSE endpoint |
+| `KUBERNETES_MCP_URL` | Yes | - | Kubernetes MCP server SSE endpoint |
 | `LOKI_DATASOURCE_UID` | Yes | - | Grafana Loki datasource UID |
 | `PROMETHEUS_DATASOURCE_UID` | Yes | - | Grafana Prometheus datasource UID |
 | `GOOGLE_API_KEY` | Yes | - | Google API key for Gemini |
-| `SUPERVISOR_MODEL` | No | `gemini-3.1-flash-lite-preview` | LLM for supervisor |
-| `WORKER_MODEL` | No | `gemini-3.1-flash-lite-preview` | LLM for workers |
-| `MODEL_MAX_RETRIES` | No | `3` | Max Gemini client retries per request |
+| `AGENT_RUNTIME_CONFIG_PATH` | Yes | - | Mounted YAML file with per-role model and recursion settings |
 | `LOG_SERVICE_NAME` | No | `python-log-service` | Default service name |
 | `LOG_QUERY_LIMIT` | No | `5` | Default log query limit |
 | `LOG_LEVEL` | No | `INFO` | Logging level |
+
+In deployed environments, Terraform renders the runtime YAML referenced by `AGENT_RUNTIME_CONFIG_PATH` from `ioss_agent_runtime_config`. Per-role settings such as `model`, `max_retries`, and `recursion_limit` should be changed in Terraform rather than by editing the in-container file.
 
 ## 📊 OpenTelemetry Setup
 

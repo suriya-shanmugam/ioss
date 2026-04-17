@@ -98,54 +98,62 @@ variable "agent_runtime_config" {
   description = "Role-based runtime LLM config for supervisor, kubernetes_agent, logs_agent, and metrics_agent."
   type = object({
     supervisor = object({
-      provider    = string
-      model       = string
-      temperature = number
-      max_retries = number
+      provider        = string
+      model           = string
+      temperature     = number
+      max_retries     = number
+      recursion_limit = number
     })
     kubernetes_agent = object({
-      provider    = string
-      model       = string
-      temperature = number
-      max_retries = number
+      provider        = string
+      model           = string
+      temperature     = number
+      max_retries     = number
+      recursion_limit = number
     })
     logs_agent = object({
-      provider    = string
-      model       = string
-      temperature = number
-      max_retries = number
+      provider        = string
+      model           = string
+      temperature     = number
+      max_retries     = number
+      recursion_limit = number
     })
     metrics_agent = object({
-      provider    = string
-      model       = string
-      temperature = number
-      max_retries = number
+      provider        = string
+      model           = string
+      temperature     = number
+      max_retries     = number
+      recursion_limit = number
     })
   })
   default = {
     supervisor = {
-      provider    = "gemini"
-      model       = "gemini-2.5-pro"
-      temperature = 0
-      max_retries = 3
+      provider        = "gemini"
+      model           = "gemini-2.5-pro"
+      temperature     = 0
+      max_retries     = 3
+      recursion_limit = 25
     }
     kubernetes_agent = {
-      provider    = "gemini"
-      model       = "gemini-2.5-flash"
-      temperature = 0
-      max_retries = 3
+      provider        = "gemini"
+      model           = "gemini-2.5-flash"
+      temperature     = 0
+      max_retries     = 3
+      recursion_limit = 25
     }
     logs_agent = {
-      provider    = "gemini"
-      model       = "gemini-2.5-flash"
-      temperature = 0
-      max_retries = 3
+      provider        = "gemini"
+      model           = "gemini-2.5-flash"
+      temperature     = 0
+      max_retries     = 3
+      recursion_limit = 25
     }
     metrics_agent = {
-      provider    = "gemini"
-      model       = "gemini-2.5-flash"
-      temperature = 0
-      max_retries = 3
+      provider        = "gemini"
+      model           = "gemini-2.5-flash"
+      temperature     = 0
+      max_retries     = 3
+      recursion_limit = 25
     }
   }
 }

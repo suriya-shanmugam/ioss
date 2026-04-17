@@ -39,6 +39,7 @@ class AgentLLMConfig(BaseModel):
     model: str
     temperature: float
     max_retries: int
+    recursion_limit: int
 
 
 class AgentRuntimeConfig(BaseModel):
@@ -110,6 +111,7 @@ def _runtime_config_summary(runtime_config: AgentRuntimeConfig) -> dict[str, dic
             "model": role_config.model,
             "temperature": role_config.temperature,
             "max_retries": role_config.max_retries,
+            "recursion_limit": role_config.recursion_limit,
         }
         for role, role_config in (
             ("supervisor", runtime_config.supervisor),
