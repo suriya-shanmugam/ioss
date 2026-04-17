@@ -8,7 +8,7 @@ from mcp_runtime.errors import MCPToolPolicyError, MCPToolUsageError
 from mcp_runtime.policy import validate_tool_call
 from mcp_runtime.registry import RegistryEntry, build_tool_registry
 from mcp_runtime.replay import NoopReplayBackend, ReplayBackend
-from mcp_runtime.shaping import NoopResultShaper, ResultShaper
+from mcp_runtime.shaping import MinimalResultShaper, ResultShaper
 from mcp_runtime.types import ToolCallContext, ToolInvocation, ToolResult
 
 runtime_logger = get_logger("ioss.mcp_runtime", "tool")
@@ -26,7 +26,7 @@ class MCPToolRuntime:
     ):
         self._registry = build_tool_registry(tools)
         self._replay_backend = replay_backend or NoopReplayBackend()
-        self._result_shaper = result_shaper or NoopResultShaper()
+        self._result_shaper = result_shaper or MinimalResultShaper()
 
     @property
     def registry(self) -> dict[str, RegistryEntry]:

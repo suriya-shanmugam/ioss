@@ -12,6 +12,7 @@ from mcp_runtime.registry import (
     build_tool_registry,
 )
 from mcp_runtime.runtime import MCPToolRuntime
+from mcp_runtime.shaping import MinimalResultShaper
 from mcp_runtime.types import ToolCallContext, ToolInvocation
 
 
@@ -164,7 +165,9 @@ def test_runtime_returns_execution_metadata_for_live_call():
     )
 
     assert result.raw["tool"] == "pods_list"
-    assert result.shaped == result.raw
+    assert result.shaped["kind"] == "kubernetes_structured"
+    assert result.shaped["content"] == result.raw
+    assert result.shaped["warnings"] == []
     assert result.metadata["source"] == "live"
     assert result.metadata["agent_name"] == "KubernetesAgent"
     assert result.metadata["phase"] == "analysis"
@@ -184,8 +187,9 @@ def test_guarded_tool_end_to_end_routes_through_runtime_and_injects_namespace():
 
     result = asyncio.run(tools[0]._arun())
 
-    assert result["tool"] == "pods_list"
-    assert result["payload"]["namespace"] == "app"
+    assert result["kind"] == "kubernetes_structured"
+    assert result["content"]["tool"] == "pods_list"
+    assert result["content"]["payload"]["namespace"] == "app"
 
 
 def test_guarded_tool_raises_policy_error_for_mutating_analysis_call():
@@ -213,3 +217,83 @@ def test_guarded_tool_raises_policy_error_for_mutating_analysis_call():
         assert "blocked during analysis" in str(exc)
     else:
         raise AssertionError("Expected MCPToolPolicyError")
+
+
+def test_minimal_result_shaper_parses_loki_json_text():
+    shaped = MinimalResultShaper().shape(
+        ToolCallContext(agent_name="LogAgent", phase="analysis"),
+        "query_loki_logs",
+        {
+            "content": [
+                {
+                    "type": "text",
+                    "text": '[{"timestamp":"1","line":"error","labels":{"service_name":"api"}}]',
+                }
+            ],
+            "isError": False,
+            "structuredContent": None,
+        },
+    )
+
+    assert shaped["kind"] == "loki_structured"
+    assert shaped["content"][0]["line"] == "error"
+    assert shaped["warnings"] == ["parsed from json text"]
+
+
+def test_minimal_result_shaper_parses_kubernetes_yaml_text_for_known_tools():
+    shaped = MinimalResultShaper().shape(
+        ToolCallContext(agent_name="KubernetesAgent", phase="analysis"),
+        "pods_get",
+        {
+            "content": [
+                {
+                    "type": "text",
+                    "text": "apiVersion: v1\nkind: Pod\nmetadata:\n  name: api\n  namespace: default\n",
+                }
+            ],
+            "isError": False,
+            "structuredContent": None,
+        },
+    )
+
+    assert shaped["kind"] == "kubernetes_structured"
+    assert shaped["content"]["kind"] == "Pod"
+    assert shaped["content"]["metadata"]["name"] == "api"
+    assert shaped["warnings"] == ["parsed from yaml text"]
+
+
+def test_minimal_result_shaper_leaves_unknown_text_opaque():
+    shaped = MinimalResultShaper().shape(
+        ToolCallContext(agent_name="KubernetesAgent", phase="analysis"),
+        "pods_list_in_namespace",
+        {
+            "content": [
+                {
+                    "type": "text",
+                    "text": "NAME   READY\napi    1/1\n",
+                }
+            ],
+            "isError": False,
+            "structuredContent": None,
+        },
+    )
+
+    assert shaped["kind"] == "kubernetes_text"
+    assert shaped["content"] == "NAME   READY\napi    1/1\n"
+    assert shaped["warnings"] == ["opaque text"]
+
+
+def test_minimal_result_shaper_marks_tool_errors():
+    shaped = MinimalResultShaper().shape(
+        ToolCallContext(agent_name="MetricsAgent", phase="analysis"),
+        "query_prometheus",
+        {
+            "content": [{"type": "text", "text": "bad query"}],
+            "isError": True,
+            "structuredContent": None,
+        },
+    )
+
+    assert shaped["kind"] == "prometheus_text"
+    assert shaped["content"] == "bad query"
+    assert shaped["warnings"] == ["opaque text", "tool returned isError=true"]
