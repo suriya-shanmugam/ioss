@@ -61,6 +61,9 @@ ROLE_BY_AGENT_NAME = {
 }
 
 
+WORKER_AGENT_NAMES = frozenset({"LogAgent", "MetricsAgent", "KubernetesAgent"})
+
+
 def _result_type_for_agent(agent_name: str) -> str:
     return (
         "log"
@@ -169,10 +172,22 @@ async def supervisor_node(state: dict) -> dict:
     system_prompt = get_supervisor_prompt(context)
     supervisor_logger.debug(f"System prompt length: {len(system_prompt)} chars")
 
-    messages = [
-        {"role": "system", "content": system_prompt},
-        *[_convert_message(m) for m in state["messages"]],
-    ]
+    worker_reports = state.get("worker_reports") or {}
+    if worker_reports:
+        supervisor_logger.info(
+            "Structured worker reports available: %s", ",".join(sorted(worker_reports.keys()))
+        )
+
+    messages = [{"role": "system", "content": system_prompt}]
+    if worker_reports:
+        messages.append(
+            {"role": "system", "content": _format_worker_reports_for_supervisor(worker_reports)}
+        )
+    messages.extend(
+        converted
+        for m in state["messages"]
+        if (converted := _convert_message_for_supervisor(m)) is not None
+    )
 
     supervisor_logger.info("Invoking LLM for routing decision...")
 
@@ -215,14 +230,49 @@ async def supervisor_node(state: dict) -> dict:
     }
 
 
-def _convert_message(message) -> dict:
-    """Convert LangChain message to dict format."""
+def _convert_message_for_supervisor(message) -> dict | None:
+    """Convert non-worker messages for supervisor context.
+
+    Worker summary messages are skipped because structured worker reports are
+    injected separately into the supervisor prompt context.
+    """
+    if isinstance(message, AIMessage) and getattr(message, "name", None) in WORKER_AGENT_NAMES:
+        return None
     if hasattr(message, "content"):
         if isinstance(message, HumanMessage):
             return {"role": "user", "content": message.content}
-        elif isinstance(message, AIMessage):
+        if isinstance(message, AIMessage):
             return {"role": "assistant", "content": message.content}
     return {"role": "user", "content": str(message)}
+
+
+def _format_worker_reports_for_supervisor(worker_reports: dict) -> str:
+    """Serialize worker reports into a stable JSON supervisor context."""
+    normalized_reports: dict[str, dict | None] = {}
+
+    for report_type in ("log", "metric", "kubernetes"):
+        report = worker_reports.get(report_type)
+        if not report:
+            normalized_reports[report_type] = None
+            continue
+        try:
+            worker_report = (
+                report if isinstance(report, WorkerReport) else WorkerReport.model_validate(report)
+            )
+        except ValidationError:
+            normalized_reports[report_type] = {"invalid": True}
+            continue
+
+        normalized_reports[report_type] = worker_report.model_dump(mode="json")
+
+    instructions = (
+        "WORKER_REPORTS_JSON is a JSON object keyed by worker domain: log, metric, kubernetes.\n"
+        "Each worker report contains: summary, confidence, and evidence[].\n"
+        "Each evidence item contains: source and detail.\n"
+        "Use this JSON as the primary evidence from workers when routing or synthesizing findings."
+    )
+    payload = {"worker_reports": normalized_reports}
+    return f"{instructions}\n\nWORKER_REPORTS_JSON:\n{json.dumps(payload, ensure_ascii=True)}"
 
 
 def create_agent_node(agent, agent_name: str):
