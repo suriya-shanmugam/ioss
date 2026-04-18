@@ -57,6 +57,51 @@ locals {
   )
   # Pin by digest so the Deployment pod template changes when a new image is pushed to :latest
   ioss_agent_image = "${aws_ecr_repository.agent.repository_url}@${docker_registry_image.agent_push.sha256_digest}"
+  agent_default_models = {
+    gemini = {
+      supervisor = "gemini-2.5-flash"
+      specialist = "gemini-2.5-flash"
+    }
+    openai = {
+      supervisor = "gpt-5.4"
+      specialist = "gpt-5.4-mini"
+    }
+  }
+  agent_models = local.agent_default_models[var.agent_provider]
+  agent_runtime_config_default = {
+    supervisor = {
+      provider        = var.agent_provider
+      model           = local.agent_models.supervisor
+      temperature     = 0
+      max_retries     = 3
+      recursion_limit = 10
+    }
+    kubernetes_agent = {
+      provider        = var.agent_provider
+      model           = local.agent_models.specialist
+      temperature     = 0
+      max_retries     = 3
+      recursion_limit = 10
+    }
+    logs_agent = {
+      provider        = var.agent_provider
+      model           = local.agent_models.specialist
+      temperature     = 0
+      max_retries     = 3
+      recursion_limit = 10
+    }
+    metrics_agent = {
+      provider        = var.agent_provider
+      model           = local.agent_models.specialist
+      temperature     = 0
+      max_retries     = 3
+      recursion_limit = 10
+    }
+  }
+  agent_runtime_config_effective = coalesce(
+    var.agent_runtime_config,
+    local.agent_runtime_config_default,
+  )
 }
 
 resource "aws_iam_role" "ioss_agent_queue_worker_role" {
@@ -137,7 +182,7 @@ resource "kubernetes_config_map" "ioss_agent_runtime" {
   }
 
   data = {
-    "agent-runtime-config.yaml" = yamlencode(var.agent_runtime_config)
+    "agent-runtime-config.yaml" = yamlencode(local.agent_runtime_config_effective)
   }
 }
 
