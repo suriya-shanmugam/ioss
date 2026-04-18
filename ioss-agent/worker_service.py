@@ -4,9 +4,9 @@ import socket
 import sys
 from datetime import datetime
 from pathlib import Path
+from typing import Optional
 
 import bootstrap  # noqa: F401
-from agents import get_supervisor_llm
 from analysis_runner import (
     build_analysis_task,
     build_context_from_input,
@@ -19,17 +19,21 @@ from ioss_common.workflow import (
     AgentResultStatus,
     AgentWorkMessage,
     AnalyzeAgentResultMessage,
+    AnalyzeDecision,
     AnalyzeResultPayload,
     DiagnosisContextPayload,
     ExecuteAgentResultMessage,
     ExecuteResultPayload,
     IncidentStatus,
     VerifyAgentResultMessage,
+    VerifyDecision,
     VerifyResultPayload,
 )
 from langfuse_tracing import build_langchain_callbacks, start_observation
 from logger import api_logger
+from pydantic import BaseModel, ConfigDict
 from retryability import NonRetryableWorkflowError, is_retryable_error
+from structured_output import invoke_structured
 
 
 def _workflow_package_dir() -> Path:
@@ -44,6 +48,21 @@ def _workflow_package_dir() -> Path:
 
 
 _WORKFLOW_DIR = _workflow_package_dir()
+
+
+class AnalyzeDecisionPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid", use_enum_values=False)
+
+    summary: str = ""
+    decision: AnalyzeDecision
+    diagnosis_context: Optional[DiagnosisContextPayload] = None
+
+
+class VerifyDecisionPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid", use_enum_values=False)
+
+    summary: str = ""
+    decision: VerifyDecision
 
 
 def _run_remediation_workflow(*, diagnosis_context: dict[str, object]) -> dict[str, object]:
@@ -88,7 +107,7 @@ async def _process_analyze(
         context = build_context_from_input(message.input_payload, message.status.value)
         investigation = await run_graph_task(build_analysis_task(context), context)
         decision_payload = await _structured_decide(
-            AnalyzeResultPayload,
+            AnalyzeDecisionPayload,
             f"""You are deciding the next coarse workflow step for an incident investigation.
 
 Current stage: analyzing
@@ -121,13 +140,11 @@ Rules:
             worker_id=worker_id,
             started_at=started_at,
             finished_at=_now_iso(),
-            result_payload=decision_payload.model_copy(
-                update={
-                    "data": {
-                        "insights": investigation["insights"],
-                        **(decision_payload.data or {}),
-                    }
-                }
+            result_payload=AnalyzeResultPayload(
+                summary=decision_payload.summary,
+                decision=decision_payload.decision,
+                diagnosis_context=decision_payload.diagnosis_context,
+                data={"insights": investigation["insights"]},
             ),
         )
 
@@ -252,13 +269,16 @@ async def _structured_decide(model_cls, prompt: str):
     api_logger.info(
         "Creating supervisor LLM for structured decision payload=%s", model_cls.__name__
     )
-    llm = get_supervisor_llm().with_structured_output(model_cls)
     callbacks = build_langchain_callbacks()
     config = {"callbacks": callbacks, "run_name": "ioss.agent.decision"} if callbacks else None
     with start_observation("ioss.agent.decision", as_type="agent", input_payload=prompt):
-        if config is None:
-            return await llm.ainvoke(prompt)
-        return await llm.ainvoke(prompt, config=config)
+        return await invoke_structured(
+            "supervisor",
+            model_cls,
+            prompt,
+            logger=api_logger,
+            config=config,
+        )
 
 
 def build_failed_result(

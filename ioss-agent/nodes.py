@@ -8,7 +8,7 @@ import json
 from typing import Literal
 
 from agent_prompts import get_supervisor_prompt
-from agents import get_role_config, get_supervisor_llm
+from agents import get_role_config
 from budgets import (
     enforce_specialist_invocation_limit,
     tool_turn_budget,
@@ -16,7 +16,8 @@ from budgets import (
 from config import get_config
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from logger import log_agent_logger, metrics_agent_logger, supervisor_logger, tool_logger
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+from structured_output import invoke_structured
 
 
 def stringify_ai_content(content) -> str:
@@ -40,6 +41,8 @@ def stringify_ai_content(content) -> str:
 
 class SupervisorDecision(BaseModel):
     """Schema for supervisor routing decisions."""
+
+    model_config = ConfigDict(extra="forbid")
 
     next: Literal["LogAgent", "MetricsAgent", "KubernetesAgent", "FINISH"] = Field(
         description="The next agent to route to, or FINISH if complete"
@@ -96,8 +99,6 @@ async def supervisor_node(state: dict) -> dict:
         supervisor_logger.debug(f"  Labels: {context.extracted_labels}")
 
     supervisor_logger.info("Creating supervisor LLM for routing decision")
-    llm = get_supervisor_llm()
-    structured_llm = llm.with_structured_output(SupervisorDecision)
 
     system_prompt = get_supervisor_prompt(context)
     supervisor_logger.debug(f"System prompt length: {len(system_prompt)} chars")
@@ -110,7 +111,12 @@ async def supervisor_node(state: dict) -> dict:
     supervisor_logger.info("Invoking LLM for routing decision...")
 
     try:
-        decision = await structured_llm.ainvoke(messages)
+        decision = await invoke_structured(
+            "supervisor",
+            SupervisorDecision,
+            messages,
+            logger=supervisor_logger,
+        )
         if decision is None:
             supervisor_logger.error("LLM returned None (structured output parsing may have failed)")
             raise ValueError("Supervisor decision is None")

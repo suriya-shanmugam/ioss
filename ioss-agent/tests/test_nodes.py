@@ -12,7 +12,7 @@ class _FakeStructuredLLM:
 
 
 class _FakeSupervisorLLM:
-    def with_structured_output(self, model_cls):
+    def with_structured_output(self, model_cls, **kwargs):
         return _FakeStructuredLLM()
 
 
@@ -33,7 +33,10 @@ def _budget_config():
 
 
 def test_supervisor_node_finishes_on_structured_routing_failure(monkeypatch):
-    monkeypatch.setattr(nodes, "get_supervisor_llm", lambda: _FakeSupervisorLLM())
+    async def _fail_invoke_structured(role, schema, payload, *, logger, config=None):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(nodes, "invoke_structured", _fail_invoke_structured)
     monkeypatch.setattr(nodes, "get_supervisor_prompt", lambda context: "prompt")
 
     result = asyncio.run(nodes.supervisor_node({"messages": [HumanMessage(content="investigate")]}))
@@ -45,6 +48,12 @@ def test_supervisor_node_finishes_on_structured_routing_failure(monkeypatch):
         .additional_kwargs["reasoning"]
         .startswith("Supervisor structured routing failed")
     )
+
+
+def test_supervisor_decision_schema_forbids_extra_properties():
+    schema = nodes.SupervisorDecision.model_json_schema()
+
+    assert schema["additionalProperties"] is False
 
 
 def test_create_agent_node_passes_role_recursion_limit(monkeypatch):

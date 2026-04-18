@@ -72,16 +72,22 @@ class AgentResultErrorPayload(BaseModel):
 
 
 class ExecutionRequestPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     action_type: str
     params: Dict[str, Any] = Field(default_factory=dict)
 
 
 class DiagnosisEvidencePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     source: Literal["logs", "metrics", "kubernetes", "alert", "runbook", "other"]
     summary: str
 
 
 class DiagnosisScopePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     cluster: str | None = None
     namespace: str
     service: str | None = None
@@ -92,18 +98,24 @@ class DiagnosisScopePayload(BaseModel):
 
 
 class DiagnosisHypothesisPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     category: str
     statement: str
     confidence: Literal["low", "medium", "high"]
 
 
 class DiagnosisCandidateTargetsPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     deployment_name: str | None = None
     pod_names: list[str] = Field(default_factory=list)
     node_names: list[str] = Field(default_factory=list)
 
 
 class DiagnosisContextPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     incident_summary: str
     scope: DiagnosisScopePayload
     hypothesis: DiagnosisHypothesisPayload
