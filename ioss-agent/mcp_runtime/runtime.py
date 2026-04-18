@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from budgets import record_tool_turn_call
 from logger import get_logger
 
 from mcp_runtime.errors import MCPToolPolicyError, MCPToolUsageError
@@ -82,6 +83,7 @@ class MCPToolRuntime:
             error_cls = MCPToolUsageError if validation.correctable else MCPToolPolicyError
             raise error_cls(validation.reason)
 
+        record_tool_turn_call()
         raw_result = await entry.tool.ainvoke(validation.normalized_args)
         await self._replay_backend.record(
             ctx,

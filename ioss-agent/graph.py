@@ -4,6 +4,7 @@ Supports flexible alert context that agents interpret.
 Includes logging for graph building and execution.
 """
 
+from operator import add
 from typing import Annotated, List, Optional, TypedDict
 
 from agents import (
@@ -41,6 +42,7 @@ class AgentState(TypedDict):
     messages: Annotated[List[BaseMessage], add_messages]
     next: str
     context: Optional[AnalysisContext]
+    specialist_invocation_count: Annotated[int, add]
     tool_results: Annotated[dict, merge_tool_results]  # Stores raw tool outputs
 
 

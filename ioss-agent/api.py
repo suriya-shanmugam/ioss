@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from alert_handler import parse_alert_data, parse_webhook
+from budgets import DiagnosisBudgetExceededError, enforce_graph_step_limit
 from config import get_config
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -104,6 +105,32 @@ class AnalyzeRequest(BaseModel):
 analysis_results: dict = {}
 
 
+def _graph_stream_config() -> dict[str, int]:
+    return {"recursion_limit": get_config().diagnosis_graph_step_limit}
+
+
+def _budget_error_result(exc: DiagnosisBudgetExceededError) -> dict:
+    budget_label = exc.budget_name.replace("-", " ")
+    return {
+        "insights": [
+            {
+                "type": "error",
+                "key": f"{budget_label.capitalize()} budget exceeded",
+                "value": f"Stopped after exceeding the {budget_label} budget",
+                "result": str(exc),
+                "description": (
+                    f"The diagnosis run exceeded the configured {budget_label} cap. "
+                    f"Limit={exc.limit}, observed={exc.observed}."
+                ),
+            }
+        ],
+        "resolution_summary": (
+            f"Agent diagnosis stopped because the {budget_label} budget was exceeded "
+            f"(limit={exc.limit}, observed={exc.observed})."
+        ),
+    }
+
+
 def _merge_remediation_context(
     context: Optional[AnalysisContext],
     remediate: bool,
@@ -175,6 +202,9 @@ async def health_check():
             "kubernetes_mcp_url": config.kubernetes.mcp_url,
             "loki_datasource": config.grafana.loki_datasource_uid,
             "prometheus_datasource": config.grafana.prometheus_datasource_uid,
+            "diagnosis_graph_step_limit": config.diagnosis_graph_step_limit,
+            "diagnosis_specialist_invocation_limit": config.diagnosis_specialist_invocation_limit,
+            "diagnosis_turn_tool_call_limit": config.diagnosis_turn_tool_call_limit,
         },
     }
 
@@ -231,6 +261,7 @@ async def analyze(request: AnalyzeRequest):
     inputs = {
         "messages": [HumanMessage(content=query)],
         "context": context,
+        "specialist_invocation_count": 0,
     }
 
     analysis_parts = []
@@ -238,8 +269,9 @@ async def analyze(request: AnalyzeRequest):
 
     try:
         api_logger.info("Starting graph execution...")
-        async for output in graph.astream(inputs):
+        async for output in graph.astream(inputs, config=_graph_stream_config()):
             step_count += 1
+            enforce_graph_step_limit(step_count, get_config().diagnosis_graph_step_limit)
             api_logger.info(f"Step {step_count}: {list(output.keys())}")
 
             for node_name, value in output.items():
@@ -249,6 +281,9 @@ async def analyze(request: AnalyzeRequest):
                         api_logger.info(f"  {node_name}: {msg.content[:100]}...")
                         analysis_parts.append({"agent": node_name, "content": msg.content})
 
+    except DiagnosisBudgetExceededError as e:
+        api_logger.error(f"Analysis stopped on budget limit: {e}")
+        raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         api_logger.error(f"Analysis failed: {e}")
         raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
@@ -466,6 +501,7 @@ Instructions:
     inputs = {
         "messages": [HumanMessage(content=task)],
         "context": context,
+        "specialist_invocation_count": 0,
     }
 
     # Track tool results and agent analyses separately
@@ -480,8 +516,9 @@ Instructions:
 
     api_logger.info("Executing graph...")
     try:
-        async for output in static_graph.astream(inputs):
+        async for output in static_graph.astream(inputs, config=_graph_stream_config()):
             step_count += 1
+            enforce_graph_step_limit(step_count, get_config().diagnosis_graph_step_limit)
             api_logger.info(f"  Step {step_count}: {list(output.keys())}")
 
             for node_name, value in output.items():
@@ -524,6 +561,9 @@ Instructions:
                                     kubernetes_analysis = content
                                 elif node_name == "Supervisor":
                                     final_summary = content
+    except DiagnosisBudgetExceededError as e:
+        api_logger.error(f"Graph execution stopped on budget limit: {e}")
+        return _budget_error_result(e)
     except Exception as e:
         err = str(e)
         api_logger.error(f"Graph execution failed: {err}")

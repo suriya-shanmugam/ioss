@@ -2,6 +2,7 @@ import asyncio
 from types import SimpleNamespace
 
 import nodes
+import pytest
 from langchain_core.messages import HumanMessage
 
 
@@ -22,6 +23,13 @@ class _FakeAgent:
     async def ainvoke(self, payload, config=None):
         self.calls.append((payload, config))
         return {"messages": []}
+
+
+def _budget_config():
+    return SimpleNamespace(
+        diagnosis_specialist_invocation_limit=5,
+        diagnosis_turn_tool_call_limit=4,
+    )
 
 
 def test_supervisor_node_finishes_on_structured_routing_failure(monkeypatch):
@@ -46,6 +54,7 @@ def test_create_agent_node_passes_role_recursion_limit(monkeypatch):
         "get_role_config",
         lambda role: SimpleNamespace(recursion_limit=17),
     )
+    monkeypatch.setattr(nodes, "get_config", _budget_config)
 
     agent_node = nodes.create_agent_node(agent, "LogAgent")
 
@@ -66,6 +75,7 @@ def test_context_aware_agent_node_passes_role_recursion_limit(monkeypatch):
         "get_role_config",
         lambda role: SimpleNamespace(recursion_limit=9),
     )
+    monkeypatch.setattr(nodes, "get_config", _budget_config)
 
     def _agent_factory(tools, context):
         return created_agent
@@ -77,3 +87,32 @@ def test_context_aware_agent_node_passes_role_recursion_limit(monkeypatch):
     assert created_agent.calls == [
         ({"messages": [HumanMessage(content="check metrics")]}, {"recursion_limit": 9})
     ]
+
+
+def test_create_agent_node_enforces_specialist_invocation_limit(monkeypatch):
+    agent = _FakeAgent()
+    monkeypatch.setattr(
+        nodes,
+        "get_role_config",
+        lambda role: SimpleNamespace(recursion_limit=17),
+    )
+    monkeypatch.setattr(
+        nodes,
+        "get_config",
+        lambda: SimpleNamespace(
+            diagnosis_specialist_invocation_limit=1,
+            diagnosis_turn_tool_call_limit=4,
+        ),
+    )
+
+    agent_node = nodes.create_agent_node(agent, "LogAgent")
+
+    with pytest.raises(RuntimeError, match="specialist invocation budget exceeded"):
+        asyncio.run(
+            agent_node(
+                {
+                    "messages": [HumanMessage(content="check logs")],
+                    "specialist_invocation_count": 1,
+                }
+            )
+        )
