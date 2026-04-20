@@ -127,6 +127,10 @@ Rules:
   Do NOT choose `resolve` if a CrashLoopBackOff or other pod failure is still active.
 - Choose `escalate` when no safe or concrete automated next action is available.
 - If you choose `execute`, populate diagnosis_context with incident_summary, scope, hypothesis, evidence, and candidate_targets.
+- scope.workload_kind must reflect the Kubernetes controller that needs to be patched, NOT the pod kind.
+  Set it to "Deployment" when the remediation patches a Deployment (resource requests, image, command, probes, sidecar removal).
+  Only set it to "Pod" if the target is a standalone Pod with no owning controller.
+  Examples: Pending (resource exhaustion) → "Deployment". CrashLoopBackOff → "Deployment". OOMKilled → "Deployment". PVCFull → "Deployment".
 - Keep `summary` concise and operator-facing.
 """,
         )

@@ -5,6 +5,7 @@ Includes detailed logging for debugging agent flow.
 """
 
 import json
+import re
 from typing import Any, Literal
 
 from agent_prompts import get_supervisor_prompt
@@ -93,10 +94,19 @@ def _default_worker_report(agent_name: str, response_content: str) -> WorkerRepo
     return WorkerReport(summary=summary, evidence=[], confidence="low", status="inconclusive")
 
 
+def _strip_markdown_fences(text: str) -> str:
+    """Strip leading/trailing markdown code fences that LLMs occasionally add."""
+    stripped = text.strip()
+    stripped = re.sub(r"^```(?:json)?\s*", "", stripped)
+    stripped = re.sub(r"\s*```$", "", stripped)
+    return stripped.strip()
+
+
 def _parse_worker_report(agent_name: str, response_content: str) -> WorkerReportEnvelope:
+    cleaned = _strip_markdown_fences(response_content)
     try:
         return WorkerReportEnvelope(
-            valid=True, report=WorkerReport.model_validate_json(response_content)
+            valid=True, report=WorkerReport.model_validate_json(cleaned)
         )
     except ValidationError as exc:
         tool_logger.warning("Invalid structured worker output agent=%s error=%s", agent_name, exc)
