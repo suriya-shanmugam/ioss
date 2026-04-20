@@ -1,6 +1,7 @@
 import asyncio
 from types import SimpleNamespace
 
+from budgets import tool_turn_budget
 from mcp_runtime.errors import MCPToolPolicyError
 from mcp_runtime.factory import build_tools_for_agent
 from mcp_runtime.policy import build_kubernetes_execution_policy, validate_tool_call
@@ -174,6 +175,28 @@ def test_runtime_returns_execution_metadata_for_live_call():
     assert result.metadata["tool_name"] == "pods_list"
     assert result.metadata["tool_family"] == "kubernetes"
     assert result.metadata["normalized_args"]["namespace"] == "app"
+
+
+def test_runtime_enforces_per_turn_tool_call_budget():
+    runtime = MCPToolRuntime([_FakeTool("pods_list", description="pods")])
+
+    async def _run():
+        with tool_turn_budget(1):
+            await runtime.execute(
+                ToolCallContext(agent_name="KubernetesAgent", phase="analysis"),
+                ToolInvocation("pods_list", {"namespace": "app"}),
+            )
+            await runtime.execute(
+                ToolCallContext(agent_name="KubernetesAgent", phase="analysis"),
+                ToolInvocation("pods_list", {"namespace": "app"}),
+            )
+
+    try:
+        asyncio.run(_run())
+    except RuntimeError as exc:
+        assert "tool-call per specialist turn budget exceeded" in str(exc)
+    else:
+        raise AssertionError("Expected tool-call budget error")
 
 
 def test_guarded_tool_end_to_end_routes_through_runtime_and_injects_namespace():

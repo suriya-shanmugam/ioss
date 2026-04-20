@@ -31,6 +31,7 @@ import os
 from typing import Optional
 
 from alert_handler import parse_webhook
+from budgets import DiagnosisBudgetExceededError, enforce_graph_step_limit
 from config import get_config, load_agent_runtime_config
 from graph import build_graph, build_static_graph, get_graph_visualization
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -180,23 +181,33 @@ async def run_query(query: str, context: Optional[AnalysisContext] = None) -> No
     inputs = {
         "messages": [HumanMessage(content=query)],
         "context": context,
+        "specialist_invocation_count": 0,
     }
 
     logger.info("Starting graph execution...")
     step_count = 0
 
-    async for output in graph.astream(inputs):
-        step_count += 1
-        logger.info(f"--- STEP {step_count} ---")
+    try:
+        async for output in graph.astream(
+            inputs,
+            config={"recursion_limit": get_config().diagnosis_graph_step_limit},
+        ):
+            step_count += 1
+            enforce_graph_step_limit(step_count, get_config().diagnosis_graph_step_limit)
+            logger.info(f"--- STEP {step_count} ---")
 
-        for node_name, value in output.items():
-            logger.info(f"Node executed: {node_name}")
-            logger.debug(f"  Output keys: {value.keys()}")
+            for node_name, value in output.items():
+                logger.info(f"Node executed: {node_name}")
+                logger.debug(f"  Output keys: {value.keys()}")
 
-            if "next" in value:
-                logger.info(f"  Next routing: {value['next']}")
+                if "next" in value:
+                    logger.info(f"  Next routing: {value['next']}")
 
-            _print_output(node_name, value)
+                _print_output(node_name, value)
+    except DiagnosisBudgetExceededError as e:
+        logger.error(f"Analysis stopped on budget limit: {e}")
+        print(f"\n Budget exceeded: {e}")
+        return
 
     logger.info(f"Graph execution complete. Total steps: {step_count}")
     print("=" * 60)

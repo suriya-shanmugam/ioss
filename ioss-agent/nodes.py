@@ -8,10 +8,16 @@ import json
 from typing import Literal
 
 from agent_prompts import get_supervisor_prompt
-from agents import get_role_config, get_supervisor_llm
+from agents import get_role_config
+from budgets import (
+    enforce_specialist_invocation_limit,
+    tool_turn_budget,
+)
+from config import get_config
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from logger import log_agent_logger, metrics_agent_logger, supervisor_logger, tool_logger
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+from structured_output import invoke_structured
 
 
 def stringify_ai_content(content) -> str:
@@ -36,6 +42,8 @@ def stringify_ai_content(content) -> str:
 class SupervisorDecision(BaseModel):
     """Schema for supervisor routing decisions."""
 
+    model_config = ConfigDict(extra="forbid")
+
     next: Literal["LogAgent", "MetricsAgent", "KubernetesAgent", "FINISH"] = Field(
         description="The next agent to route to, or FINISH if complete"
     )
@@ -56,6 +64,15 @@ def _agent_recursion_config(agent_name: str) -> dict[str, int]:
     role = ROLE_BY_AGENT_NAME[agent_name]
     role_config = get_role_config(role)
     return {"recursion_limit": role_config.recursion_limit}
+
+
+def _enforce_specialist_budget(state: dict) -> None:
+    config = get_config()
+    current_count = int(state.get("specialist_invocation_count") or 0)
+    enforce_specialist_invocation_limit(
+        current_count,
+        config.diagnosis_specialist_invocation_limit,
+    )
 
 
 async def supervisor_node(state: dict) -> dict:
@@ -82,8 +99,6 @@ async def supervisor_node(state: dict) -> dict:
         supervisor_logger.debug(f"  Labels: {context.extracted_labels}")
 
     supervisor_logger.info("Creating supervisor LLM for routing decision")
-    llm = get_supervisor_llm()
-    structured_llm = llm.with_structured_output(SupervisorDecision)
 
     system_prompt = get_supervisor_prompt(context)
     supervisor_logger.debug(f"System prompt length: {len(system_prompt)} chars")
@@ -96,7 +111,12 @@ async def supervisor_node(state: dict) -> dict:
     supervisor_logger.info("Invoking LLM for routing decision...")
 
     try:
-        decision = await structured_llm.ainvoke(messages)
+        decision = await invoke_structured(
+            "supervisor",
+            SupervisorDecision,
+            messages,
+            logger=supervisor_logger,
+        )
         if decision is None:
             supervisor_logger.error("LLM returned None (structured output parsing may have failed)")
             raise ValueError("Supervisor decision is None")
@@ -154,6 +174,7 @@ def create_agent_node(agent, agent_name: str):
         logger.info("=" * 50)
         logger.info(f"{agent_name.upper()} NODE INVOKED")
         logger.info("=" * 50)
+        _enforce_specialist_budget(state)
 
         last_message = state["messages"][-1]
         task = last_message.content if hasattr(last_message, "content") else str(last_message)
@@ -162,10 +183,13 @@ def create_agent_node(agent, agent_name: str):
 
         logger.info("Invoking ReAct agent...")
         recursion_config = _agent_recursion_config(agent_name)
+        turn_tool_call_limit = get_config().diagnosis_turn_tool_call_limit
 
-        result = await agent.ainvoke(
-            {"messages": [HumanMessage(content=task)]}, config=recursion_config
-        )
+        with tool_turn_budget(turn_tool_call_limit):
+            result = await agent.ainvoke(
+                {"messages": [HumanMessage(content=task)]},
+                config=recursion_config,
+            )
 
         # Log all messages from agent execution
         final_messages = result.get("messages", [])
@@ -223,6 +247,7 @@ def create_agent_node(agent, agent_name: str):
 
         return {
             "messages": [AIMessage(content=f"[{agent_name}] {response_content}", name=agent_name)],
+            "specialist_invocation_count": 1,
             "tool_results": {result_type: tool_results_list},
         }
 
@@ -247,6 +272,7 @@ def create_context_aware_agent_node(agent_factory, agent_name: str, tools: list)
         logger.info("=" * 50)
         logger.info(f"{agent_name.upper()} NODE INVOKED (Context-Aware)")
         logger.info("=" * 50)
+        _enforce_specialist_budget(state)
 
         context = state.get("context")
 
@@ -270,10 +296,13 @@ def create_context_aware_agent_node(agent_factory, agent_name: str, tools: list)
         logger.info(f"Task: {task[:150]}...")
         logger.info("Invoking ReAct agent...")
         recursion_config = _agent_recursion_config(agent_name)
+        turn_tool_call_limit = get_config().diagnosis_turn_tool_call_limit
 
-        result = await agent.ainvoke(
-            {"messages": [HumanMessage(content=task)]}, config=recursion_config
-        )
+        with tool_turn_budget(turn_tool_call_limit):
+            result = await agent.ainvoke(
+                {"messages": [HumanMessage(content=task)]},
+                config=recursion_config,
+            )
 
         # Log all messages from agent execution
         final_messages = result.get("messages", [])
@@ -346,6 +375,7 @@ def create_context_aware_agent_node(agent_factory, agent_name: str, tools: list)
 
         return {
             "messages": [AIMessage(content=f"[{agent_name}] {response_content}", name=agent_name)],
+            "specialist_invocation_count": 1,
             "tool_results": {result_type: tool_results_list},
         }
 

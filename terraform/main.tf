@@ -259,11 +259,13 @@ module "ioss_agent" {
   agent_work_queue_arn    = module.ioss.agent_work_queue_arn
   agent_results_queue_url = module.ioss.agent_results_queue_url
   agent_results_queue_arn = module.ioss.agent_results_queue_arn
+  agent_provider          = var.ioss_agent_provider
   agent_runtime_config    = var.ioss_agent_runtime_config
 
   grafana_mcp_url           = local.ioss_agent_grafana_mcp_url_effective
   kubernetes_mcp_url        = local.ioss_agent_kubernetes_mcp_url_effective
   google_api_key            = var.google_api_key
+  openai_api_key            = var.openai_api_key
   loki_datasource_uid       = var.loki_datasource_uid
   prometheus_datasource_uid = var.prometheus_datasource_uid
   otlp_endpoint             = module.grafana_observability.otlp_http_endpoint

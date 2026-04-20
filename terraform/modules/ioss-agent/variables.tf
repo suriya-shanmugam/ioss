@@ -94,8 +94,14 @@ variable "remediation_namespace" {
   default     = "online-boutique"
 }
 
+variable "agent_provider" {
+  description = "Default provider family for ioss-agent when agent_runtime_config is not explicitly set. Accepted values: gemini, openai."
+  type        = string
+  default     = "gemini"
+}
+
 variable "agent_runtime_config" {
-  description = "Role-based runtime LLM config for supervisor, kubernetes_agent, logs_agent, and metrics_agent."
+  description = "Optional explicit role-based runtime LLM config for supervisor, kubernetes_agent, logs_agent, and metrics_agent. When null, defaults are chosen from agent_provider."
   type = object({
     supervisor = object({
       provider        = string
@@ -126,36 +132,8 @@ variable "agent_runtime_config" {
       recursion_limit = number
     })
   })
-  default = {
-    supervisor = {
-      provider        = "gemini"
-      model           = "gemini-2.5-pro"
-      temperature     = 0
-      max_retries     = 3
-      recursion_limit = 25
-    }
-    kubernetes_agent = {
-      provider        = "gemini"
-      model           = "gemini-2.5-flash"
-      temperature     = 0
-      max_retries     = 3
-      recursion_limit = 25
-    }
-    logs_agent = {
-      provider        = "gemini"
-      model           = "gemini-2.5-flash"
-      temperature     = 0
-      max_retries     = 3
-      recursion_limit = 25
-    }
-    metrics_agent = {
-      provider        = "gemini"
-      model           = "gemini-2.5-flash"
-      temperature     = 0
-      max_retries     = 3
-      recursion_limit = 25
-    }
-  }
+  nullable = true
+  default  = null
 }
 
 variable "otlp_endpoint" {

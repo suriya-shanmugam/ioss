@@ -118,6 +118,13 @@ variable "google_api_key" {
   default     = ""
 }
 
+variable "openai_api_key" {
+  description = "OpenAI API key for ioss-agent"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 variable "loki_datasource_uid" {
   description = "Grafana Loki datasource UID for the agent"
   type        = string
@@ -181,7 +188,7 @@ variable "ioss_agent_kubernetes_mcp_url" {
 }
 
 variable "ioss_agent_runtime_config" {
-  description = "Role-based runtime LLM config rendered by Terraform into the ioss-agent runtime ConfigMap."
+  description = "Optional explicit role-based runtime LLM config rendered by Terraform into the ioss-agent runtime ConfigMap. When null, defaults are chosen from ioss_agent_provider."
   type = object({
     supervisor = object({
       provider        = string
@@ -212,35 +219,21 @@ variable "ioss_agent_runtime_config" {
       recursion_limit = number
     })
   })
-  default = {
-    supervisor = {
-      provider        = "gemini"
-      model           = "gemini-2.5-flash"
-      temperature     = 0
-      max_retries     = 3
-      recursion_limit = 10
-    }
-    kubernetes_agent = {
-      provider        = "gemini"
-      model           = "gemini-2.5-flash"
-      temperature     = 0
-      max_retries     = 3
-      recursion_limit = 10
-    }
-    logs_agent = {
-      provider        = "gemini"
-      model           = "gemini-2.5-flash"
-      temperature     = 0
-      max_retries     = 3
-      recursion_limit = 10
-    }
-    metrics_agent = {
-      provider        = "gemini"
-      model           = "gemini-2.5-flash"
-      temperature     = 0
-      max_retries     = 3
-      recursion_limit = 10
-    }
+  nullable = true
+  default  = null
+}
+
+variable "ioss_agent_provider" {
+  description = "Default provider family for ioss-agent when ioss_agent_runtime_config is not explicitly set. Accepted values: gemini, openai."
+  type        = string
+  default     = "gemini"
+
+  validation {
+    condition = contains(
+      ["gemini", "openai"],
+      var.ioss_agent_provider,
+    )
+    error_message = "ioss_agent_provider must be one of: gemini, openai."
   }
 }
 

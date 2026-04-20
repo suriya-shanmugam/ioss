@@ -2,6 +2,7 @@ import json
 from typing import Any, Optional
 
 from alert_handler import parse_alert_data, parse_webhook
+from budgets import enforce_graph_step_limit
 from config import get_config
 from graph import build_static_graph
 from ioss_common.workflow import (
@@ -91,6 +92,7 @@ async def run_graph_task(task: str, context: AnalysisContext) -> dict[str, Any]:
     inputs = {
         "messages": [HumanMessage(content=task)],
         "context": context,
+        "specialist_invocation_count": 0,
     }
 
     log_tool_results = []
@@ -100,9 +102,14 @@ async def run_graph_task(task: str, context: AnalysisContext) -> dict[str, Any]:
     metric_analysis = None
     kubernetes_analysis = None
     final_summary = None
+    step_count = 0
 
     graph_callbacks = build_langchain_callbacks()
-    graph_config = {"callbacks": graph_callbacks, "run_name": "ioss.agent.graph.run"}
+    graph_config = {
+        "callbacks": graph_callbacks,
+        "run_name": "ioss.agent.graph.run",
+        "recursion_limit": get_config().diagnosis_graph_step_limit,
+    }
     alert_name = _trace_alert_name(context)
     with start_observation(
         "ioss.agent.graph.run",
@@ -110,6 +117,8 @@ async def run_graph_task(task: str, context: AnalysisContext) -> dict[str, Any]:
         metadata={"alert_name": alert_name} if alert_name else None,
     ):
         async for output in static_graph.astream(inputs, config=graph_config):
+            step_count += 1
+            enforce_graph_step_limit(step_count, get_config().diagnosis_graph_step_limit)
             for node_name, value in output.items():
                 if value.get("tool_results"):
                     tool_res = value["tool_results"]
