@@ -3,10 +3,14 @@ Flexible data models for alert handling.
 Designed to accept any alert format and pass available information to agents.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
 class FlexibleAlert(BaseModel):
@@ -31,8 +35,7 @@ class FlexibleAlert(BaseModel):
     starts_at: Optional[str] = None
     ends_at: Optional[str] = None
 
-    class Config:
-        extra = "allow"  # Allow any additional fields
+    model_config = ConfigDict(extra="allow")
 
 
 class AnalysisContext(BaseModel):
@@ -62,8 +65,7 @@ class AnalysisContext(BaseModel):
     remediate: bool = False
     remediation_namespace: Optional[str] = None
 
-    class Config:
-        extra = "allow"
+    model_config = ConfigDict(extra="allow")
 
 
 class EvidenceItem(BaseModel):
@@ -107,11 +109,10 @@ class WorkerMemory(BaseModel):
 class AnalysisResult(BaseModel):
     """Result from agent analysis."""
 
+    model_config = ConfigDict(extra="allow")
+
     status: str = "completed"
     summary: str = ""
     findings: Dict[str, Any] = Field(default_factory=dict)
     recommendations: List[str] = Field(default_factory=list)
-    analyzed_at: str = Field(default_factory=lambda: datetime.utcnow().isoformat())
-
-    class Config:
-        extra = "allow"
+    analyzed_at: str = Field(default_factory=_utc_now_iso)
