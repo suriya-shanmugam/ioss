@@ -60,7 +60,7 @@ resource "aws_eks_node_group" "spot_medium_x86" {
   subnet_ids      = [var.public_subnet_ids[0]] # single-AZ workers for cost savings
 
   scaling_config {
-    desired_size = 1
+    desired_size = 2
     max_size     = 3
     min_size     = 1
   }

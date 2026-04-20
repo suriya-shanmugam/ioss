@@ -275,6 +275,7 @@ module "ioss_agent" {
   langfuse_project_id       = var.langfuse_project_id
 
   depends_on = [
+    module.eks,
     module.ioss,
     module.grafana_mcp,
     module.kubernetes_mcp,

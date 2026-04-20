@@ -31,7 +31,7 @@ variable "backend_source_path" {
 variable "backend_replicas" {
   description = "Number of replicas for the backend deployment"
   type        = number
-  default     = 1
+  default     = 2
 }
 
 variable "namespace" {

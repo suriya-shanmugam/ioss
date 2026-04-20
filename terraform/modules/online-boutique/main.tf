@@ -197,22 +197,6 @@ EOT
   ]
 }
 
-# -----------------------------------------------------------------------------
-# HPA MAX REPLICAS REACHED SCENARIO RESOURCES
-# -----------------------------------------------------------------------------
-
-resource "helm_release" "metrics_server" {
-  name       = "metrics-server"
-  repository = "https://kubernetes-sigs.github.io/metrics-server/"
-  chart      = "metrics-server"
-  namespace  = "kube-system"
-
-  set {
-    name  = "args[0]"
-    value = "--kubelet-insecure-tls"
-  }
-}
-
 resource "kubernetes_horizontal_pod_autoscaler_v2" "frontend_hpa" {
   metadata {
     name      = "frontend"
@@ -242,7 +226,6 @@ resource "kubernetes_horizontal_pod_autoscaler_v2" "frontend_hpa" {
   }
 
   depends_on = [
-    helm_release.online_boutique,
-    helm_release.metrics_server
+    helm_release.online_boutique
   ]
 }

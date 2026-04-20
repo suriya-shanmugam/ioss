@@ -1,16 +1,16 @@
 terraform {
   required_providers {
     aws = {
-      source  = "hashicorp/aws"
-      version = ">= 5.0"
+      source = "hashicorp/aws"
     }
     docker = {
-      source  = "kreuzwerker/docker"
-      version = ">= 3.0"
+      source = "kreuzwerker/docker"
+    }
+    kubectl = {
+      source = "gavinbunney/kubectl"
     }
     kubernetes = {
-      source  = "hashicorp/kubernetes"
-      version = ">= 2.0"
+      source = "hashicorp/kubernetes"
     }
   }
 }
