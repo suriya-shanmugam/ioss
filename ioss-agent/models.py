@@ -88,6 +88,7 @@ class WorkerReport(BaseModel):
     summary: str
     evidence: List[EvidenceItem] = Field(default_factory=list)
     confidence: Literal["low", "medium", "high"]
+    status: Literal["conclusive", "inconclusive", "blocked", "not_applicable"]
 
 
 class WorkerReportEnvelope(BaseModel):

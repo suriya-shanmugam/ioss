@@ -56,6 +56,40 @@ def test_supervisor_decision_schema_forbids_extra_properties():
     assert schema["additionalProperties"] is False
 
 
+def test_supervisor_node_uses_worker_status_to_escalate_inconclusive_finish(monkeypatch):
+    async def _return_finish(role, schema, payload, *, logger, config=None):
+        return nodes.SupervisorDecision(
+            next="FINISH",
+            reasoning="Enough information gathered.",
+            response="RESOLUTION SUMMARY: done",
+        )
+
+    monkeypatch.setattr(nodes, "invoke_structured", _return_finish)
+    monkeypatch.setattr(nodes, "get_supervisor_prompt", lambda context: "prompt")
+
+    result = asyncio.run(
+        nodes.supervisor_node(
+            {
+                "messages": [HumanMessage(content="investigate")],
+                "worker_reports": {
+                    "log": {
+                        "valid": True,
+                        "report": {
+                            "summary": "Still investigating timeouts",
+                            "evidence": [],
+                            "confidence": "low",
+                            "status": "inconclusive",
+                        },
+                    }
+                },
+            }
+        )
+    )
+
+    assert result["next"] == "FINISH"
+    assert "escalate" in result["messages"][0].content.lower()
+
+
 def test_create_agent_node_passes_role_recursion_limit(monkeypatch):
     agent = _FakeAgent()
     monkeypatch.setattr(

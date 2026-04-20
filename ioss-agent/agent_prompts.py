@@ -21,7 +21,8 @@ Required schema:
       "detail": "<specific supporting fact>"
     }
   ],
-  "confidence": "low" | "medium" | "high"
+  "confidence": "low" | "medium" | "high",
+  "status": "conclusive" | "inconclusive" | "blocked" | "not_applicable"
 }
 
 Rules:
@@ -29,6 +30,11 @@ Rules:
 - `summary` should be concise and factual.
 - `evidence` should include concrete observations from tools. Use an empty list if no evidence is available.
 - `confidence` must be one of: "low", "medium", "high".
+- `status` must describe investigation completeness:
+  * `conclusive`: this worker found a strong answer for its domain.
+  * `inconclusive`: this worker investigated but does not yet have a strong answer.
+  * `blocked`: this worker could not proceed because the needed tool/data was unavailable.
+  * `not_applicable`: this worker's domain is not relevant to the current request.
 """
 
 
@@ -45,7 +51,7 @@ def get_log_agent_prompt(context: Optional[AnalysisContext] = None) -> str:
 Loki is NOT configured (LOKI_DATASOURCE_UID is not set). Do NOT call query_loki_logs.
 
 Return this exact JSON object:
-{"summary":"Loki datasource is not configured. Set LOKI_DATASOURCE_UID to enable log queries.","evidence":[],"confidence":"low"}
+{"summary":"Loki datasource is not configured. Set LOKI_DATASOURCE_UID to enable log queries.","evidence":[],"confidence":"low","status":"blocked"}
 """
 
     base_prompt = f"""You are a Site Reliability Engineer (SRE) specializing in Log Analysis.
@@ -110,7 +116,7 @@ def get_metrics_agent_prompt(context: Optional[AnalysisContext] = None) -> str:
 Prometheus is NOT configured (PROMETHEUS_DATASOURCE_UID is not set). Do NOT call query_prometheus.
 
 Return this exact JSON object:
-{"summary":"Prometheus datasource is not configured. Set PROMETHEUS_DATASOURCE_UID to enable metric queries.","evidence":[],"confidence":"low"}
+{"summary":"Prometheus datasource is not configured. Set PROMETHEUS_DATASOURCE_UID to enable metric queries.","evidence":[],"confidence":"low","status":"blocked"}
 """
 
     base_prompt = f"""You are a DevOps Engineer specializing in Metrics Analysis.

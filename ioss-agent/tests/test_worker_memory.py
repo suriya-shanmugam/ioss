@@ -63,6 +63,7 @@ def test_build_worker_memory_uses_latest_report_and_current_turn_tools():
     report = WorkerReport(
         summary="Metrics show CPU saturation",
         confidence="medium",
+        status="conclusive",
         evidence=[EvidenceItem(source="query_prometheus", detail="cpu usage above 95%")],
     )
     final_messages = [
@@ -95,5 +96,10 @@ def test_parse_worker_report_marks_invalid_json_as_invalid():
 
     assert envelope == WorkerReportEnvelope(
         valid=False,
-        report=WorkerReport(summary="not-json", evidence=[], confidence="low"),
+        report=WorkerReport(
+            summary="not-json",
+            evidence=[],
+            confidence="low",
+            status="inconclusive",
+        ),
     )

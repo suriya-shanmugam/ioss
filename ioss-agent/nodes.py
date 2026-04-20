@@ -90,7 +90,7 @@ def _default_worker_report(agent_name: str, response_content: str) -> WorkerRepo
         if trimmed
         else f"{agent_name} returned no final response. Review shaped tool results for details."
     )
-    return WorkerReport(summary=summary, evidence=[], confidence="low")
+    return WorkerReport(summary=summary, evidence=[], confidence="low", status="inconclusive")
 
 
 def _parse_worker_report(agent_name: str, response_content: str) -> WorkerReportEnvelope:
@@ -166,6 +166,81 @@ def _build_worker_input(task: str, memory: WorkerMemory | dict | None) -> str:
     if not memory_block:
         return task
     return f"{task}\n\n{memory_block}"
+
+
+def _normalize_worker_report_envelope(report: Any) -> WorkerReportEnvelope | None:
+    if not report:
+        return None
+    if isinstance(report, WorkerReportEnvelope):
+        return report
+    try:
+        return WorkerReportEnvelope.model_validate(report)
+    except ValidationError:
+        return None
+
+
+def _worker_status_map(worker_reports: dict) -> dict[str, str | None]:
+    statuses: dict[str, str | None] = {}
+    for report_type in ("log", "metric", "kubernetes"):
+        envelope = _normalize_worker_report_envelope(worker_reports.get(report_type))
+        if envelope is None:
+            statuses[report_type] = None
+            continue
+        report = envelope.report
+        statuses[report_type] = report.status if envelope.valid and report else "inconclusive"
+    return statuses
+
+
+def _format_worker_status_guidance(worker_reports: dict) -> str:
+    statuses = _worker_status_map(worker_reports)
+    rendered = ", ".join(
+        f"{report_type}={status or 'missing'}" for report_type, status in statuses.items()
+    )
+    guidance = [
+        f"Worker status summary: {rendered}.",
+        "Use worker status to decide whether investigation is complete.",
+        "Prefer escalation when available worker reports remain inconclusive and no conclusive result exists.",
+        "Treat blocked reports as unavailable evidence, not as conclusive findings.",
+        "Prefer FINISH when the available evidence is conclusive enough to answer the user's request.",
+    ]
+    return "\n".join(guidance)
+
+
+def _override_premature_finish(
+    decision: SupervisorDecision, worker_reports: dict
+) -> SupervisorDecision:
+    if decision.next != "FINISH" or not worker_reports:
+        return decision
+
+    statuses = _worker_status_map(worker_reports)
+    available_statuses = [status for status in statuses.values() if status is not None]
+    if not available_statuses:
+        return decision
+
+    if any(status == "conclusive" for status in available_statuses):
+        return decision
+
+    if any(status in {"inconclusive", "blocked"} for status in available_statuses):
+        unresolved_domains = [
+            report_type
+            for report_type, status in statuses.items()
+            if status in {"inconclusive", "blocked"}
+        ]
+        return SupervisorDecision(
+            next="FINISH",
+            reasoning=(
+                "No worker produced a conclusive result. Escalating to a human operator instead "
+                f"of continuing automation. Unresolved domains: {', '.join(unresolved_domains)}."
+            ),
+            response=(
+                "RESOLUTION SUMMARY:\n"
+                "Automation did not reach a conclusive diagnosis from the available worker "
+                "investigation results. Escalate this incident to a human operator for manual "
+                f"follow-up on the unresolved domains: {', '.join(unresolved_domains)}."
+            ),
+        )
+
+    return decision
 
 
 def _finalize_agent_result(
@@ -275,6 +350,12 @@ async def supervisor_node(state: dict) -> dict:
                 "content": _format_worker_reports_for_supervisor(worker_reports),
             }
         )
+        messages.append(
+            {
+                "role": "system",
+                "content": _format_worker_status_guidance(worker_reports),
+            }
+        )
     messages.extend(
         converted
         for m in state["messages"]
@@ -294,6 +375,7 @@ async def supervisor_node(state: dict) -> dict:
             supervisor_logger.error("LLM returned None (structured output parsing may have failed)")
             raise ValueError("Supervisor decision is None")
 
+        decision = _override_premature_finish(decision, worker_reports)
         supervisor_logger.info(f"ROUTING DECISION: {decision.next}")
         supervisor_logger.info(f"REASONING: {decision.reasoning}")
         supervisor_logger.info(f"RESPONSE: {decision.response[:200]}...")
@@ -347,13 +429,8 @@ def _format_worker_reports_for_supervisor(worker_reports: dict) -> str:
         if not report:
             normalized_reports[report_type] = None
             continue
-        try:
-            worker_report_envelope = (
-                report
-                if isinstance(report, WorkerReportEnvelope)
-                else WorkerReportEnvelope.model_validate(report)
-            )
-        except ValidationError:
+        worker_report_envelope = _normalize_worker_report_envelope(report)
+        if worker_report_envelope is None:
             normalized_reports[report_type] = {"valid": False, "report": None}
             continue
 
@@ -362,7 +439,8 @@ def _format_worker_reports_for_supervisor(worker_reports: dict) -> str:
     instructions = (
         "WORKER_REPORTS_JSON is a JSON object keyed by worker domain: log, metric, kubernetes.\n"
         "Each entry contains: valid and report.\n"
-        "Each worker report contains: summary, confidence, and evidence[].\n"
+        "Each worker report contains: summary, confidence, status, and evidence[].\n"
+        "Status meanings: conclusive, inconclusive, blocked, not_applicable.\n"
         "Each evidence item contains: source and detail.\n"
         "Use this JSON as the primary evidence from workers when routing or synthesizing findings."
     )
