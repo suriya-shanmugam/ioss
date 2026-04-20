@@ -76,6 +76,20 @@ locals {
       max_retries     = 3
       recursion_limit = 10
     }
+    remediation_planner = {
+      provider        = var.agent_provider
+      model           = local.agent_models.supervisor
+      temperature     = 0
+      max_retries     = 3
+      recursion_limit = 10
+    }
+    remediation_reporter = {
+      provider        = var.agent_provider
+      model           = local.agent_models.specialist
+      temperature     = 0
+      max_retries     = 3
+      recursion_limit = 10
+    }
     kubernetes_agent = {
       provider        = var.agent_provider
       model           = local.agent_models.specialist

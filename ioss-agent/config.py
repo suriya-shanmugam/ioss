@@ -46,6 +46,8 @@ class AgentRuntimeConfig(BaseModel):
     """Role-to-config mapping for all runtime-configurable agents."""
 
     supervisor: AgentLLMConfig
+    remediation_planner: AgentLLMConfig
+    remediation_reporter: AgentLLMConfig
     kubernetes_agent: AgentLLMConfig
     logs_agent: AgentLLMConfig
     metrics_agent: AgentLLMConfig
@@ -53,6 +55,10 @@ class AgentRuntimeConfig(BaseModel):
     def role_config(self, role: str) -> AgentLLMConfig:
         if role == "supervisor":
             return self.supervisor
+        if role == "remediation_planner":
+            return self.remediation_planner
+        if role == "remediation_reporter":
+            return self.remediation_reporter
         if role == "kubernetes_agent":
             return self.kubernetes_agent
         if role == "logs_agent":
@@ -118,6 +124,8 @@ def _runtime_config_summary(runtime_config: AgentRuntimeConfig) -> dict[str, dic
         }
         for role, role_config in (
             ("supervisor", runtime_config.supervisor),
+            ("remediation_planner", runtime_config.remediation_planner),
+            ("remediation_reporter", runtime_config.remediation_reporter),
             ("kubernetes_agent", runtime_config.kubernetes_agent),
             ("logs_agent", runtime_config.logs_agent),
             ("metrics_agent", runtime_config.metrics_agent),
@@ -167,7 +175,8 @@ def load_config() -> AppConfig:
     if not runtime_config_path:
         raise EnvironmentError(
             f"{RUNTIME_CONFIG_ENV_VAR} is required and must point to a mounted YAML file "
-            "with supervisor, kubernetes_agent, logs_agent, and metrics_agent configs."
+            "with supervisor, remediation_planner, remediation_reporter, kubernetes_agent, "
+            "logs_agent, and metrics_agent configs."
         )
 
     grafana_config = GrafanaConfig(
