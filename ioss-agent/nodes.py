@@ -105,9 +105,7 @@ def _strip_markdown_fences(text: str) -> str:
 def _parse_worker_report(agent_name: str, response_content: str) -> WorkerReportEnvelope:
     cleaned = _strip_markdown_fences(response_content)
     try:
-        return WorkerReportEnvelope(
-            valid=True, report=WorkerReport.model_validate_json(cleaned)
-        )
+        return WorkerReportEnvelope(valid=True, report=WorkerReport.model_validate_json(cleaned))
     except ValidationError as exc:
         tool_logger.warning("Invalid structured worker output agent=%s error=%s", agent_name, exc)
         return WorkerReportEnvelope(
