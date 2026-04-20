@@ -2,7 +2,7 @@ import asyncio
 import json
 import socket
 import sys
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Optional
 
@@ -74,7 +74,7 @@ def _run_remediation_workflow(*, diagnosis_context: dict[str, object]) -> dict[s
 
 
 def _now_iso() -> str:
-    return datetime.utcnow().isoformat() + "Z"
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
 async def process_work_message(message: AgentWorkMessage):

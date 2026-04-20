@@ -50,7 +50,7 @@ def run_planner(state: AgentState) -> AgentState:
             "callbacks": build_langchain_callbacks(),
             "run_name": "ioss.remediation.run_planner",
         }
-        raw = _llm_text(make_llm().invoke(prompt, config=invoke_config))
+        raw = _llm_text(make_llm("planner").invoke(prompt, config=invoke_config))
 
         try:
             parsed = parse_planner_turn(raw)
@@ -156,7 +156,7 @@ def synthesize_report(state: AgentState) -> AgentState:
             "callbacks": build_langchain_callbacks(),
             "run_name": "ioss.remediation.synthesize_report",
         }
-        state["final_report"] = _llm_text(make_llm().invoke(prompt, config=invoke_config))
+        state["final_report"] = _llm_text(make_llm("reporter").invoke(prompt, config=invoke_config))
     return state
 
 

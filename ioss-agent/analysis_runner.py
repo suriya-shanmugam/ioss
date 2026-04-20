@@ -17,7 +17,7 @@ from nodes import stringify_ai_content
 from pydantic import BaseModel
 
 from app import connect_to_mcp
-from models import AnalysisContext
+from models import AnalysisContext, WorkerReport, WorkerReportEnvelope
 
 _mcp_tools = None
 
@@ -98,9 +98,12 @@ async def run_graph_task(task: str, context: AnalysisContext) -> dict[str, Any]:
     log_tool_results = []
     metric_tool_results = []
     kubernetes_tool_results = []
-    log_analysis = None
-    metric_analysis = None
-    kubernetes_analysis = None
+    log_report = None
+    metric_report = None
+    kubernetes_report = None
+    log_report_envelope = None
+    metric_report_envelope = None
+    kubernetes_report_envelope = None
     final_summary = None
     step_count = 0
 
@@ -133,65 +136,102 @@ async def run_graph_task(task: str, context: AnalysisContext) -> dict[str, Any]:
                     if tool_res.get("kubernetes"):
                         kubernetes_tool_results.extend(tool_res["kubernetes"])
 
+                if value.get("worker_reports"):
+                    reports = value["worker_reports"]
+                    if reports.get("log"):
+                        log_report_envelope = _coerce_worker_report_envelope(reports["log"])
+                        log_report = log_report_envelope.report
+                    if reports.get("metric"):
+                        metric_report_envelope = _coerce_worker_report_envelope(reports["metric"])
+                        metric_report = metric_report_envelope.report
+                    if reports.get("kubernetes"):
+                        kubernetes_report_envelope = _coerce_worker_report_envelope(
+                            reports["kubernetes"]
+                        )
+                        kubernetes_report = kubernetes_report_envelope.report
+
                 if value.get("messages"):
                     for msg in value["messages"]:
-                        if isinstance(msg, AIMessage) and msg.content:
+                        if (
+                            node_name == "Supervisor"
+                            and isinstance(msg, AIMessage)
+                            and msg.content
+                            and not getattr(msg, "tool_calls", None)
+                        ):
                             content = stringify_ai_content(msg.content)
-                            if not getattr(msg, "tool_calls", None):
-                                if "LogAgent" in node_name:
-                                    log_analysis = content
-                                elif "MetricsAgent" in node_name:
-                                    metric_analysis = content
-                                elif "KubernetesAgent" in node_name:
-                                    kubernetes_analysis = content
-                                elif node_name == "Supervisor":
-                                    final_summary = content
+                            final_summary = content
 
     insights = []
-    if log_analysis or log_tool_results:
+    if log_report or log_tool_results:
+        insights.append(_build_insight("log", log_report, log_tool_results, log_report_envelope))
+    if metric_report or metric_tool_results:
         insights.append(
-            {
-                "type": "log",
-                "key": _extract_action_title(log_analysis, "log"),
-                "value": _extract_action_result(log_analysis),
-                "result": _format_tool_results(log_tool_results),
-                "description": _clean_agent_description(log_analysis),
-            }
+            _build_insight("metric", metric_report, metric_tool_results, metric_report_envelope)
         )
-    if metric_analysis or metric_tool_results:
+    if kubernetes_report or kubernetes_tool_results:
         insights.append(
-            {
-                "type": "metric",
-                "key": _extract_action_title(metric_analysis, "metric"),
-                "value": _extract_action_result(metric_analysis),
-                "result": _format_tool_results(metric_tool_results),
-                "description": _clean_agent_description(metric_analysis),
-            }
-        )
-    if kubernetes_analysis or kubernetes_tool_results:
-        insights.append(
-            {
-                "type": "kubernetes",
-                "key": _extract_action_title(kubernetes_analysis, "kubernetes")
-                if kubernetes_analysis
-                else "Kubernetes API actions",
-                "value": _extract_action_result(kubernetes_analysis)
-                if kubernetes_analysis
-                else (
-                    f"{len(kubernetes_tool_results)} tool response(s) from Kubernetes MCP"
-                    if kubernetes_tool_results
-                    else "No agent summary"
-                ),
-                "result": _format_tool_results(kubernetes_tool_results),
-                "description": _clean_agent_description(kubernetes_analysis)
-                if kubernetes_analysis
-                else "Raw Kubernetes MCP tool output below.",
-            }
+            _build_insight(
+                "kubernetes",
+                kubernetes_report,
+                kubernetes_tool_results,
+                kubernetes_report_envelope,
+            )
         )
 
     return {
         "insights": insights,
         "resolution_summary": _clean_summary(final_summary),
+    }
+
+
+def _coerce_worker_report_envelope(report: Any) -> WorkerReportEnvelope:
+    return (
+        report
+        if isinstance(report, WorkerReportEnvelope)
+        else WorkerReportEnvelope.model_validate(report)
+    )
+
+
+def _build_insight(
+    insight_type: str,
+    report: WorkerReport | None,
+    tool_results: list,
+    report_envelope: WorkerReportEnvelope | None = None,
+) -> dict[str, str]:
+    default_key = (
+        "Log analysis"
+        if insight_type == "log"
+        else "Metrics analysis"
+        if insight_type == "metric"
+        else "Kubernetes analysis"
+    )
+    value = (
+        report.summary
+        if report
+        else (
+            f"{len(tool_results)} tool response(s) available"
+            if tool_results
+            else "No worker summary available"
+        )
+    )
+    description = (
+        "\n".join(f"- [{item.source}] {item.detail}" for item in report.evidence)
+        if report and report.evidence
+        else "No structured evidence provided."
+    )
+    if report:
+        description = f"{description}\nConfidence: {report.confidence}"
+    if report_envelope and not report_envelope.valid:
+        description = (
+            "Structured worker output was invalid JSON and fell back to a default low-confidence report.\n"
+            f"{description}"
+        )
+    return {
+        "type": insight_type,
+        "key": default_key,
+        "value": value[:150] + "..." if len(value) > 150 else value,
+        "result": _format_tool_results(tool_results),
+        "description": description[:1500] + "..." if len(description) > 1500 else description,
     }
 
 

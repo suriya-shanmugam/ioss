@@ -101,9 +101,23 @@ variable "agent_provider" {
 }
 
 variable "agent_runtime_config" {
-  description = "Optional explicit role-based runtime LLM config for supervisor, kubernetes_agent, logs_agent, and metrics_agent. When null, defaults are chosen from agent_provider."
+  description = "Optional explicit role-based runtime LLM config for supervisor, remediation_planner, remediation_reporter, kubernetes_agent, logs_agent, and metrics_agent. When null, defaults are chosen from agent_provider."
   type = object({
     supervisor = object({
+      provider        = string
+      model           = string
+      temperature     = number
+      max_retries     = number
+      recursion_limit = number
+    })
+    remediation_planner = object({
+      provider        = string
+      model           = string
+      temperature     = number
+      max_retries     = number
+      recursion_limit = number
+    })
+    remediation_reporter = object({
       provider        = string
       model           = string
       temperature     = number

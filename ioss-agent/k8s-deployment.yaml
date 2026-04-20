@@ -47,6 +47,18 @@ data:
       temperature: 0
       max_retries: 3
       recursion_limit: 25
+    remediation_planner:
+      provider: gemini
+      model: gemini-2.5-flash
+      temperature: 0
+      max_retries: 3
+      recursion_limit: 25
+    remediation_reporter:
+      provider: gemini
+      model: gemini-2.5-flash
+      temperature: 0
+      max_retries: 3
+      recursion_limit: 25
     kubernetes_agent:
       provider: gemini
       model: gemini-2.5-flash

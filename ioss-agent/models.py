@@ -3,10 +3,14 @@ Flexible data models for alert handling.
 Designed to accept any alert format and pass available information to agents.
 """
 
-from datetime import datetime
-from typing import Any, Dict, List, Optional
+from datetime import UTC, datetime
+from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
 class FlexibleAlert(BaseModel):
@@ -31,8 +35,7 @@ class FlexibleAlert(BaseModel):
     starts_at: Optional[str] = None
     ends_at: Optional[str] = None
 
-    class Config:
-        extra = "allow"  # Allow any additional fields
+    model_config = ConfigDict(extra="allow")
 
 
 class AnalysisContext(BaseModel):
@@ -62,18 +65,55 @@ class AnalysisContext(BaseModel):
     remediate: bool = False
     remediation_namespace: Optional[str] = None
 
-    class Config:
-        extra = "allow"
+    model_config = ConfigDict(extra="allow")
+
+
+class EvidenceItem(BaseModel):
+    """Minimal evidence item extracted by a worker agent."""
+
+    source: str
+    detail: str
+
+
+class ToolUseRecord(BaseModel):
+    """Compact record of a worker tool call."""
+
+    tool_name: str
+    args: Dict[str, Any] = Field(default_factory=dict)
+
+
+class WorkerReport(BaseModel):
+    """Structured final output emitted by a worker agent."""
+
+    summary: str
+    evidence: List[EvidenceItem] = Field(default_factory=list)
+    confidence: Literal["low", "medium", "high"]
+    status: Literal["conclusive", "inconclusive", "blocked", "not_applicable"]
+
+
+class WorkerReportEnvelope(BaseModel):
+    """Validated worker report payload plus runtime validity metadata."""
+
+    valid: bool
+    report: Optional[WorkerReport] = None
+
+
+class WorkerMemory(BaseModel):
+    """Carry-forward memory for a worker across repeated supervisor visits."""
+
+    summary: str = ""
+    confidence: Optional[Literal["low", "medium", "high"]] = None
+    evidence: List[EvidenceItem] = Field(default_factory=list)
+    tools_used: List[ToolUseRecord] = Field(default_factory=list)
 
 
 class AnalysisResult(BaseModel):
     """Result from agent analysis."""
 
+    model_config = ConfigDict(extra="allow")
+
     status: str = "completed"
     summary: str = ""
     findings: Dict[str, Any] = Field(default_factory=dict)
     recommendations: List[str] = Field(default_factory=list)
-    analyzed_at: str = Field(default_factory=lambda: datetime.utcnow().isoformat())
-
-    class Config:
-        extra = "allow"
+    analyzed_at: str = Field(default_factory=_utc_now_iso)

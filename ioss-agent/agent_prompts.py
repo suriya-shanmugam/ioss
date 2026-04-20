@@ -8,6 +8,35 @@ from config import get_config
 
 from models import AnalysisContext
 
+WORKER_REPORT_FORMAT_INSTRUCTIONS = """
+FINAL RESPONSE FORMAT:
+Return your final answer as a single JSON object with no markdown fences and no extra text.
+
+Required schema:
+{
+  "summary": "<short operator-facing summary>",
+  "evidence": [
+    {
+      "source": "<tool name or evidence source>",
+      "detail": "<specific supporting fact>"
+    }
+  ],
+  "confidence": "low" | "medium" | "high",
+  "status": "conclusive" | "inconclusive" | "blocked" | "not_applicable"
+}
+
+Rules:
+- The final answer must be valid JSON only.
+- `summary` should be concise and factual.
+- `evidence` should include concrete observations from tools. Use an empty list if no evidence is available.
+- `confidence` must be one of: "low", "medium", "high".
+- `status` must describe investigation completeness:
+  * `conclusive`: this worker found a strong answer for its domain.
+  * `inconclusive`: this worker investigated but does not yet have a strong answer.
+  * `blocked`: this worker could not proceed because the needed tool/data was unavailable.
+  * `not_applicable`: this worker's domain is not relevant to the current request.
+"""
+
 
 def get_log_agent_prompt(context: Optional[AnalysisContext] = None) -> str:
     """
@@ -21,10 +50,8 @@ def get_log_agent_prompt(context: Optional[AnalysisContext] = None) -> str:
         return """You are a Site Reliability Engineer (SRE) specializing in Log Analysis.
 Loki is NOT configured (LOKI_DATASOURCE_UID is not set). Do NOT call query_loki_logs.
 
-Respond with this EXACT structure:
-KEY: Log analysis unavailable
-VALUE: Loki datasource is not configured. Set LOKI_DATASOURCE_UID to enable log queries.
-DESCRIPTION: Log analysis via Grafana Loki is disabled. To enable, set the LOKI_DATASOURCE_UID environment variable to your Loki datasource UID in Grafana.
+Return this exact JSON object:
+{"summary":"Loki datasource is not configured. Set LOKI_DATASOURCE_UID to enable log queries.","evidence":[],"confidence":"low","status":"blocked"}
 """
 
     base_prompt = f"""You are a Site Reliability Engineer (SRE) specializing in Log Analysis.
@@ -71,36 +98,7 @@ EXTRACTED LABELS:
             alert_context += f"- {label}: {value}\n"
         base_prompt += alert_context
 
-    base_prompt += """
-REQUIRED OUTPUT FORMAT:
-=======================
-After querying logs, you MUST respond with this EXACT structure:
-
-KEY: <Short title describing what you found - e.g., "Database Connection Errors", "No Errors Found", "Application Exceptions">
-
-VALUE: <One-line summary of results - e.g., "Found 5 ERROR logs showing DatabaseConnectionError", "No error logs in the last hour">
-
-DESCRIPTION: <Detailed analysis including:
-- What errors/patterns were found
-- Timestamps and frequency
-- Error messages and stack traces (summarized)
-- Potential root cause
-- Impact assessment
-- Recommendations>
-
-EXAMPLE RESPONSE:
-KEY: Database Connection Errors Detected
-
-VALUE: Found 8 ERROR logs showing repeated DatabaseConnectionError in payment-service
-
-DESCRIPTION: Analysis of payment-service logs reveals repeated database connection failures:
-- Error Type: DatabaseConnectionError - Connection refused (host=payment-db.prod, port=5432)
-- Frequency: 8 occurrences in the last 15 minutes
-- Pattern: Errors spike every 2-3 minutes, suggesting connection pool exhaustion
-- Impact: Payment processing is failing, affecting student tuition payments
-- Root Cause: Database connection pool appears exhausted (max_connections limit reached)
-- Recommendation: Increase connection pool size or investigate database load
-"""
+    base_prompt += WORKER_REPORT_FORMAT_INSTRUCTIONS
 
     return base_prompt
 
@@ -117,10 +115,8 @@ def get_metrics_agent_prompt(context: Optional[AnalysisContext] = None) -> str:
         return """You are a DevOps Engineer specializing in Metrics Analysis.
 Prometheus is NOT configured (PROMETHEUS_DATASOURCE_UID is not set). Do NOT call query_prometheus.
 
-Respond with this EXACT structure:
-KEY: Metrics analysis unavailable
-VALUE: Prometheus datasource is not configured. Set PROMETHEUS_DATASOURCE_UID to enable metric queries.
-DESCRIPTION: Metrics analysis via Grafana Prometheus is disabled. To enable, set the PROMETHEUS_DATASOURCE_UID environment variable to your Prometheus datasource UID in Grafana.
+Return this exact JSON object:
+{"summary":"Prometheus datasource is not configured. Set PROMETHEUS_DATASOURCE_UID to enable metric queries.","evidence":[],"confidence":"low","status":"blocked"}
 """
 
     base_prompt = f"""You are a DevOps Engineer specializing in Metrics Analysis.
@@ -174,37 +170,7 @@ EXTRACTED LABELS:
 
         base_prompt += alert_context
 
-    base_prompt += """
-REQUIRED OUTPUT FORMAT:
-=======================
-After querying metrics, you MUST respond with this EXACT structure:
-
-KEY: <Short title describing what you found - e.g., "High CPU Usage", "Pod Healthy", "Memory Pressure Detected">
-
-VALUE: <One-line summary of results - e.g., "CPU at 85% (above 80% threshold)", "All pods running normally", "Memory usage at 92%">
-
-DESCRIPTION: <Detailed analysis including:
-- Current metric values
-- Comparison to thresholds/limits
-- Any anomalies detected
-- Resource utilization status
-- Pod/Node health status
-- Recommendations>
-
-EXAMPLE RESPONSE:
-KEY: System Resources Normal
-
-VALUE: Pod payment-service running with healthy resource utilization (CPU: 45%, Memory: 60%)
-
-DESCRIPTION: Metrics analysis for payment-service shows:
-- Pod Status: Running (1/1 replicas ready)
-- CPU Usage: 45% of requested, well within limits
-- Memory Usage: 60% of limit (256Mi used of 512Mi limit)
-- Restarts: 0 in the last hour
-- Node Status: All nodes Ready
-- Assessment: Resource metrics are healthy, issue is not resource-related
-- Recommendation: Focus investigation on application-level issues (logs, database connectivity)
-"""
+    base_prompt += WORKER_REPORT_FORMAT_INSTRUCTIONS
 
     return base_prompt
 
@@ -340,6 +306,7 @@ CRASH LOOP / COMMAND OVERRIDE ANALYSIS:
 """
 
     base_prompt += """
-Respond clearly: state what you queried (e.g. namespace, tool used) and summarize the result. For list operations, include key names and status; for logs, highlight errors or relevant lines.
+Use Kubernetes tools as needed, then return the final result only as JSON.
 """
+    base_prompt += WORKER_REPORT_FORMAT_INSTRUCTIONS
     return base_prompt

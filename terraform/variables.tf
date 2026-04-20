@@ -197,6 +197,20 @@ variable "ioss_agent_runtime_config" {
       max_retries     = number
       recursion_limit = number
     })
+    remediation_planner = object({
+      provider        = string
+      model           = string
+      temperature     = number
+      max_retries     = number
+      recursion_limit = number
+    })
+    remediation_reporter = object({
+      provider        = string
+      model           = string
+      temperature     = number
+      max_retries     = number
+      recursion_limit = number
+    })
     kubernetes_agent = object({
       provider        = string
       model           = string

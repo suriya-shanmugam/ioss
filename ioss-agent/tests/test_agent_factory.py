@@ -22,6 +22,20 @@ def _runtime_config():
                 "max_retries": 3,
                 "recursion_limit": 25,
             },
+            "remediation_planner": {
+                "provider": "openai",
+                "model": "gpt-5.4",
+                "temperature": 0,
+                "max_retries": 4,
+                "recursion_limit": 20,
+            },
+            "remediation_reporter": {
+                "provider": "openai",
+                "model": "gpt-5.4-mini",
+                "temperature": 0,
+                "max_retries": 3,
+                "recursion_limit": 10,
+            },
             "kubernetes_agent": {
                 "provider": "gemini",
                 "model": "gemini-2.5-pro",
@@ -60,6 +74,20 @@ def test_load_agent_runtime_config_parses_all_roles(tmp_path, caplog):
                     "max_retries": 3,
                     "recursion_limit": 25,
                 },
+                "remediation_planner": {
+                    "provider": "openai",
+                    "model": "gpt-5.4",
+                    "temperature": 0,
+                    "max_retries": 4,
+                    "recursion_limit": 20,
+                },
+                "remediation_reporter": {
+                    "provider": "openai",
+                    "model": "gpt-5.4-mini",
+                    "temperature": 0,
+                    "max_retries": 3,
+                    "recursion_limit": 10,
+                },
                 "kubernetes_agent": {
                     "provider": "gemini",
                     "model": "gemini-2.5-pro",
@@ -88,6 +116,8 @@ def test_load_agent_runtime_config_parses_all_roles(tmp_path, caplog):
     runtime_config = load_agent_runtime_config(str(config_path))
 
     assert runtime_config.supervisor.provider == "gemini"
+    assert runtime_config.remediation_planner.model == "gpt-5.4"
+    assert runtime_config.remediation_reporter.model == "gpt-5.4-mini"
     assert runtime_config.logs_agent.model == "gpt-4o-mini"
     assert runtime_config.metrics_agent.recursion_limit == 12
     assert "Loading agent runtime config from path=" in caplog.text
@@ -110,7 +140,7 @@ def test_load_agent_runtime_config_requires_all_roles(tmp_path):
         )
     )
 
-    with pytest.raises(EnvironmentError, match="metrics_agent"):
+    with pytest.raises(EnvironmentError, match="remediation_planner"):
         load_agent_runtime_config(str(config_path))
 
 
