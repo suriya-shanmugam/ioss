@@ -5,7 +5,6 @@ Agent entrypoints backed by the runtime agent factory.
 from typing import List, Optional
 
 from agent_factory import AgentFactory
-from agent_prompts import KUBERNETES_TOOL_NAMES
 from langchain_core.tools import BaseTool
 
 from models import AnalysisContext

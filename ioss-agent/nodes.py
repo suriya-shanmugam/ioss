@@ -16,15 +16,15 @@ from budgets import (
 from config import get_config
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from logger import log_agent_logger, metrics_agent_logger, supervisor_logger, tool_logger
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from structured_output import invoke_structured
+
 from models import (
-    AnalysisContext,
     ToolUseRecord,
     WorkerMemory,
     WorkerReport,
     WorkerReportEnvelope,
 )
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from structured_output import invoke_structured
 
 
 def stringify_ai_content(content) -> str:
@@ -441,6 +441,7 @@ def create_agent_node(agent, agent_name: str):
             prior_memory=prior_memory,
             logger=logger,
         )
+
     return agent_node
 
 
@@ -548,4 +549,5 @@ def create_context_aware_agent_node(agent_factory, agent_name: str, tools: list)
             prior_memory=prior_memory,
             logger=logger,
         )
+
     return agent_node

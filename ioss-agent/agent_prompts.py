@@ -8,7 +8,6 @@ from config import get_config
 
 from models import AnalysisContext
 
-
 WORKER_REPORT_FORMAT_INSTRUCTIONS = """
 FINAL RESPONSE FORMAT:
 Return your final answer as a single JSON object with no markdown fences and no extra text.
