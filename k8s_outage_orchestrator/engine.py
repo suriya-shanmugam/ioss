@@ -418,7 +418,9 @@ class ScenarioEngine:
         else:
             patch = injector.get_injection_patch(plan.target_container_name, plan.parameters)
             if patch is None:
-                raise ScenarioValidationError(f"Failed to generate patch for fault {plan.fault_type}")
+                raise ScenarioValidationError(
+                    f"Failed to generate patch for fault {plan.fault_type}"
+                )
             await self.k8s.patch_deployment(plan.target_name, plan.target_namespace, patch)
 
         return SimulationStatus.WAITING

@@ -281,9 +281,7 @@ class OOMKilledInjector(FaultInjector):
     def __init__(self):
         super().__init__()
 
-    def _resolve_oom_params(
-        self, parameters: OOMKilledParameters
-    ) -> tuple[str, list[str]]:
+    def _resolve_oom_params(self, parameters: OOMKilledParameters) -> tuple[str, list[str]]:
         memory_limit = parameters.memory_limit or parameters.memory or "32Mi"
         memory_allocate = parameters.memory_allocate
         if memory_allocate is None:
