@@ -64,6 +64,28 @@ class K8sManager:
             logger.error(f"Error patching deployment {name}: {e}")
             raise
 
+    async def apply_deployment(self, name: str, namespace: str, manifest: dict):
+        """Server-Side Apply a full deployment manifest with force=True.
+
+        Using SSA (operation: Apply) ensures field ownership is recorded under
+        'outage-orchestrator' as an Apply manager, which can later be stolen by
+        another SSA client via force=True. Fields injected via SMP (operation: Update)
+        cannot be evicted by SSA force=True, which is why this method exists.
+        """
+        try:
+            await self.v1_apps.patch_namespaced_deployment(
+                name,
+                namespace,
+                body=manifest,
+                _content_type="application/apply-patch+yaml",
+                field_manager="outage-orchestrator",
+                force=True,
+            )
+            logger.info(f"SSA applied deployment {name} in {namespace}")
+        except ApiException as e:
+            logger.error(f"Error SSA applying deployment {name}: {e}")
+            raise
+
     async def wait_for_deployment_ready(
         self, name: str, namespace: str, expected_replicas: int, cancel_event: asyncio.Event
     ):

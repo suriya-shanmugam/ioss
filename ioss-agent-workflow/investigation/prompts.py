@@ -46,8 +46,12 @@ When using resources_create_or_update (which uses SSA / kubectl apply), the foll
 - Omitting a field from your submitted manifest does NOT remove it from the live resource if that field is owned by a
   different field manager — even when force=true is set. force=true only steals ownership of fields that ARE PRESENT
   in the submitted manifest; it has no effect on absent fields owned by other managers.
-- If you inspect the returned resource and the target field (e.g. `command`) is still present, it means another field
-  manager (visible in managedFields) still owns it. Your apply did not remove it.
+- If you inspect the returned resource and the target field (e.g. `command`) is still present after an apply that
+  omitted it, another field manager still owns it. Your apply did not remove it.
+- managedFields is NOT available in tool responses — do not attempt to read it to verify ownership transfer.
+  Instead, verify ownership transfer by value: after SSA Step A (include the field), confirm the returned spec
+  reflects the value you submitted. If it still shows the original injected value, Step A silently dropped the field
+  from the payload and must be retried before proceeding to Step B.
 
 DEPLOYMENT MANIFEST SCHEMA — COMMON MISTAKES:
 - `metadata` belongs at the TOP LEVEL only. Do NOT place it under `spec.template.spec` — that field does not exist.

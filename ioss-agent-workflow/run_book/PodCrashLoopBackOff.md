@@ -49,14 +49,7 @@ You MUST use the following two-step sequence:
 - SCHEMA WARNING: `metadata` belongs at the top level only. Do NOT add `metadata` under `spec.template.spec` — that field does not exist in the Deployment schema and will cause a validation error. The correct nesting is: `spec` → `template` → `spec` → `containers`.
 - This transfers ownership of both `command` and `image` to `kubernetes-mcp-server`.
 
-**Step 1 verification — Confirm ownership transfer (mandatory before Step 2):**
-Inspect `metadata.managedFields` in the resource returned by Step 1. You must confirm ALL of the following:
-
-1. There is an entry where `manager` equals `kubernetes-mcp-server` AND `operation` equals `Apply`.
-2. That entry's timestamp is AFTER the time you submitted Step 1 (i.e., it is not a leftover entry from a previous session).
-3. That entry's `fieldsV1` explicitly contains BOTH `f:command: {}` AND `f:image: {}` nested under the container path (e.g. `f:spec.f:template.f:spec.f:containers.k:{name:server}.f:command` and `...f:image`).
-
-If ANY of these three checks fails → ownership transfer failed. Do NOT proceed to Step 2. Go directly to the **Rollback alternative** below.
+**After Step 1:** If `resources_create_or_update` returned an error (`isError: true`), go directly to the **Rollback alternative**. Otherwise proceed to Step 2 immediately. Do not attempt to inspect `managedFields` — it is excluded from all tool responses and cannot be used for verification. The effect of ownership transfer is confirmed indirectly: if Step 2 successfully removes `command` from the live spec (confirmed in the post-Step-2 check below), the sequence worked.
 
 **Step 2 — Remove the field:**
 - Submit the same minimal manifest but with `command` omitted and `image` retained, plus `force=true`.
@@ -86,10 +79,9 @@ Check 2 — Template hash check: Call `mcp:kubernetes:pods_list` and examine the
 DO NOT delete pods in Case 2 under any circumstances. Pod deletion is only appropriate in Case 1 (transient crash where the spec is already correct). Deleting a pod whose ReplicaSet still has the faulty template is a no-op — the ReplicaSet immediately spawns a replacement with the same broken spec.
 
 **Rollback alternative — trigger when ANY of the following is true:**
-- Step 1 verification fails (ownership not transferred, stale timestamp, or `f:command`/`f:image` absent)
+- `resources_create_or_update` raises an error (`isError: true`) on either step
 - Verification Check 1 shows `command` is still in the spec after Step 2
 - Verification Check 2 shows no new pod-template-hash pods are appearing
-- `resources_create_or_update` raises an error on either step
 
 IMPORTANT: microservices-demo containers do NOT have `kubectl` installed. Do NOT attempt `pods_exec kubectl rollout undo` — it will fail with "executable not found".
 
