@@ -401,15 +401,25 @@ class ScenarioEngine:
         if not injector:
             raise UnsupportedFaultError(f"Unsupported fault type {plan.fault_type}")
 
-        patch = injector.get_injection_patch(plan.target_container_name, plan.parameters)
-        if patch is None:
-            raise ScenarioValidationError(f"Failed to generate patch for fault {plan.fault_type}")
-
         await self._publish_event(
             SimulationStatus.INJECTING,
             f"Executing: Patching deployment {plan.target_name} via {plan.fault_type} injector",
         )
-        await self.k8s.patch_deployment(plan.target_name, plan.target_namespace, patch)
+
+        manifest = injector.get_injection_manifest(
+            plan.target_name,
+            plan.target_namespace,
+            plan.target_container_name,
+            plan.baseline.original_image,
+            plan.parameters,
+        )
+        if manifest is not None:
+            await self.k8s.apply_deployment(plan.target_name, plan.target_namespace, manifest)
+        else:
+            patch = injector.get_injection_patch(plan.target_container_name, plan.parameters)
+            if patch is None:
+                raise ScenarioValidationError(f"Failed to generate patch for fault {plan.fault_type}")
+            await self.k8s.patch_deployment(plan.target_name, plan.target_namespace, patch)
 
         return SimulationStatus.WAITING
 

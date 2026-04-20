@@ -44,7 +44,9 @@ It also injects an `install-tools` init container and an `outage-tools` emptyDir
 
 ### Step 3 — SSA Step A: take ownership of `command`
 
-Submit a manifest that **includes** the injected `command` with `force=true`. This transfers ownership to `kubernetes-mcp-server`.
+Submit a manifest that **includes** a safe placeholder `command` with `force=true`. This transfers ownership of the `command` field from `outage-orchestrator` to the MCP field manager.
+
+**Use this exact placeholder command — do NOT try to reproduce the injected awk command:**
 
 ```json
 {
@@ -57,7 +59,7 @@ Submit a manifest that **includes** the injected `command` with `force=true`. Th
         "containers": [{
           "name": "<container-name from Step 1>",
           "image": "<image from Step 1>",
-          "command": ["<exact injected command array from Step 1>"]
+          "command": ["/tools/busybox", "sleep", "3600"]
         }]
       }
     }
@@ -66,8 +68,15 @@ Submit a manifest that **includes** the injected `command` with `force=true`. Th
 ```
 
 - Tool: `mcp:kubernetes:resources_create_or_update`, `force: true`
-- Submit **only one container entry**. Do NOT include `initContainers`, volumes, or a second containers entry — each extra entry without `image` will produce additional errors.
-- Do NOT check managedFields to verify ownership transfer — the MCP server's internal field manager name is not guaranteed to be `kubernetes-mcp-server`. Proceed directly to Step 4.
+- Submit **only one container entry**. Do NOT include `initContainers`, volumes, or a second containers entry.
+- Use `["/tools/busybox", "sleep", "3600"]` — not the injected awk command. The awk program contains embedded double-quotes that are prone to JSON encoding errors when reproduced by the planner, causing the field to be silently dropped from the payload. The placeholder has no special characters and is guaranteed safe. `/tools/busybox` is always available because the `install-tools` init container copies it. The pod will run `sleep 3600` (no memory allocation, no crash) during the brief Step 3→4 window.
+- SSA ownership transfer is field-path-based, not value-based — any submitted `command` value with `force=true` steals the field from the previous owner.
+
+**Verify Step 3 succeeded before proceeding to Step 4:**
+
+After Step 3's `raw_result` is returned, check `spec.template.spec.containers[0].command` in the returned spec:
+- If it equals `["/tools/busybox", "sleep", "3600"]` → ownership transferred. Proceed to Step 4.
+- If it still shows the original awk command → Step 3 silently failed to include `command` in the payload. Retry Step 3 once with the same placeholder manifest before proceeding.
 
 ### Step 4 — SSA Step B: remove `command` and restore `resources`
 
@@ -105,7 +114,7 @@ Submit a manifest that **omits** `command` and includes the restored memory limi
   1. `spec.template.spec.containers[0].command` is absent from the spec.
   2. `spec.template.spec.containers[0].resources.limits.memory` is NOT `32Mi`.
 - Only set `execution_complete: true` after both are confirmed.
-- If `command` is still present after Step 4, it means Step 3 did not transfer ownership. Retry Steps 3–4 once more before giving up.
+- If `command` is still present after Step 4, it means Step 3 did not transfer ownership (the placeholder was not reflected in Step 3's result). Do not retry — set `execution_complete: true` and report the blocker.
 
 ## Fallback — rollout undo via pods_exec
 

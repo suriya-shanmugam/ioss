@@ -107,6 +107,21 @@ class FaultInjector:
         """Returns the deployment patch necessary to inject the fault."""
         raise NotImplementedError
 
+    def get_injection_manifest(
+        self,
+        name: str,
+        namespace: str,
+        container_name: str,
+        image: str,
+        parameters: FaultParameters,
+    ) -> dict | None:
+        """Returns a full SSA-ready manifest for injection, or None to fall back to SMP via get_injection_patch().
+
+        Override this in injectors that need `command` or other fields to be owned as an SSA Apply
+        operation so that a remediation agent can steal ownership via SSA force=True later.
+        """
+        return None
+
     def get_cleanup_patch(
         self, target_container_name: str, original_state: SimulationBaseline
     ) -> dict:
@@ -266,15 +281,61 @@ class OOMKilledInjector(FaultInjector):
     def __init__(self):
         super().__init__()
 
-    def get_injection_patch(
-        self, target_container_name: str, parameters: OOMKilledParameters
-    ) -> dict:
+    def _resolve_oom_params(
+        self, parameters: OOMKilledParameters
+    ) -> tuple[str, list[str]]:
         memory_limit = parameters.memory_limit or parameters.memory or "32Mi"
         memory_allocate = parameters.memory_allocate
         if memory_allocate is None:
             memory_allocate = f"{_bytes_to_mib_ceil(_parse_memory_to_bytes(memory_limit)) + 16}Mi"
-
         oom_command = parameters.oom_command or _build_busybox_allocator_command(memory_allocate)
+        return memory_limit, oom_command
+
+    def get_injection_manifest(
+        self,
+        name: str,
+        namespace: str,
+        container_name: str,
+        image: str,
+        parameters: OOMKilledParameters,
+    ) -> dict:
+        """Full SSA manifest so `command` is owned as operation=Apply by outage-orchestrator.
+
+        This is required because SSA force=True can only steal fields from other Apply
+        managers. If we inject via SMP (operation=Update), the MCP agent's SSA force=True
+        is silently blocked and the two-step ownership-transfer sequence in the runbook fails.
+        """
+        memory_limit, oom_command = self._resolve_oom_params(parameters)
+        return {
+            "apiVersion": "apps/v1",
+            "kind": "Deployment",
+            "metadata": {"name": name, "namespace": namespace},
+            "spec": {
+                "template": {
+                    "spec": {
+                        "initContainers": [_install_tools_init_container()],
+                        "containers": [
+                            {
+                                "name": container_name,
+                                "image": image,
+                                "command": oom_command,
+                                "resources": {
+                                    "requests": {"memory": str(memory_limit)},
+                                    "limits": {"memory": str(memory_limit)},
+                                },
+                                "volumeMounts": [{"name": "outage-tools", "mountPath": "/tools"}],
+                            }
+                        ],
+                        "volumes": [{"name": "outage-tools", "emptyDir": {}}],
+                    }
+                }
+            },
+        }
+
+    def get_injection_patch(
+        self, target_container_name: str, parameters: OOMKilledParameters
+    ) -> dict:
+        memory_limit, oom_command = self._resolve_oom_params(parameters)
         return _with_outage_tools(
             {
                 "spec": {
