@@ -102,6 +102,19 @@ locals {
     var.agent_runtime_config,
     local.agent_runtime_config_default,
   )
+  agent_config_data = {
+    AGENT_RUNTIME_CONFIG_PATH = "/etc/ioss-agent/agent-runtime-config.yaml"
+    LOG_SERVICE_NAME          = var.log_service_name
+    LOG_QUERY_LIMIT           = var.log_query_limit
+    LOG_LEVEL                 = var.log_level
+    REMEDIATION_NAMESPACE     = var.remediation_namespace
+  }
+  agent_runtime_config_yaml = yamlencode(local.agent_runtime_config_effective)
+  pod_rollout_annotations = {
+    "checksum/ioss-agent-config"         = sha256(jsonencode(local.agent_config_data))
+    "checksum/ioss-agent-runtime-config" = sha256(local.agent_runtime_config_yaml)
+    "checksum/ioss-agent-secrets"        = sha256(jsonencode(local.secret_string_data))
+  }
 }
 
 resource "aws_iam_role" "ioss_agent_queue_worker_role" {
@@ -163,13 +176,7 @@ resource "kubernetes_config_map" "ioss_agent" {
     }
   }
 
-  data = {
-    AGENT_RUNTIME_CONFIG_PATH = "/etc/ioss-agent/agent-runtime-config.yaml"
-    LOG_SERVICE_NAME          = var.log_service_name
-    LOG_QUERY_LIMIT           = var.log_query_limit
-    LOG_LEVEL                 = var.log_level
-    REMEDIATION_NAMESPACE     = var.remediation_namespace
-  }
+  data = local.agent_config_data
 }
 
 resource "kubernetes_config_map" "ioss_agent_runtime" {
@@ -182,7 +189,7 @@ resource "kubernetes_config_map" "ioss_agent_runtime" {
   }
 
   data = {
-    "agent-runtime-config.yaml" = yamlencode(local.agent_runtime_config_effective)
+    "agent-runtime-config.yaml" = local.agent_runtime_config_yaml
   }
 }
 
@@ -250,6 +257,7 @@ resource "kubernetes_deployment" "ioss_agent_queue_worker" {
           app     = "ioss-agent-queue-worker"
           version = "v1"
         }
+        annotations = local.pod_rollout_annotations
       }
 
       spec {
