@@ -166,7 +166,7 @@ def test_build_incident_step_item_omits_max_attempts_for_non_runnable_step():
     item = step_repo.build_incident_step_item(
         "inc-123",
         step_id="step-123",
-        kind="approval",
+        kind="escalation",
         payload={"approved": True},
     )
 

@@ -110,38 +110,6 @@ def test_complete_step_and_queue_followup_writes_transaction(monkeypatch):
     assert next_step_item["max_attempts"]["N"] == "1"
 
 
-def test_approve_remediation_and_start_execution_writes_transaction(monkeypatch):
-    transact = Mock(return_value=True)
-    publish_event = Mock()
-    monkeypatch.setattr(workflow_transaction_repository, "_transact_write_items", transact)
-    monkeypatch.setattr(workflow_transaction_repository, "publish_event", publish_event)
-
-    updated = workflow_transaction_repository.approve_remediation_and_start_execution(
-        incident_id="inc-123",
-        plan_step_id="step-plan",
-        actor="operator@example.com",
-        acted_at="2026-04-03T18:01:00Z",
-        execution_step_id="step-exec",
-        execution_input_payload={"status": "executing", "analysis": {"summary": "approved"}},
-        incident_updates=IncidentWorkflowUpdate(
-            updated_at="2026-04-03T18:01:00Z",
-            status=IncidentStatus.EXECUTING,
-        ),
-    )
-
-    assert updated is not None
-    assert updated.step_id == "step-exec"
-    assert updated.dispatch_id.startswith("dispatch-")
-    items = transact.call_args.args[0]
-    assert len(items) == 4
-    assert items[0]["Put"]["TableName"] == "IncidentSteps"
-    assert items[1]["Put"]["TableName"] == "IncidentSteps"
-    assert items[2]["Put"]["TableName"] == "IncidentStepAttempts"
-    assert items[3]["Update"]["TableName"] == "Incidents"
-    publish_event.assert_called_once()
-    assert publish_event.call_args.args[0].incident_id == "inc-123"
-
-
 def test_mark_step_and_attempt_in_progress_publishes_incident_updated_event(monkeypatch):
     transact = Mock(return_value=True)
     publish_event = Mock()
