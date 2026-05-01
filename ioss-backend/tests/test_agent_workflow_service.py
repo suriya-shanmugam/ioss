@@ -527,6 +527,7 @@ def test_process_agent_result_message_moves_executing_to_verifying(monkeypatch):
         langfuse_trace_url=None,
     )
     assert complete_and_queue.call_args.kwargs["next_status"] is IncidentStatus.VERIFYING
+    assert complete_and_queue.call_args.kwargs["incident_updates"].actions == []
     enqueue_step.assert_called_once()
 
 
@@ -592,6 +593,107 @@ def test_process_agent_result_message_execute_verify_commits_transaction_before_
     transition_kwargs = call_order[0][1]
     assert transition_kwargs["current_status"] is IncidentStatus.EXECUTING
     assert transition_kwargs["incident_updates"].status is IncidentStatus.VERIFYING
+
+
+def test_process_agent_result_message_execution_maps_ledger_entries_to_actions(monkeypatch):
+    monkeypatch.setattr(
+        agent_workflow_service,
+        "get_incident_detail",
+        Mock(return_value=_incident(status=IncidentStatus.EXECUTING)),
+    )
+    monkeypatch.setattr(
+        agent_workflow_service,
+        "get_incident_step",
+        Mock(return_value=_step()),
+    )
+    monkeypatch.setattr(
+        agent_workflow_service, "mark_step_and_attempt_in_progress", Mock(return_value=True)
+    )
+    complete_and_queue = Mock(
+        return_value=QueuedStepTransitionResult(step_id="step-verify", dispatch_id="dispatch-next")
+    )
+    monkeypatch.setattr(
+        agent_workflow_service, "complete_step_and_queue_followup", complete_and_queue
+    )
+    monkeypatch.setattr(agent_workflow_service, "_enqueue_step_message", Mock())
+
+    outcome = agent_workflow_service.process_agent_result_message_with_details(
+        ExecuteAgentResultMessage.model_validate(
+            {
+                "incident_id": "inc-123",
+                "step_id": "step-123",
+                "status": "executing",
+                "attempt": 1,
+                "dispatch_id": "dispatch-123",
+                "result_status": "completed",
+                "result_payload": {
+                    "summary": "Image restored",
+                    "decision": "verify",
+                    "data": {
+                        "execution_ledger": {
+                            "entries": [
+                                {
+                                    "tool": "mcp:kubernetes:resources_get",
+                                    "args": {
+                                        "apiVersion": "apps/v1",
+                                        "kind": "Deployment",
+                                        "name": "cartservice",
+                                        "namespace": "online-boutique",
+                                    },
+                                    "insight": "Confirmed the deployment is using the invalid image.",
+                                    "result": {
+                                        "content": [
+                                            {
+                                                "type": "text",
+                                                "text": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: cartservice\n",
+                                            }
+                                        ],
+                                        "isError": False,
+                                    },
+                                    "created_at": 1777602560.1385777,
+                                },
+                                {
+                                    "tool": "mcp:kubernetes:resources_create_or_update",
+                                    "args": {
+                                        "resource": {
+                                            "apiVersion": "apps/v1",
+                                            "kind": "Deployment",
+                                            "metadata": {
+                                                "name": "cartservice",
+                                                "namespace": "online-boutique",
+                                            },
+                                        }
+                                    },
+                                    "insight": "Patched the deployment back to the known-good image.",
+                                    "result": {
+                                        "content": [
+                                            {
+                                                "type": "text",
+                                                "text": "# The following resources (YAML) have been created or updated successfully",
+                                            }
+                                        ],
+                                        "isError": False,
+                                    },
+                                    "created_at": "1777602568.0198658",
+                                },
+                            ]
+                        }
+                    },
+                },
+            }
+        )
+    )
+
+    assert outcome.outcome == agent_workflow_service.AgentResultProcessingOutcome.APPLIED
+    actions = complete_and_queue.call_args.kwargs["incident_updates"].actions
+    assert actions is not None
+    assert [action.command for action in actions] == [
+        "mcp:kubernetes:resources_get Deployment/cartservice -n online-boutique",
+        "mcp:kubernetes:resources_create_or_update Deployment/cartservice -n online-boutique",
+    ]
+    assert actions[0].explanation == "Confirmed the deployment is using the invalid image."
+    assert actions[0].result.startswith("apiVersion: apps/v1 kind: Deployment")
+    assert actions[0].timestamp == "1777602560.1385777"
 
 
 def test_process_agent_result_message_reanalyze_increments_workflow_cycle_count(monkeypatch):
