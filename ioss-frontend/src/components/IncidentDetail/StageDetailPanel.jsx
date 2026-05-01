@@ -102,13 +102,9 @@ const TechnicalDetails = ({ stage }) => {
                 </div>
                 <div className="grid gap-2 text-sm text-gray-600 md:grid-cols-2">
                   <span>Dispatch: {latestAttempt.dispatch_id}</span>
-                  <span>
-                    Created: {formatDate(latestAttempt.created_at)}
-                  </span>
+                  <span>Created: {formatDate(latestAttempt.created_at)}</span>
                   {latestAttempt.started_at && (
-                    <span>
-                      Started: {formatDate(latestAttempt.started_at)}
-                    </span>
+                    <span>Started: {formatDate(latestAttempt.started_at)}</span>
                   )}
                   {latestAttempt.finished_at && (
                     <span>
@@ -242,7 +238,9 @@ const AttemptHistory = ({ stage }) => {
         <div className="flex items-center gap-2">
           <History size={18} className="text-slate-600" />
           <span className="font-semibold text-gray-900">All attempts</span>
-          <span className="text-sm text-gray-500">({stage.attempts.length})</span>
+          <span className="text-sm text-gray-500">
+            ({stage.attempts.length})
+          </span>
         </div>
         {historyExpanded ? (
           <ChevronDown size={16} className="text-gray-500" />
@@ -360,7 +358,11 @@ const renderStageSpecificContent = ({ stage, incident }) => {
                   </h5>
                   <div className="space-y-3">
                     {incident.insights.map((insight, index) => (
-                      <InsightItem key={index} insight={insight} index={index} />
+                      <InsightItem
+                        key={index}
+                        insight={insight}
+                        index={index}
+                      />
                     ))}
                   </div>
                 </div>
@@ -462,11 +464,13 @@ const StageDetailPanel = ({ incident, stage }) => {
           </div>
 
           <div className="flex flex-wrap gap-2 text-xs text-gray-600">
-            {stage.latestStep?.attempt != null && stage.latestStep?.max_attempts != null && (
-              <span className="rounded-full bg-gray-100 px-2 py-1">
-                Attempt {stage.latestStep.attempt} / {stage.latestStep.max_attempts}
-              </span>
-            )}
+            {stage.latestStep?.attempt != null &&
+              stage.latestStep?.max_attempts != null && (
+                <span className="rounded-full bg-gray-100 px-2 py-1">
+                  Attempt {stage.latestStep.attempt} /{' '}
+                  {stage.latestStep.max_attempts}
+                </span>
+              )}
             {stage.latestStep?.created_at && (
               <span className="rounded-full bg-gray-100 px-2 py-1">
                 Created {formatDate(stage.latestStep.created_at)}

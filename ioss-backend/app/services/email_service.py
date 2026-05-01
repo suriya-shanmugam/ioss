@@ -37,7 +37,6 @@ def _incident_url(incident_id: str, config=settings) -> str:
 def build_incident_email_content(incident: IncidentDetail, config=settings) -> tuple[str, str]:
     incident_id = incident.incident_id
     alert_name = incident.alert_name
-    severity = incident.severity
     created_at = incident.created_at
     annotations = incident.grafana_metadata.get("annotations", {})
     summary = annotations.get("summary") or annotations.get("description") or "No summary provided."
@@ -49,7 +48,6 @@ def build_incident_email_content(incident: IncidentDetail, config=settings) -> t
             f"Incident {incident_id} has not been resolved automatically.",
             "",
             f"Alert: {alert_name}",
-            f"Severity: {severity}",
             f"Created At: {created_at}",
             f"Summary: {summary}",
             "",

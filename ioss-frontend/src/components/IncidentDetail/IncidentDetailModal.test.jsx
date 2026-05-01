@@ -167,6 +167,7 @@ describe('IncidentDetailModal', () => {
       'href',
       'https://example.grafana.net/alerting/grafana/dfij9qevyhtz4c/view'
     )
+    expect(screen.queryByText('critical')).not.toBeInTheDocument()
   })
 
   it('renders the alert name as plain text when generatorURL is absent', () => {

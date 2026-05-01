@@ -51,7 +51,10 @@ const attemptTimestamp = (attempt) =>
   )
 
 const stageActivityTimestamp = (stage) =>
-  Math.max(stepTimestamp(stage?.latestStep), attemptTimestamp(stage?.latestAttempt))
+  Math.max(
+    stepTimestamp(stage?.latestStep),
+    attemptTimestamp(stage?.latestAttempt)
+  )
 
 const kindToStageKey = (kind) => {
   if (kind === 'analysis') return 'diagnosis'
@@ -108,7 +111,8 @@ const buildAttemptSummary = (stage, attempt) => {
 
 const buildTimelineEventForAttempt = (stage, attempt) => {
   const decision = attempt?.result_payload?.decision
-  const summary = attempt?.result_payload?.summary || attempt?.error_payload?.message
+  const summary =
+    attempt?.result_payload?.summary || attempt?.error_payload?.message
   let title = `${stage.label} attempt ${attempt.attempt}`
 
   if (attempt?.step_state === 'completed') {
@@ -133,7 +137,10 @@ const buildTimelineEventForAttempt = (stage, attempt) => {
     title = `${stage.label} attempt ${attempt.attempt} lease expired`
   } else if (attempt?.step_state === 'in_progress') {
     title = `${stage.label} attempt ${attempt.attempt} started`
-  } else if (attempt?.step_state === 'queued' || attempt?.step_state === 'pending') {
+  } else if (
+    attempt?.step_state === 'queued' ||
+    attempt?.step_state === 'pending'
+  ) {
     title = `${stage.label} queued`
   }
 
@@ -187,7 +194,9 @@ const inferEscalationStageKey = (stages, steps) => {
       stageKey: stage.key,
       timestamp: stageActivityTimestamp(stage),
     }))
-    .filter((item) => item.timestamp > 0 && item.timestamp <= escalationTimestamp)
+    .filter(
+      (item) => item.timestamp > 0 && item.timestamp <= escalationTimestamp
+    )
     .sort((left, right) => right.timestamp - left.timestamp)[0]
 
   return priorStage?.stageKey || null
@@ -217,7 +226,10 @@ const getFailureStageKey = (stages, incidentStatus, steps) => {
       })
     }
 
-    if (latestStep?.error_payload || FAILURE_STEP_STATES.has(latestStep?.state)) {
+    if (
+      latestStep?.error_payload ||
+      FAILURE_STEP_STATES.has(latestStep?.state)
+    ) {
       candidates.push({
         stageKey: stage.key,
         timestamp: stepTimestamp(latestStep),
@@ -241,12 +253,16 @@ const getFailureStageKey = (stages, incidentStatus, steps) => {
   if (candidates.length === 0) {
     const lastStageWithData = [...stages]
       .filter((stage) => stage.latestStep)
-      .sort((left, right) => stepTimestamp(right.latestStep) - stepTimestamp(left.latestStep))[0]
+      .sort(
+        (left, right) =>
+          stepTimestamp(right.latestStep) - stepTimestamp(left.latestStep)
+      )[0]
 
     return lastStageWithData?.key || null
   }
 
-  return candidates.sort((left, right) => right.timestamp - left.timestamp)[0].stageKey
+  return candidates.sort((left, right) => right.timestamp - left.timestamp)[0]
+    .stageKey
 }
 
 const buildStageStatus = ({
@@ -305,7 +321,13 @@ const buildStageStatus = ({
   return 'pending'
 }
 
-const buildStageSummary = ({ stage, incident, latestStep, latestAttempt, stageStatus }) => {
+const buildStageSummary = ({
+  stage,
+  incident,
+  latestStep,
+  latestAttempt,
+  stageStatus,
+}) => {
   const resultSummary = latestStep?.result_payload?.summary
   const latestDecision = latestStep?.result_payload?.decision
   const latestError =
@@ -391,7 +413,10 @@ const buildStageHighlights = ({
     })
   }
 
-  if (stage.key === 'diagnosis' && incident?.diagnosis_context?.hypothesis?.confidence) {
+  if (
+    stage.key === 'diagnosis' &&
+    incident?.diagnosis_context?.hypothesis?.confidence
+  ) {
     highlights.push({
       label: 'Confidence',
       value: titleCase(incident.diagnosis_context.hypothesis.confidence),
@@ -408,7 +433,12 @@ const buildStageHighlights = ({
   return highlights
 }
 
-const getRecommendedStageKey = ({ incidentStatus, currentStageKey, failureStageKey, stages }) => {
+const getRecommendedStageKey = ({
+  incidentStatus,
+  currentStageKey,
+  failureStageKey,
+  stages,
+}) => {
   if (failureStageKey) {
     return failureStageKey
   }
@@ -423,7 +453,10 @@ const getRecommendedStageKey = ({ incidentStatus, currentStageKey, failureStageK
 
   const lastStageWithData = [...stages]
     .filter((stage) => stage.latestStep)
-    .sort((left, right) => stepTimestamp(right.latestStep) - stepTimestamp(left.latestStep))[0]
+    .sort(
+      (left, right) =>
+        stepTimestamp(right.latestStep) - stepTimestamp(left.latestStep)
+    )[0]
 
   return lastStageWithData?.key || 'diagnosis'
 }
@@ -522,9 +555,14 @@ export const buildWorkflowModel = (incident) => {
         ]
       }
 
-      return attempts.map((attempt) => buildTimelineEventForAttempt(stage, attempt))
+      return attempts.map((attempt) =>
+        buildTimelineEventForAttempt(stage, attempt)
+      )
     })
-    .sort((left, right) => safeTimestamp(right.timestamp) - safeTimestamp(left.timestamp))
+    .sort(
+      (left, right) =>
+        safeTimestamp(right.timestamp) - safeTimestamp(left.timestamp)
+    )
 
   return {
     currentStageKey,

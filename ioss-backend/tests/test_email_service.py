@@ -27,6 +27,7 @@ def test_build_incident_email_content_falls_back_to_description(stub_config, sam
 
     assert subject == "[IOSS] Unresolved incident: HighCPUUsage"
     assert "Description only" in body
+    assert "Severity:" not in body
 
 
 def test_send_incident_notification_email_log_provider(stub_config, sample_incident, monkeypatch):

@@ -23,7 +23,10 @@ describe('buildWorkflowModel', () => {
           state: 'completed',
           created_at: '2026-04-09T04:00:00Z',
           updated_at: '2026-04-09T04:01:00Z',
-          result_payload: { summary: 'Image issue confirmed.', decision: 'execute' },
+          result_payload: {
+            summary: 'Image issue confirmed.',
+            decision: 'execute',
+          },
           attempts: [],
         },
         {
@@ -41,16 +44,19 @@ describe('buildWorkflowModel', () => {
           state: 'completed',
           created_at: '2026-04-09T04:04:00Z',
           updated_at: '2026-04-09T04:05:00Z',
-          result_payload: { summary: 'Recovery confirmed.', decision: 'resolve' },
+          result_payload: {
+            summary: 'Recovery confirmed.',
+            decision: 'resolve',
+          },
           attempts: [],
         },
       ],
     })
 
     expect(model.recommendedStageKey).toBe('verification')
-    expect(model.stages.find((stage) => stage.key === 'verification')?.stageStatus).toBe(
-      'completed'
-    )
+    expect(
+      model.stages.find((stage) => stage.key === 'verification')?.stageStatus
+    ).toBe('completed')
   })
 
   it('marks the escalated stage based on the latest stage before escalation, not an older retry error', () => {
@@ -65,7 +71,10 @@ describe('buildWorkflowModel', () => {
           state: 'completed',
           created_at: '2026-04-09T04:00:00Z',
           updated_at: '2026-04-09T04:03:00Z',
-          result_payload: { summary: 'Diagnosis complete.', decision: 'execute' },
+          result_payload: {
+            summary: 'Diagnosis complete.',
+            decision: 'execute',
+          },
           attempts: [
             {
               step_id: 'analysis-1',
@@ -82,7 +91,10 @@ describe('buildWorkflowModel', () => {
               step_id: 'analysis-1',
               attempt: 2,
               step_state: 'completed',
-              result_payload: { summary: 'Diagnosis complete.', decision: 'execute' },
+              result_payload: {
+                summary: 'Diagnosis complete.',
+                decision: 'execute',
+              },
               created_at: '2026-04-09T04:02:00Z',
               updated_at: '2026-04-09T04:03:00Z',
             },
@@ -121,12 +133,12 @@ describe('buildWorkflowModel', () => {
 
     expect(model.failureStageKey).toBe('execution')
     expect(model.recommendedStageKey).toBe('execution')
-    expect(model.stages.find((stage) => stage.key === 'execution')?.stageStatus).toBe(
-      'failed'
-    )
-    expect(model.stages.find((stage) => stage.key === 'verification')?.stageStatus).toBe(
-      'pending'
-    )
+    expect(
+      model.stages.find((stage) => stage.key === 'execution')?.stageStatus
+    ).toBe('failed')
+    expect(
+      model.stages.find((stage) => stage.key === 'verification')?.stageStatus
+    ).toBe('pending')
   })
 
   it('surfaces verification reanalysis as the active focus when verification is the current stage', () => {
@@ -141,7 +153,10 @@ describe('buildWorkflowModel', () => {
           state: 'completed',
           created_at: '2026-04-09T04:00:00Z',
           updated_at: '2026-04-09T04:01:00Z',
-          result_payload: { summary: 'Diagnosis complete.', decision: 'execute' },
+          result_payload: {
+            summary: 'Diagnosis complete.',
+            decision: 'execute',
+          },
           attempts: [],
         },
         {
@@ -170,9 +185,8 @@ describe('buildWorkflowModel', () => {
 
     expect(model.currentStageKey).toBe('verification')
     expect(model.recommendedStageKey).toBe('verification')
-    expect(model.stages.find((stage) => stage.key === 'verification')?.summary).toContain(
-      'Issue persists after restart.'
-    )
+    expect(
+      model.stages.find((stage) => stage.key === 'verification')?.summary
+    ).toContain('Issue persists after restart.')
   })
-
 })

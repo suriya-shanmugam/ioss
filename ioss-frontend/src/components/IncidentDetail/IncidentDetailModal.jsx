@@ -258,7 +258,6 @@ const IncidentDetailModal = ({ incidentId, onClose, refreshKey = 0 }) => {
   const {
     incident_id,
     status,
-    severity,
     alert_name,
     trace_id,
     grafana_metadata,
@@ -314,7 +313,6 @@ const IncidentDetailModal = ({ incidentId, onClose, refreshKey = 0 }) => {
                 <h2 className="text-2xl font-bold text-gray-900">
                   {annotations.summary || alert_name}
                 </h2>
-                <Badge variant={severity}>{severity}</Badge>
                 <Badge variant={status}>{status}</Badge>
               </div>
 

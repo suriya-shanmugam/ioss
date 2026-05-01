@@ -4,8 +4,7 @@ import Badge from '../UI/Badge'
 import { formatShortDate } from '../../utils/dateFormatter'
 
 const IncidentCard = ({ incident, onClick }) => {
-  const { incident_id, status, severity, grafana_metadata, created_at } =
-    incident
+  const { incident_id, status, grafana_metadata, created_at } = incident
   const { annotations, labels } = grafana_metadata
 
   const statusIcon = {
@@ -42,7 +41,6 @@ const IncidentCard = ({ incident, onClick }) => {
           </div>
         </div>
         <div className="flex gap-2 ml-4">
-          <Badge variant={severity}>{severity}</Badge>
           <Badge variant={status}>{status}</Badge>
         </div>
       </div>
