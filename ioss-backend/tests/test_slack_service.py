@@ -17,6 +17,7 @@ def test_build_incident_slack_text_includes_assignee_line(stub_config, sample_in
     assert "On-call: <@U123456>" in text
     assert "HighCPUUsage" in text
     assert "https://frontend.example.com/incidents/inc-12345678" in text
+    assert "*Severity:*" not in text
 
 
 def test_send_incident_notification_slack_message_posts_to_chat_post_message(

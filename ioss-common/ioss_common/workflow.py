@@ -7,7 +7,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 class IncidentStatus(StrEnum):
     NEW = "new"
     ANALYZING = "analyzing"
-    PENDING_APPROVAL = "pending_approval"
     EXECUTING = "executing"
     VERIFYING = "verifying"
     RESOLVED = "resolved"

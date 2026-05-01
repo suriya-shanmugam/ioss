@@ -46,7 +46,7 @@ def test_seed_incidents_only_creates_attempts_for_runnable_step_kinds(monkeypatc
             assert step["kind"] in runnable_kinds
 
 
-def test_seed_incidents_do_not_create_pending_approval_or_remediation_plan_steps(monkeypatch):
+def test_seed_incidents_do_not_create_remediation_plan_steps(monkeypatch):
     put_incidents = Mock()
     put_steps = Mock()
     put_attempts = Mock()
@@ -58,7 +58,6 @@ def test_seed_incidents_do_not_create_pending_approval_or_remediation_plan_steps
 
     for call in put_incidents.call_args_list:
         for incident in call.args[0]:
-            assert incident["status"] != "pending_approval"
             assert incident.get("remediation") is None
 
     for call in put_steps.call_args_list:

@@ -12,8 +12,6 @@ class IncidentLifecycleEvent(StrEnum):
     ANALYZE_EXECUTE = "analyze_execute"
     ANALYZE_RESOLVE = "analyze_resolve"
     ANALYZE_ESCALATE = "analyze_escalate"
-    REMEDIATION_APPROVED = "remediation_approved"
-    REMEDIATION_REJECTED = "remediation_rejected"
     EXECUTE_VERIFY = "execute_verify"
     EXECUTE_ESCALATE = "execute_escalate"
     VERIFY_RESOLVE = "verify_resolve"
@@ -33,7 +31,6 @@ ACTIVE_INCIDENT_STATUSES = frozenset(
     {
         IncidentStatus.NEW,
         IncidentStatus.ANALYZING,
-        IncidentStatus.PENDING_APPROVAL,
         IncidentStatus.EXECUTING,
         IncidentStatus.VERIFYING,
     }
@@ -75,14 +72,6 @@ INCIDENT_TRANSITIONS = {
     (
         IncidentStatus.ANALYZING,
         IncidentLifecycleEvent.ANALYZE_ESCALATE,
-    ): IncidentStatus.ESCALATED,
-    (
-        IncidentStatus.PENDING_APPROVAL,
-        IncidentLifecycleEvent.REMEDIATION_APPROVED,
-    ): IncidentStatus.EXECUTING,
-    (
-        IncidentStatus.PENDING_APPROVAL,
-        IncidentLifecycleEvent.REMEDIATION_REJECTED,
     ): IncidentStatus.ESCALATED,
     (
         IncidentStatus.EXECUTING,

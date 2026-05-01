@@ -1,42 +1,234 @@
 import React, { useState } from 'react'
 import {
-  X,
-  Lightbulb,
-  Terminal,
-  Loader2,
+  AlertTriangle,
   ChevronDown,
   ChevronRight,
+  CheckCircle2,
+  X,
 } from 'lucide-react'
 import Badge from '../UI/Badge'
-import InsightItem from './InsightItem'
-import ActionItem from './ActionItem'
-import ResolutionSummary from './ResolutionSummary'
-import DiagnosisContext from './DiagnosisContext'
 import LoadingSpinner from '../UI/LoadingSpinner'
 import ErrorMessage from '../UI/ErrorMessage'
 import { formatDate } from '../../utils/dateFormatter'
 import { useIncidentDetail } from '../../hooks/useIncidents'
 import { GRAFANA_BASE_URL } from '../../config/runtimeConfig'
+import WorkflowOverview from './WorkflowOverview'
+import StageDetailPanel from './StageDetailPanel'
+import WorkflowTimeline from './WorkflowTimeline'
+import { buildWorkflowModel, formatWorkflowLabel } from './workflowModel'
 
-const formatPayload = (payload) => JSON.stringify(payload, null, 2)
-const formatLabel = (value) => value.replaceAll('_', ' ')
+const hasValue = (value) =>
+  value !== null && value !== undefined && String(value).trim() !== ''
+
+const MetadataPanel = ({
+  labels,
+  annotations,
+  traceId,
+  tempoUrl,
+  notificationEmailRecipients,
+  notificationSlackChannels,
+  workflowCycleCount,
+}) => {
+  const [expanded, setExpanded] = useState(false)
+  const filteredLabels = Object.entries(labels || {}).filter(([, value]) =>
+    hasValue(value)
+  )
+
+  return (
+    <section className="rounded-xl border border-gray-200 bg-white">
+      <button
+        type="button"
+        onClick={() => setExpanded((open) => !open)}
+        className="flex w-full items-center justify-between px-4 py-3 text-left"
+      >
+        <div>
+          <h3 className="font-semibold text-gray-900">Metadata & resources</h3>
+          <p className="text-sm text-gray-500">
+            Labels, notifications, trace links, and supporting resources.
+          </p>
+        </div>
+        {expanded ? (
+          <ChevronDown size={16} className="text-gray-500" />
+        ) : (
+          <ChevronRight size={16} className="text-gray-500" />
+        )}
+      </button>
+
+      {expanded && (
+        <div className="space-y-5 border-t border-gray-200 px-4 py-4">
+          {(annotations?.runbook || annotations?.dashboard || tempoUrl) && (
+            <div>
+              <h4 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-500">
+                Resources
+              </h4>
+              <div className="flex flex-wrap gap-3">
+                {annotations?.runbook && (
+                  <a
+                    href={annotations.runbook}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+                  >
+                    View runbook
+                  </a>
+                )}
+                {annotations?.dashboard && (
+                  <a
+                    href={annotations.dashboard}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-lg bg-green-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-green-700"
+                  >
+                    View dashboard
+                  </a>
+                )}
+                {traceId && tempoUrl && (
+                  <a
+                    href={tempoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-slate-900"
+                  >
+                    Open trace
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
+
+          {(notificationEmailRecipients?.length > 0 ||
+            notificationSlackChannels?.length > 0 ||
+            workflowCycleCount) && (
+            <div>
+              <h4 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-500">
+                Workflow metadata
+              </h4>
+              <div className="grid gap-3 md:grid-cols-2">
+                {workflowCycleCount && (
+                  <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                      Workflow cycle
+                    </p>
+                    <p className="mt-1 text-sm font-medium text-gray-900">
+                      {workflowCycleCount}
+                    </p>
+                  </div>
+                )}
+                {notificationEmailRecipients?.length > 0 && (
+                  <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                      Email notifications
+                    </p>
+                    <p className="mt-1 text-sm font-medium text-gray-900">
+                      {notificationEmailRecipients.join(', ')}
+                    </p>
+                  </div>
+                )}
+                {notificationSlackChannels?.length > 0 && (
+                  <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 md:col-span-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                      Slack channels
+                    </p>
+                    <p className="mt-1 text-sm font-medium text-gray-900">
+                      {notificationSlackChannels.join(', ')}
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {filteredLabels.length > 0 && (
+            <div>
+              <h4 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-500">
+                Labels
+              </h4>
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {filteredLabels.map(([key, value]) => (
+                  <div
+                    key={key}
+                    className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm"
+                  >
+                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                      {key}
+                    </p>
+                    <p className="mt-1 break-words font-medium text-gray-900">
+                      {String(value)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
+const buildStatusBanner = ({ incident, workflow, selectedStage }) => {
+  const stageLabel = selectedStage?.label || 'Workflow'
+  const failureStage = workflow.stages.find(
+    (stage) => stage.key === workflow.failureStageKey
+  )
+  const failureLabel = failureStage?.label || stageLabel
+  const fallbackMessage = selectedStage?.summary || 'Workflow status updated.'
+
+  if (incident.status === 'resolved') {
+    return {
+      tone: 'border-green-200 bg-green-50 text-green-900',
+      icon: <CheckCircle2 size={18} className="text-green-700" />,
+      title: 'Resolved',
+      message:
+        incident.resolution_summary ||
+        workflow.stages.find((stage) => stage.key === 'verification')
+          ?.summary ||
+        fallbackMessage,
+    }
+  }
+
+  if (incident.status === 'escalated') {
+    return {
+      tone: 'border-orange-200 bg-orange-50 text-orange-900',
+      icon: <AlertTriangle size={18} className="text-orange-700" />,
+      title: `Escalated during ${failureLabel}`,
+      message: incident.last_error || failureStage?.summary || fallbackMessage,
+    }
+  }
+
+  if (incident.status === 'failed') {
+    return {
+      tone: 'border-red-200 bg-red-50 text-red-900',
+      icon: <AlertTriangle size={18} className="text-red-700" />,
+      title: `Failed during ${failureLabel}`,
+      message: incident.last_error || failureStage?.summary || fallbackMessage,
+    }
+  }
+
+  return {
+    tone: 'border-blue-200 bg-blue-50 text-blue-900',
+    icon: (
+      <Badge variant={incident.status}>
+        {formatWorkflowLabel(incident.status)}
+      </Badge>
+    ),
+    title: `Currently in ${stageLabel}`,
+    message:
+      incident.last_step_summary || selectedStage?.summary || fallbackMessage,
+  }
+}
 
 const IncidentDetailModal = ({ incidentId, onClose, refreshKey = 0 }) => {
   const { incident, loading, error } = useIncidentDetail(incidentId, refreshKey)
-  const [stepsExpanded, setStepsExpanded] = useState(false)
-  const [expandedAttempts, setExpandedAttempts] = useState({})
-
-  const toggleAttempts = (stepId) => {
-    setExpandedAttempts((current) => ({
-      ...current,
-      [stepId]: !current[stepId],
-    }))
-  }
+  const [selectedStageByIncident, setSelectedStageByIncident] = useState({})
+  const workflow = buildWorkflowModel(incident)
+  const selectedStageKey =
+    selectedStageByIncident[incidentId] || workflow.recommendedStageKey
 
   if (loading) {
     return (
-      <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-        <div className="bg-white rounded-xl shadow-2xl p-8">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
+        <div className="rounded-xl bg-white p-8 shadow-2xl">
           <LoadingSpinner />
         </div>
       </div>
@@ -45,12 +237,12 @@ const IncidentDetailModal = ({ incidentId, onClose, refreshKey = 0 }) => {
 
   if (error) {
     return (
-      <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-        <div className="bg-white rounded-xl shadow-2xl p-8 max-w-md">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
+        <div className="max-w-md rounded-xl bg-white p-8 shadow-2xl">
           <ErrorMessage message={error} />
           <button
             onClick={onClose}
-            className="mt-4 w-full px-4 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 transition-colors"
+            className="mt-4 w-full rounded-lg bg-gray-600 px-4 py-2 text-white transition-colors hover:bg-gray-700"
           >
             Close
           </button>
@@ -66,53 +258,69 @@ const IncidentDetailModal = ({ incidentId, onClose, refreshKey = 0 }) => {
   const {
     incident_id,
     status,
-    severity,
     alert_name,
     trace_id,
     grafana_metadata,
-    insights,
-    actions,
-    resolution_summary,
-    diagnosis_context,
-    steps,
     created_at,
     updated_at,
     notification_email_recipients,
+    notification_slack_channels,
+    workflow_cycle_count,
   } = incident
-  const { annotations, labels } = grafana_metadata
+  const { annotations = {}, labels = {} } = grafana_metadata || {}
   const alertUrl = grafana_metadata?.generatorURL
 
   let grafanaBaseUrl = GRAFANA_BASE_URL
-  if (annotations?.dashboard) {
+  if (annotations.dashboard) {
     try {
       grafanaBaseUrl = new URL(annotations.dashboard).origin
     } catch {
       grafanaBaseUrl = GRAFANA_BASE_URL
     }
   }
-  const tempoUrl = grafanaBaseUrl
+
+  const tempoUrl = trace_id
     ? `${grafanaBaseUrl}/explore?left=${encodeURIComponent(`["now-1h","now","Tempo",{"query":"${trace_id}"}]`)}`
     : null
 
+  const selectedStage =
+    workflow.stages.find((stage) => stage.key === selectedStageKey) ||
+    workflow.stages.find(
+      (stage) => stage.key === workflow.recommendedStageKey
+    ) ||
+    workflow.stages[0]
+
+  const statusBanner = buildStatusBanner({
+    incident,
+    workflow,
+    selectedStage,
+  })
+
+  const headerDetails = [
+    { label: 'ID', value: incident_id, monospace: true },
+    { label: 'App', value: labels.app },
+    { label: 'Team', value: labels.team },
+    { label: 'Environment', value: labels.environment },
+  ].filter((item) => hasValue(item.value))
+
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="bg-gray-50 rounded-xl shadow-2xl max-w-5xl w-full max-h-[90vh] overflow-hidden flex flex-col">
-        {/* Header */}
-        <div className="bg-white border-b border-gray-200 p-6">
-          <div className="flex items-start justify-between">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
+      <div className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl bg-gray-50 shadow-2xl">
+        <div className="border-b border-gray-200 bg-white p-6">
+          <div className="flex items-start justify-between gap-4">
             <div className="flex-1">
-              <div className="flex items-center gap-3 mb-2">
+              <div className="mb-2 flex flex-wrap items-center gap-3">
                 <h2 className="text-2xl font-bold text-gray-900">
-                  {annotations.summary}
+                  {annotations.summary || alert_name}
                 </h2>
-                <Badge variant={severity}>{severity}</Badge>
                 <Badge variant={status}>{status}</Badge>
               </div>
-              <p className="text-gray-600 mb-3">{annotations.description}</p>
+
+              {hasValue(annotations.description) && (
+                <p className="mb-3 text-gray-600">{annotations.description}</p>
+              )}
+
               <div className="flex flex-wrap gap-4 text-sm text-gray-500">
-                <span>
-                  ID: <span className="font-mono">{incident_id}</span>
-                </span>
                 <span>
                   Alert:{' '}
                   {alertUrl ? (
@@ -125,400 +333,76 @@ const IncidentDetailModal = ({ incidentId, onClose, refreshKey = 0 }) => {
                       {alert_name}
                     </a>
                   ) : (
-                    <span className="font-semibold">{alert_name}</span>
-                  )}
-                </span>
-                <span>
-                  App: <span className="font-semibold">{labels.app}</span>
-                </span>
-                <span>
-                  Team: <span className="font-semibold">{labels.team}</span>
-                </span>
-                <span>
-                  Environment:{' '}
-                  <span className="font-semibold">{labels.environment}</span>
-                </span>
-                {notification_email_recipients &&
-                  notification_email_recipients.length > 0 && (
-                    <span>
-                      Notified:{' '}
-                      <span className="font-semibold">
-                        {notification_email_recipients.join(', ')}
-                      </span>
+                    <span className="font-semibold text-gray-700">
+                      {alert_name}
                     </span>
                   )}
-                {trace_id && tempoUrl && (
-                  <span>
-                    Trace:{' '}
-                    <a
-                      href={tempoUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-mono text-blue-600 hover:text-blue-800 hover:underline"
+                </span>
+
+                {headerDetails.map((detail) => (
+                  <span key={detail.label}>
+                    {detail.label}:{' '}
+                    <span
+                      className={
+                        detail.monospace
+                          ? 'font-mono text-gray-700'
+                          : 'font-semibold text-gray-700'
+                      }
                     >
-                      {trace_id}
-                    </a>
+                      {detail.value}
+                    </span>
                   </span>
-                )}
+                ))}
+
+                <span>Created: {formatDate(created_at)}</span>
+                <span>Updated: {formatDate(updated_at)}</span>
               </div>
             </div>
+
             <button
               onClick={onClose}
-              className="ml-4 p-2 hover:bg-gray-100 rounded-lg transition-colors"
+              className="rounded-lg p-2 transition-colors hover:bg-gray-100"
             >
               <X size={24} className="text-gray-500" />
             </button>
           </div>
         </div>
 
-        {/* Content */}
         <div className="flex-1 overflow-y-auto p-6">
-          {/* Insights Section */}
-          <DiagnosisContext diagnosisContext={diagnosis_context} />
-
-          {insights && insights.length > 0 && (
-            <section className="mb-8">
-              <div className="flex items-center gap-2 mb-4">
-                <Lightbulb className="text-yellow-600" size={24} />
-                <h3 className="text-xl font-bold text-gray-900">Insights</h3>
-              </div>
-              <div className="space-y-3">
-                {insights.map((insight, index) => (
-                  <InsightItem key={index} insight={insight} index={index} />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Actions Section */}
-          {actions && actions.length > 0 && (
-            <section className="mb-8">
-              <div className="flex items-center gap-2 mb-4">
-                <Terminal className="text-blue-600" size={24} />
-                <h3 className="text-xl font-bold text-gray-900">
-                  Actions Taken
-                </h3>
-              </div>
-              <div>
-                {actions.map((action, index) => (
-                  <ActionItem
-                    key={index}
-                    action={action}
-                    index={index}
-                    isLast={index === actions.length - 1}
-                  />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Resolution Summary */}
-          <ResolutionSummary summary={resolution_summary} />
-
-          {/* Additional Labels */}
-          <section className="mb-4">
-            <h3 className="text-lg font-bold text-gray-900 mb-3">Labels</h3>
-            <div className="bg-white rounded-lg border border-gray-200 p-4">
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                {Object.entries(labels).map(([key, value]) => (
-                  <div key={key} className="text-sm">
-                    <span className="text-gray-500 font-medium">{key}:</span>{' '}
-                    <span className="text-gray-900">{value}</span>
-                  </div>
-                ))}
-              </div>
+          <section
+            className={`mb-6 rounded-xl border px-4 py-4 ${statusBanner.tone}`}
+          >
+            <div className="mb-2 flex items-center gap-2">
+              {statusBanner.icon}
+              <h3 className="font-semibold">{statusBanner.title}</h3>
             </div>
+            <p className="text-sm">{statusBanner.message}</p>
           </section>
 
-          {/* Links */}
-          {(annotations.runbook || annotations.dashboard) && (
-            <section className="mb-4">
-              <h3 className="text-lg font-bold text-gray-900 mb-3">
-                Resources
-              </h3>
-              <div className="flex gap-3">
-                {annotations.runbook && (
-                  <a
-                    href={annotations.runbook}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm font-medium"
-                  >
-                    📖 View Runbook
-                  </a>
-                )}
-                {annotations.dashboard && (
-                  <a
-                    href={annotations.dashboard}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors text-sm font-medium"
-                  >
-                    📊 View Dashboard
-                  </a>
-                )}
-              </div>
-            </section>
-          )}
+          <WorkflowOverview
+            stages={workflow.stages}
+            selectedStageKey={selectedStage.key}
+            onStageSelect={(stageKey) =>
+              setSelectedStageByIncident((current) => ({
+                ...current,
+                [incidentId]: stageKey,
+              }))
+            }
+          />
 
-          {/* Timeline */}
-          <div className="flex justify-between text-sm text-gray-500 pt-4 border-t border-gray-200">
-            <span>Created: {formatDate(created_at)}</span>
-            <span>Updated: {formatDate(updated_at)}</span>
-          </div>
+          <StageDetailPanel incident={incident} stage={selectedStage} />
 
-          {steps && steps.length > 0 && (
-            <section className="mt-6">
-              <button
-                type="button"
-                onClick={() => setStepsExpanded((expanded) => !expanded)}
-                className="flex w-full items-center justify-between rounded-lg border border-gray-200 bg-white px-4 py-3 text-left hover:bg-gray-50 transition-colors"
-              >
-                <div className="flex items-center gap-2">
-                  <Loader2 className="text-indigo-600" size={20} />
-                  <h3 className="text-lg font-bold text-gray-900">
-                    Incident Steps
-                  </h3>
-                  <span className="text-sm text-gray-500">
-                    ({steps.length})
-                  </span>
-                </div>
-                {stepsExpanded ? (
-                  <ChevronDown className="text-gray-500" size={18} />
-                ) : (
-                  <ChevronRight className="text-gray-500" size={18} />
-                )}
-              </button>
+          <WorkflowTimeline events={workflow.timelineEvents} />
 
-              {stepsExpanded && (
-                <div className="mt-4 space-y-4">
-                  {steps.map((step) => (
-                    <div
-                      key={step.step_id}
-                      className="bg-white rounded-lg border border-gray-200 p-4"
-                    >
-                      <div className="flex flex-wrap items-center gap-3 mb-3">
-                        <span className="font-mono text-sm text-gray-900">
-                          {step.step_id}
-                        </span>
-                        {step.kind && (
-                          <Badge variant="default">
-                            {formatLabel(step.kind)}
-                          </Badge>
-                        )}
-                        {step.actor_type && (
-                          <Badge variant="default">
-                            {formatLabel(step.actor_type)}
-                          </Badge>
-                        )}
-                        <Badge variant={step.state}>{step.state}</Badge>
-                        {step.attempt != null && step.max_attempts != null && (
-                          <span className="text-sm text-gray-500">
-                            Attempt {step.attempt} / {step.max_attempts}
-                          </span>
-                        )}
-                      </div>
-                      <div className="grid gap-2 text-sm text-gray-600 mb-3 md:grid-cols-2">
-                        <span>Created: {formatDate(step.created_at)}</span>
-                        {step.updated_at && (
-                          <span>Updated: {formatDate(step.updated_at)}</span>
-                        )}
-                        {step.claimed_until && (
-                          <span>
-                            Claimed Until: {formatDate(step.claimed_until)}
-                          </span>
-                        )}
-                        {step.next_run_at && (
-                          <span>Next Run: {formatDate(step.next_run_at)}</span>
-                        )}
-                      </div>
-                      {step.attempts && step.attempts.length > 0 && (
-                        <div className="mb-4 rounded-lg border border-gray-200 bg-gray-50">
-                          <button
-                            type="button"
-                            onClick={() => toggleAttempts(step.step_id)}
-                            className="flex w-full items-center justify-between px-3 py-2 text-left"
-                          >
-                            <div className="flex items-center gap-2">
-                              <span className="text-sm font-semibold text-gray-900">
-                                Attempt History
-                              </span>
-                              <span className="text-xs text-gray-500">
-                                ({step.attempts.length})
-                              </span>
-                            </div>
-                            {expandedAttempts[step.step_id] ? (
-                              <ChevronDown
-                                className="text-gray-500"
-                                size={16}
-                              />
-                            ) : (
-                              <ChevronRight
-                                className="text-gray-500"
-                                size={16}
-                              />
-                            )}
-                          </button>
-                          {expandedAttempts[step.step_id] && (
-                            <div className="border-t border-gray-200 px-3 py-3 space-y-3">
-                              {step.attempts.map((attempt) => (
-                                <div
-                                  key={`${attempt.step_id}-${attempt.attempt}`}
-                                  className="rounded-md border border-gray-200 bg-white p-3"
-                                >
-                                  <div className="mb-2 flex flex-wrap items-center gap-2">
-                                    <span className="text-sm font-semibold text-gray-900">
-                                      Attempt {attempt.attempt}
-                                    </span>
-                                    <Badge variant={attempt.step_state}>
-                                      {formatLabel(attempt.step_state)}
-                                    </Badge>
-                                    {attempt.result_status && (
-                                      <Badge variant={attempt.result_status}>
-                                        {attempt.result_status}
-                                      </Badge>
-                                    )}
-                                  </div>
-                                  <div className="mb-3 grid gap-2 text-sm text-gray-600 md:grid-cols-2">
-                                    <span>
-                                      Stage:{' '}
-                                      {formatLabel(attempt.workflow_status)}
-                                    </span>
-                                    <span>
-                                      Dispatch:{' '}
-                                      <span className="font-mono text-xs">
-                                        {attempt.dispatch_id}
-                                      </span>
-                                    </span>
-                                    {attempt.langfuse_trace_id && (
-                                      <span>
-                                        Langfuse ID:{' '}
-                                        <span className="font-mono text-xs">
-                                          {attempt.langfuse_trace_id}
-                                        </span>
-                                      </span>
-                                    )}
-                                    <span>
-                                      Created: {formatDate(attempt.created_at)}
-                                    </span>
-                                    {attempt.started_at && (
-                                      <span>
-                                        Started:{' '}
-                                        {formatDate(attempt.started_at)}
-                                      </span>
-                                    )}
-                                    {attempt.finished_at && (
-                                      <span>
-                                        Finished:{' '}
-                                        {formatDate(attempt.finished_at)}
-                                      </span>
-                                    )}
-                                    {attempt.claimed_until && (
-                                      <span>
-                                        Lease Until:{' '}
-                                        {formatDate(attempt.claimed_until)}
-                                      </span>
-                                    )}
-                                    {attempt.langfuse_trace_url && (
-                                      <span>
-                                        Langfuse Trace:{' '}
-                                        <a
-                                          href={attempt.langfuse_trace_url}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="font-semibold text-blue-600 hover:text-blue-800 hover:underline"
-                                        >
-                                          Open trace
-                                        </a>
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="space-y-3">
-                                    <div>
-                                      <h4 className="mb-1 text-sm font-semibold text-gray-900">
-                                        Input
-                                      </h4>
-                                      <pre className="overflow-x-auto rounded-md bg-gray-50 p-3 text-xs text-gray-700">
-                                        {formatPayload(attempt.input_payload)}
-                                      </pre>
-                                    </div>
-                                    {attempt.result_payload && (
-                                      <div>
-                                        <h4 className="mb-1 text-sm font-semibold text-gray-900">
-                                          Result
-                                        </h4>
-                                        <pre className="overflow-x-auto rounded-md bg-green-50 p-3 text-xs text-gray-700">
-                                          {formatPayload(
-                                            attempt.result_payload
-                                          )}
-                                        </pre>
-                                      </div>
-                                    )}
-                                    {attempt.error_payload && (
-                                      <div>
-                                        <h4 className="mb-1 text-sm font-semibold text-gray-900">
-                                          Error
-                                        </h4>
-                                        <pre className="overflow-x-auto rounded-md bg-red-50 p-3 text-xs text-gray-700">
-                                          {formatPayload(attempt.error_payload)}
-                                        </pre>
-                                      </div>
-                                    )}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                      <div className="space-y-3">
-                        {step.input_payload && (
-                          <div>
-                            <h4 className="text-sm font-semibold text-gray-900 mb-1">
-                              Input
-                            </h4>
-                            <pre className="bg-gray-50 rounded-md p-3 text-xs text-gray-700 overflow-x-auto">
-                              {formatPayload(step.input_payload)}
-                            </pre>
-                          </div>
-                        )}
-                        {step.payload && (
-                          <div>
-                            <h4 className="text-sm font-semibold text-gray-900 mb-1">
-                              Payload
-                            </h4>
-                            <pre className="bg-gray-50 rounded-md p-3 text-xs text-gray-700 overflow-x-auto">
-                              {formatPayload(step.payload)}
-                            </pre>
-                          </div>
-                        )}
-                        {step.result_payload && (
-                          <div>
-                            <h4 className="text-sm font-semibold text-gray-900 mb-1">
-                              Result
-                            </h4>
-                            <pre className="bg-green-50 rounded-md p-3 text-xs text-gray-700 overflow-x-auto">
-                              {formatPayload(step.result_payload)}
-                            </pre>
-                          </div>
-                        )}
-                        {step.error_payload && (
-                          <div>
-                            <h4 className="text-sm font-semibold text-gray-900 mb-1">
-                              Error
-                            </h4>
-                            <pre className="bg-red-50 rounded-md p-3 text-xs text-gray-700 overflow-x-auto">
-                              {formatPayload(step.error_payload)}
-                            </pre>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
+          <MetadataPanel
+            labels={labels}
+            annotations={annotations}
+            traceId={trace_id}
+            tempoUrl={tempoUrl}
+            notificationEmailRecipients={notification_email_recipients}
+            notificationSlackChannels={notification_slack_channels}
+            workflowCycleCount={workflow_cycle_count}
+          />
         </div>
       </div>
     </div>

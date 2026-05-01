@@ -1,3 +1,4 @@
+import json
 import logging
 import uuid
 from dataclasses import dataclass
@@ -28,6 +29,7 @@ from opentelemetry.propagate import extract
 
 from app.config import settings
 from app.models import (
+    ActionItem,
     GrafanaWebhook,
     IncidentDetail,
     IncidentRemediation,
@@ -130,6 +132,7 @@ def _incident_update_values(
     last_step_summary: str | None = None,
     resolution_summary: str | None = None,
     last_error: str | None = None,
+    actions: list[ActionItem] | None = None,
     remediation: IncidentRemediation | None = None,
 ) -> IncidentWorkflowUpdate:
     return IncidentWorkflowUpdate(
@@ -139,8 +142,114 @@ def _incident_update_values(
         last_step_summary=last_step_summary,
         resolution_summary=resolution_summary,
         last_error=last_error,
+        actions=actions,
         remediation=remediation,
     )
+
+
+def _truncate_text(text: str, max_length: int = 240) -> str:
+    normalized = " ".join(str(text).split())
+    if len(normalized) <= max_length:
+        return normalized
+    return normalized[: max_length - 3] + "..."
+
+
+def _summarize_action_target(args: dict[str, Any]) -> str | None:
+    resource = args.get("resource")
+    if isinstance(resource, dict):
+        metadata = resource.get("metadata") or {}
+        kind = resource.get("kind")
+        name = metadata.get("name")
+        namespace = metadata.get("namespace")
+        if kind and name:
+            target = f"{kind}/{name}"
+            if namespace:
+                target += f" -n {namespace}"
+            return target
+
+    kind = args.get("kind")
+    name = args.get("name")
+    namespace = args.get("namespace")
+    if kind and name:
+        target = f"{kind}/{name}"
+        if namespace:
+            target += f" -n {namespace}"
+        return target
+
+    label_selector = args.get("labelSelector")
+    if kind and namespace and label_selector:
+        return f"{kind} -n {namespace} labelSelector={label_selector}"
+    if namespace and label_selector:
+        return f"-n {namespace} labelSelector={label_selector}"
+    return None
+
+
+def _format_action_command(entry: dict[str, Any]) -> str:
+    tool = entry.get("tool") or "unknown-tool"
+    args = entry.get("args")
+    if isinstance(args, dict):
+        target = _summarize_action_target(args)
+        if target:
+            return f"{tool} {target}"
+        return f"{tool} {_truncate_text(json.dumps(args, sort_keys=True, default=str), 180)}"
+    return tool
+
+
+def _format_action_result(entry: dict[str, Any]) -> str:
+    result = entry.get("result")
+    if not isinstance(result, dict):
+        return "Completed successfully"
+
+    if result.get("blocked_by_policy"):
+        return "Blocked by policy"
+
+    error = result.get("error")
+    if error:
+        return _truncate_text(error)
+
+    if result.get("isError"):
+        return "Tool returned an error"
+
+    content = result.get("content")
+    if isinstance(content, list):
+        for item in content:
+            if isinstance(item, dict) and item.get("text"):
+                return _truncate_text(item["text"])
+
+    return "Completed successfully"
+
+
+def _normalize_action_timestamp(value: Any) -> str | None:
+    if value is None:
+        return None
+    return str(value)
+
+
+def _build_execution_actions(payload: ExecuteResultPayload) -> list[ActionItem]:
+    data = payload.data or {}
+    ledger = data.get("execution_ledger") or {}
+    entries = ledger.get("entries") or []
+    actions: list[ActionItem] = []
+
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        explanation = entry.get("insight")
+        if explanation is not None:
+            explanation = _truncate_text(explanation)
+        else:
+            explanation = "Execution workflow step"
+
+        actions.append(
+            ActionItem(
+                command=_format_action_command(entry),
+                explanation=explanation,
+                result=_format_action_result(entry),
+                timestamp=_normalize_action_timestamp(entry.get("created_at")),
+            )
+        )
+
+    return actions
 
 
 def _enqueue_step_message(
@@ -351,6 +460,7 @@ def _handle_executing_result(
             raise ValueError("Execute result message had unexpected payload type")
         summary = payload.summary
         decision = payload.decision
+        actions = _build_execution_actions(payload)
         next_status = transition_incident(incident.status, execute_decision_event(decision))
         span.set_attribute("incident.decision", decision.value)
         span.set_attribute("incident.next_status", next_status.value)
@@ -369,6 +479,7 @@ def _handle_executing_result(
                     status=next_status,
                     last_step_summary=summary,
                     last_error="",
+                    actions=actions,
                 ),
             ):
                 return _rejected_result(AgentResultProcessingReason.COMPLETED_TRANSITION_REJECTED)
@@ -395,6 +506,7 @@ def _handle_executing_result(
                 status=next_status,
                 last_step_summary=summary,
                 last_error="",
+                actions=actions,
             ),
             config=settings,
         )

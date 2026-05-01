@@ -75,6 +75,7 @@ class IncidentWorkflowUpdate(BaseModel):
     last_step_summary: str | None = None
     resolution_summary: str | None = None
     last_error: str | None = None
+    actions: list[ActionItem] | None = None
     remediation: IncidentRemediation | None = None
 
 

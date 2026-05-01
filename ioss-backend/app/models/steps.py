@@ -31,7 +31,6 @@ class IncidentStepState(StrEnum):
 class IncidentStepKind(StrEnum):
     ANALYSIS = "analysis"
     REMEDIATION_PLAN = "remediation_plan"
-    APPROVAL = "approval"
     EXECUTION = "execution"
     VERIFICATION = "verification"
     ESCALATION = "escalation"

@@ -25,7 +25,6 @@ def build_incident_slack_text(incident: IncidentDetail, assignee_line: str, conf
             f":rotating_light: *[IOSS] Unresolved incident: {incident.alert_name}*",
             assignee_line,
             f"*Incident:* {incident.incident_id}",
-            f"*Severity:* {incident.severity}",
             f"*Created At:* {incident.created_at}",
             f"*Summary:* {summary}",
             f"*View incident:* {incident_url}",
